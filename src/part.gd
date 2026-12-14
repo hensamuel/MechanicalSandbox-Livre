@@ -40,6 +40,9 @@ signal impact_report(part_id: int,other: Object,impulse: float)
 var durability := 100.0
 var drill_radius := 2.4
 var drill_rate := 0.6
+var pump_rate := 0.3
+var pump_head := 8.0
+var pump_measured := 0.0
 var drum_radius := 0.22
 var cable_min := 0.5
 var cable_max := 20.0
@@ -170,6 +173,14 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
+		"water_pump":
+			Catalog.box(self,Vector3(0.8,0.16,0.7),data.color,Vector3(0,-0.27,0))
+			Catalog.cylinder(self,0.28,0.46,data.color).rotation.z = PI/2
+			Catalog.cylinder(spin,0.19,0.1,Color("#b2c4cc")).position.y = 0.27
+			Catalog.box(self,Vector3(0.25,0.21,0.28),Color("#9bb4be"),Vector3(0.28,0.16,0))
+		"water_port":
+			Catalog.cylinder(self,0.16,0.3,data.color)
+			Catalog.cylinder(self,0.175,0.05,Color("#546f7d")).position.y = -0.15
 		"winch":
 			Catalog.box(self,Vector3(0.95,0.15,0.85),data.color,Vector3(0,-0.24,0))
 			for side in [-1,1]:
@@ -588,7 +599,7 @@ func serialize() -> Dictionary:
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
 		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio,"tooth_pitch":tooth_pitch,"gear_thickness":gear_thickness,
-		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,"drill_radius":drill_radius,"drill_rate":drill_rate,"grip_reach":grip_reach,"grip_force":grip_force,"cargo_limit":cargo_limit,
+		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,"drill_radius":drill_radius,"drill_rate":drill_rate,"pump_rate":pump_rate,"pump_head":pump_head,"grip_reach":grip_reach,"grip_force":grip_force,"cargo_limit":cargo_limit,
 		"drum_radius":drum_radius,"cable_min":cable_min,"cable_max":cable_max,"cable_strength":cable_strength,"cable_brake":cable_brake,
 		"internal_resistance":internal_resistance,"capacitance":capacitance,"cap_voltage":cap_voltage,
 		"program":program,"load_feedback":load_feedback, "worm_starts":worm_starts, "linear_travel":linear_travel,

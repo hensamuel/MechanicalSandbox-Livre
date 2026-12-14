@@ -671,5 +671,58 @@ func run() -> void:
 		world.valley.sculpt(Vector3.ZERO,4,-1)
 		world.valley.collect_prefetch(true)
 		ok = check(world.valley.prefetch_cache.is_empty(),"invalidação de pré-cálculo após escavação") and ok
+	world.clear_world()
+	world.wide_valley = false
+	world.set_terrain(4)
+	var isolated25 := Vector3i(0,5,0)
+	world.valley.quarry.carve(Vector3i(0,4,0))
+	world.valley.quarry.carve(Vector3i(1,5,0))
+	world.valley.quarry.carve(Vector3i(0,5,1))
+	world.valley.quarry.scan_support()
+	ok = check(isolated25 in world.valley.quarry.unsupported,"rocha isolada sem caminho à base") and ok
+	world.geological_stability = true
+	world.toggle_run()
+	world.update_quarry_collapse()
+	ok = check(not world.valley.quarry.occupied(isolated25) and world.collapsed_cells>0 and world.parts.size()>0,"desmoronamento com fragmentos") and ok
+	world.reset_run()
+	ok = check(world.valley.quarry.occupied(isolated25),"reset restaura rocha desmoronada") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var end_a25 = world.spawn("block",Vector3(0,5,0))
+	var end_b25 = world.spawn("block",Vector3(3,5,0))
+	end_a25.anchored = true
+	end_b25.anchored = true
+	ok = check(world.network.connect_parts(end_a25,end_b25,"physical_rope").is_empty(),"conexão de corda física") and ok
+	world.toggle_run()
+	ok = check(world.physical_ropes.body_count()==5 and world.physical_ropes.ropes[0].joints.size()==6,"segmentos e juntas físicos") and ok
+	await physics_frame
+	world.toggle_run()
+	ok = check(world.physical_ropes.body_count()==0 and world.parts.size()==2,"limpeza dos segmentos ao pausar") and ok
+	world.clear_world()
+	world.set_terrain(4)
+	world.set_dynamic_water(true)
+	world.valley.sculpt(Vector3.ZERO,4,-2)
+	world.valley.flush_edits(16)
+	var source25 := Vector3(-27,-1,0)
+	var destination25 := Vector3(1,0,1)
+	var before25: float = world.valley.flood.volume()
+	var moved25: float = world.valley.flood.transfer(world.valley,source25,destination25,0.4)
+	ok = check(is_equal_approx(moved25,0.4) and absf(world.valley.flood.volume()-before25-0.4)<0.001,"transferência da fonte para escavação") and ok
+	var reverse25: float = world.valley.flood.transfer(world.valley,Vector3(1,-0.8,1),source25,0.1)
+	ok = check(reverse25>=0,"bomba não cria volume negativo") and ok
+	var battery25 = world.spawn("battery",Vector3(-10,3,0))
+	var motor25 = world.spawn("motor",Vector3(-8,3,0))
+	var pump25 = world.spawn("water_pump",Vector3(-6,3,0))
+	var intake25 = world.spawn("water_port",source25)
+	var outlet25 = world.spawn("water_port",destination25)
+	for piece25 in [battery25,motor25,pump25,intake25,outlet25]:
+		piece25.anchored = true
+	world.network.connect_parts(battery25,motor25,"wire")
+	ok = check(world.network.connect_parts(motor25,pump25,"shaft").is_empty() and world.network.connect_parts(pump25,intake25,"water_intake").is_empty() and world.network.connect_parts(pump25,outlet25,"water_outlet").is_empty(),"conexões da bomba ambiental") and ok
+	world.toggle_run()
+	world.network.solve(world.parts,true,0.016,world.channels)
+	world.update_water_pumps(0.25)
+	ok = check(pump25.pump_measured>0,"bomba acionada por transmissão transfere água") and ok
+	world.reset_run()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

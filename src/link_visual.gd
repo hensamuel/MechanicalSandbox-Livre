@@ -36,7 +36,7 @@ static func draw_link(mesh: ImmediateMesh,a,b,edge: Dictionary,color: Color,time
 					markers(mesh,pa+n1*ra,pb+n1*signed_rb,axis,color,phase)
 					markers(mesh,pb+n2*signed_rb,pa+n2*ra,axis,color,phase)
 				return
-	if kind in ["rope","winch_cable"]:
+	if kind in ["rope","winch_cable","physical_rope"]:
 		var slack := clampf(float(edge.length)-pa.distance_to(pb),0,3)
 		var last := pa
 		for i in range(1,13):
@@ -45,7 +45,7 @@ static func draw_link(mesh: ImmediateMesh,a,b,edge: Dictionary,color: Color,time
 			segment(mesh,last,point,color)
 			last = point
 		return
-	if kind in ["wire","terminal_p","terminal_n","hose","signal"]:
+	if kind in ["wire","terminal_p","terminal_n","hose","signal","water_intake","water_outlet"]:
 		var offset := Vector3(0,0.25,0)
 		if kind in ["terminal_p","terminal_n"]:
 			pa += a.global_basis*Vector3(-0.18 if kind=="terminal_p" else 0.18,0.25,0)

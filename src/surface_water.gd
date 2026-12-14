@@ -6,6 +6,7 @@ const DIRS = [Vector2i.RIGHT,Vector2i.LEFT,Vector2i.UP,Vector2i.DOWN]
 var cells := {}
 var depths := {}
 var flow := {}
+var pump_cells := {}
 var beds := {}
 var sources := {}
 var dirty := true
@@ -32,6 +33,7 @@ func serialize() -> Dictionary:
 
 func restore(raw) -> void:
 	depths.clear()
+	pump_cells.clear()
 	if raw is Dictionary:
 		for key in raw:
 			if depths.size()>=MAX_CELLS:
@@ -57,6 +59,8 @@ func refresh_cells(valley) -> void:
 	sources.clear()
 	# Only edited terrain and its immediate neighbourhood participate.
 	for c in depths:
+		add_cell(valley,c)
+	for c in pump_cells:
 		add_cell(valley,c)
 	for key in valley.edits:
 		if cells.size()>=MAX_CELLS:
@@ -158,3 +162,39 @@ func rebuild_visual(valley) -> void:
 			st.add_vertex(vertex)
 		count += 1
 	visual.mesh = st.commit() if count>0 else null
+
+func register_pump_area(valley,point: Vector3) -> Vector2i:
+	var cell := cell_at(point)
+	for x in range(-1,2):
+		for z in range(-1,2):
+			var c := cell+Vector2i(x,z)
+			add_cell(valley,c)
+			if cells.has(c):
+				pump_cells[c] = true
+	return cell
+
+func transfer(valley,intake: Vector3,outlet: Vector3,requested: float) -> float:
+	if requested<=0:
+		return 0
+	if dirty:
+		refresh_cells(valley)
+	var a := register_pump_area(valley,intake)
+	var b := register_pump_area(valley,outlet)
+	if a==b or not cells.has(a) or not cells.has(b):
+		return 0
+	if intake.y>head(a) or intake.y<float(beds[a])-0.15:
+		return 0
+	if outlet.y<float(beds[b])-0.15 or outlet.y>float(beds[b])+5.0:
+		return 0
+	var amount := requested
+	if not sources.has(a):
+		amount = minf(amount,float(depths.get(a,0))*STEP*STEP)
+	if not sources.has(b):
+		amount = minf(amount,(24.0-float(depths.get(b,0)))*STEP*STEP)
+	if amount<=0:
+		return 0
+	if not sources.has(a):
+		depths[a] = maxf(0,float(depths.get(a,0))-amount/(STEP*STEP))
+	if not sources.has(b):
+		depths[b] = float(depths.get(b,0))+amount/(STEP*STEP)
+	return amount

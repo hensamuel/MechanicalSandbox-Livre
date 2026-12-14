@@ -17,12 +17,13 @@ const OpenValley = preload("res://src/open_valley.gd")
 const TerrainBatch = preload("res://src/terrain_batch.gd")
 const Destruction = preload("res://src/destruction.gd")
 const Handling = preload("res://src/material_handling.gd")
+const PhysicalRope = preload("res://src/physical_rope.gd")
 const Explorer = preload("res://src/explorer.gd")
 const Weather = preload("res://src/weather.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −","winch_cable":"Cabo de içamento"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9"),"winch_cable":Color("#c8bca5")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −","winch_cable":"Cabo de içamento","physical_rope":"Corda física segmentada","water_intake":"Captação de água","water_outlet":"Descarga de água"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9"),"winch_cable":Color("#c8bca5"),"physical_rope":Color("#b7a58a"),"water_intake":Color("#5c9fbe"),"water_outlet":Color("#8cd8da")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -158,6 +159,9 @@ var physics_average_usec := 0.0
 var link_signature := 0
 var last_link_render_valid := false
 var dynamic_water := false
+var geological_stability := false
+var physical_ropes := PhysicalRope.new()
+var collapsed_cells := 0
 var water_tick := 0.0
 var collision_timer := 0.0
 var handling := Handling.new()
@@ -805,6 +809,8 @@ func toggle_run() -> void:
 	for part in parts.values():
 		part.set_running(running)
 		part.set_impact_reporting(running and (destruction_enabled or part_has_breakable_joint(part.uid)))
+	if running:
+		physical_ropes.build(self,parts,network.links,world_gravity)
 	if not running:
 		impacts.clear()
 		destruction.clear(self)
@@ -833,11 +839,15 @@ func _physics_process(delta: float) -> void:
 	if running and terrain_mode==4 and is_instance_valid(valley):
 		water_tick += delta
 		if water_tick>=0.25:
+			if dynamic_water:
+				update_water_pumps(water_tick)
 			valley.water_step(water_tick)
 			water_tick = 0
 		terrain_update_timer += delta
 		if terrain_update_timer>=0.25:
 			update_drills(terrain_update_timer)
+			if geological_stability:
+				update_quarry_collapse()
 			terrain_update_timer = 0.0
 			valley.flush_edits(4)
 			valley.quarry.flush(4)
@@ -932,6 +942,20 @@ func _process(delta: float) -> void:
 		if not network.links.is_empty():
 			line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
 			for edge in network.links:
+				# Physical capsules already render the actual rope; a line remains visible in edit mode.
+				if running and edge.kind=="physical_rope":
+					var row_found := false
+					for row in physical_ropes.ropes:
+						if row.a==edge.a and row.b==edge.b:
+							var previous: Vector3 = parts[edge.a].global_position
+							for body in row.bodies:
+								LinkVisual.segment(line_mesh,previous,body.global_position,LINK_COLORS[edge.kind])
+								previous = body.global_position
+							LinkVisual.segment(line_mesh,previous,parts[edge.b].global_position,LINK_COLORS[edge.kind])
+							row_found = true
+							break
+					if row_found:
+						continue
 				LinkVisual.draw_link(line_mesh,parts[edge.a],parts[edge.b],edge,LINK_COLORS[edge.kind],visual_time,show_flow and performance_mode==1)
 			line_mesh.surface_end()
 
@@ -979,7 +1003,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"dynamic_water":dynamic_water,"flood_state":valley.flood.serialize() if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"dynamic_water":dynamic_water,"geological_stability":geological_stability,"flood_state":valley.flood.serialize() if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -1042,6 +1066,7 @@ func restore_world(data) -> void:
 	selective_terrain = bool(data.get("selective_terrain",false))
 	wide_valley = bool(data.get("wide_valley",false))
 	dynamic_water = bool(data.get("dynamic_water",false))
+	geological_stability = bool(data.get("geological_stability",false))
 	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}),data.get("flood_state",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
@@ -1076,6 +1101,8 @@ func restore_world(data) -> void:
 		part.durability = clampf(float(row.get("durability",100)),10,1000)
 		part.drill_radius = clampf(float(row.get("drill_radius",2.4)),2.0,5.0)
 		part.drill_rate = clampf(float(row.get("drill_rate",0.6)),0.1,2.0)
+		part.pump_rate = clampf(float(row.get("pump_rate",0.3)),0.01,2.0)
+		part.pump_head = clampf(float(row.get("pump_head",8)),0.5,25)
 		part.drum_radius = clampf(float(row.get("drum_radius",0.22)),0.05,0.5)
 		part.cable_min = clampf(float(row.get("cable_min",0.5)),0.25,10)
 		part.cable_max = clampf(float(row.get("cable_max",20)),part.cable_min,50)
@@ -1206,6 +1233,8 @@ func duplicate_selected() -> void:
 	copy.durability = source.durability
 	copy.drill_radius = source.drill_radius
 	copy.drill_rate = source.drill_rate
+	copy.pump_rate = source.pump_rate
+	copy.pump_head = source.pump_head
 	copy.drum_radius = source.drum_radius
 	copy.cable_min = source.cable_min
 	copy.cable_max = source.cable_max
@@ -1269,6 +1298,7 @@ func reset_run() -> void:
 		message("Simulação restaurada ao estado inicial.")
 
 func clear_joints() -> void:
+	physical_ropes.clear(self)
 	joint_stress.clear()
 	servo_joints.clear()
 	for joint in joints:
@@ -1467,6 +1497,9 @@ func open_properties() -> void:
 			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
 			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
+	if part.kind=="water_pump":
+		property_number("Vazão nominal (m³/s)",0.01,2,part.pump_rate,0.01,func(v): part.pump_rate = v)
+		property_number("Altura manométrica máxima (m)",0.5,25,part.pump_head,0.5,func(v): part.pump_head = v)
 	if part.kind=="winch":
 		property_number("Raio do tambor (m)",0.05,0.5,part.drum_radius,0.01,func(v): part.drum_radius = v)
 		property_number("Comprimento mínimo (m)",0.25,10,part.cable_min,0.25,func(v): part.cable_min = minf(v,part.cable_max))
@@ -1706,6 +1739,7 @@ func open_environment() -> void:
 	property_toggle("Destruição por impacto",destruction_enabled,set_destruction)
 	property_toggle("Gerar fragmentos ao minerar",mining_drop,func(v): mining_drop = v; recovery_dirty = true)
 	property_toggle("Inundação dinâmica (experimental)",dynamic_water,set_dynamic_water)
+	property_toggle("Desmoronamento de rocha sem suporte (experimental)",geological_stability,func(v): geological_stability = v; recovery_dirty = true)
 	button(property_box,"Locais do vale",open_landmarks)
 	if terrain_mode==4 and not wide_valley and not running:
 		button(property_box,"Expandir vale para 384 × 384 m",expand_valley)
@@ -2413,9 +2447,9 @@ func open_connection_picker() -> void:
 	clear_property_box()
 	var groups := {
 		"Transmissão": ["shaft","gear","bevel_drive","worm_drive","belt","cross_belt","chain","planet_ring","diff_left","diff_right","linear_drive"],
-		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint","winch_cable"],
+		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint","winch_cable","physical_rope"],
 		"Eletricidade e sinais": ["wire","terminal_p","terminal_n","signal"],
-		"Fluidos": ["hose","fluid_actuator"]}
+		"Fluidos": ["hose","fluid_actuator","water_intake","water_outlet"]}
 	for title in groups:
 		var label := Label.new()
 		label.text = title
@@ -2570,12 +2604,14 @@ func refresh_diagnostics() -> void:
 			lines.append("Água em escavações: %.1f m³ | Células: %d/2048" % [valley.flood.volume(),valley.flood.cells.size()])
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
+	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
 	lines.append("Memória estática Godot: %.1f MiB" % (Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0))
 	lines.append("Objetos: %d | draw calls: %d" % [int(Performance.get_monitor(Performance.OBJECT_COUNT)),int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
 	diagnostics_label.text = "\n".join(lines)
 
 func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flood_state = {}) -> void:
 	water_tick = 0
+	collapsed_cells = 0
 	release_grab()
 	voxel_progress.clear()
 	if camera_mode==4:
@@ -2959,6 +2995,8 @@ func open_live_properties() -> void:
 	clear_property_box()
 	var info := Label.new()
 	info.text = "Integridade: %.0f / %.0f\n" % [selected.health,selected.durability] + "%s\nRPM: %.1f\nTensão: %.2f V\nCorrente: %.2f A\nTorque disponível: %.1f Nm\nPressão: %.1f kPa\nSinal: %.3f\nVelocidade linear: %.2f m/s" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure,selected.signal_in,selected.linear_velocity.length()]
+	if selected.kind=="water_pump":
+		info.text += "\nVazão ambiental: %.2f L/s" % (selected.pump_measured*1000)
 	if selected.kind=="winch":
 		info.text += "\nCabo: %.2f m | Tensão: %.1f N" % [selected.cable_length,selected.cable_tension]
 	property_box.add_child(info)
@@ -3025,6 +3063,7 @@ func damage_part(id: int,amount: float) -> void:
 		remove_damaged_part(id,running)
 
 func remove_damaged_part(id: int,make_debris: bool) -> void:
+	physical_ropes.forget(self,id)
 	if not parts.has(id):
 		return
 	var part = parts[id]
@@ -3356,6 +3395,7 @@ func update_terrain_collisions() -> void:
 		machines.append(part.global_position)
 		if not part.freeze:
 			machines.append(part.global_position+part.linear_velocity*0.5)
+	machines.append_array(physical_ropes.points())
 	if wide_valley:
 		valley.update_stream(points,2,machines)
 	points.append_array(machines)
@@ -3571,3 +3611,53 @@ func apply_transfer() -> void:
 		insert_assembly_data(data)
 	transfer_pending.clear()
 	transfer_dialog.hide()
+
+func update_quarry_collapse() -> void:
+	var fallen: Array = valley.quarry.collapse_step(3)
+	if fallen.is_empty():
+		return
+	# Remove the old collision before releasing physical fragments.
+	valley.quarry.flush(18)
+	for position in fallen:
+		collapsed_cells += 1
+		if mining_drop and parts.size()<MAX_PARTS:
+			var piece = spawn("rubble",position)
+			piece.anchored = false
+			piece.apply_scale(2.5)
+			piece.set_running(true)
+			piece.set_impact_reporting(destruction_enabled)
+		else:
+			destruction.burst(self,position,Color("#77746d"),Vector3.ZERO)
+	recovery_dirty = true
+
+func update_water_pumps(delta: float) -> void:
+	var intakes := {}
+	var outlets := {}
+	for edge in network.links:
+		if edge.kind=="water_intake":
+			intakes[edge.a] = edge.b
+		elif edge.kind=="water_outlet":
+			outlets[edge.a] = edge.b
+	for pump in parts.values():
+		if pump.kind!="water_pump":
+			continue
+		pump.pump_measured = 0.0
+		if not pump.enabled or pump.rpm<=0.1 or pump.available_torque<=0 or not intakes.has(pump.uid) or not outlets.has(pump.uid):
+			continue
+		var intake: Vector3 = parts[intakes[pump.uid]].global_position
+		var outlet: Vector3 = parts[outlets[pump.uid]].global_position
+		if pump.global_position.distance_to(intake)>50 or pump.global_position.distance_to(outlet)>50:
+			continue
+		var water: Dictionary = valley.river_sample(intake)
+		if water.is_empty() or intake.y>float(water.level):
+			continue
+		var head := maxf(0.5,outlet.y-float(water.level)+0.5)
+		if head>pump.pump_head:
+			continue
+		var watts: float = pump.available_torque*absf(pump.rpm)*TAU/60.0
+		var rate: float = minf(pump.pump_rate*clampf(pump.rpm/120.0,0,2),watts*0.65/(1000.0*maxf(world_gravity,0.1)*head))
+		var moved: float = valley.flood.transfer(valley,intake,outlet,rate*delta)
+		pump.pump_measured = moved/maxf(delta,0.001)
+		if moved>0:
+			pump.delivered_torque = minf(pump.available_torque,pump.pump_measured*1000*maxf(world_gravity,0.1)*head/(0.65*maxf(pump.rpm*TAU/60.0,0.01)))
+			recovery_dirty = true

@@ -61,6 +61,21 @@ func connect_parts(a, b, kind: String) -> String:
 					count += 1
 			if count>=4:
 				return "Controlador aceita quatro entradas (a–d)."
+	elif kind=="physical_rope":
+		var count := 0
+		for edge in links:
+			if edge.kind==kind:
+				count += 1
+		if count>=4:
+			return "Limite: quatro cordas físicas por mundo."
+		if a.global_position.distance_to(b.global_position)>12.0 or a.global_position.distance_to(b.global_position)<0.5:
+			return "Corda física: distância de 0,5 a 12 m."
+	elif kind in ["water_intake","water_outlet"]:
+		if a.kind!="water_pump" or b.kind!="water_port":
+			return "Conecte bomba ambiental → terminal de água."
+		for edge in links:
+			if edge.kind in ["water_intake","water_outlet"] and (edge.b==b.uid or (edge.a==a.uid and edge.kind==kind)):
+				return "Terminal ou porta já conectado."
 	elif kind=="winch_cable":
 		if a.kind!="winch":
 			return "Origem deve ser um guincho."
@@ -88,6 +103,8 @@ func connect_parts(a, b, kind: String) -> String:
 	if kind=="damper" and a.kind!="damper":
 		return "Origem deve ser um amortecedor."
 	var length: float = maxf(0.25,a.position.distance_to(b.position))
+	if kind=="physical_rope":
+		length *= 1.12
 	if kind=="winch_cable":
 		length = clampf(length,a.cable_min,a.cable_max)
 	if kind=="linear_drive":

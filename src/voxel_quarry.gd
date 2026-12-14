@@ -7,6 +7,8 @@ const SIZE = Vector3i(12,7,12)
 const CHUNK = 4
 const DIRS = [Vector3i.RIGHT,Vector3i.LEFT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]
 var removed := {}
+var stability_dirty := true
+var unsupported: Array[Vector3i] = []
 var meshes := {}
 var dirty := {}
 var material: StandardMaterial3D
@@ -68,6 +70,7 @@ func carve(c: Vector3i) -> bool:
 	if c.y<=0 or not occupied(c):
 		return false
 	removed[key(c)] = true
+	stability_dirty = true
 	mark(c)
 	for d in DIRS:
 		mark(c+d)
@@ -135,3 +138,40 @@ func rebuild(chunk: Vector3i) -> void:
 	collider.shape = shape
 	body.add_child(collider)
 	meshes[chunk] = body
+
+func scan_support() -> void:
+	# A solid cell is supported if a face-connected path reaches the protected base.
+	var supported := {}
+	var queue: Array[Vector3i] = []
+	for x in SIZE.x:
+		for z in SIZE.z:
+			var c := Vector3i(x,0,z)
+			supported[c] = true
+			queue.append(c)
+	var cursor := 0
+	while cursor<queue.size():
+		var current := queue[cursor]
+		cursor += 1
+		for d in DIRS:
+			var next: Vector3i = current+d
+			if not supported.has(next) and occupied(next):
+				supported[next] = true
+				queue.append(next)
+	unsupported.clear()
+	for y in range(1,SIZE.y):
+		for x in SIZE.x:
+			for z in SIZE.z:
+				var c := Vector3i(x,y,z)
+				if occupied(c) and not supported.has(c):
+					unsupported.append(c)
+	stability_dirty = false
+
+func collapse_step(limit: int = 3) -> Array[Vector3]:
+	if stability_dirty:
+		scan_support()
+	var fallen: Array[Vector3] = []
+	for i in mini(limit,unsupported.size()):
+		var c: Vector3i = unsupported.pop_front()
+		if carve(c):
+			fallen.append(cell_center(c))
+	return fallen

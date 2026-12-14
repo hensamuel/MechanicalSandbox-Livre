@@ -77,12 +77,14 @@ const ITEMS = {
 	"bucket": {"name":"Caçamba aberta", "size":Vector3(1.4,0.85,1.5), "mass":3.0, "color":Color("#b69b66")},
 	"conveyor": {"name":"Esteira transportadora", "size":Vector3(1.2,0.55,2.5), "mass":4.0, "color":Color("#697a85")},
 	"winch": {"name":"Guincho mecânico", "size":Vector3(0.95,0.65,0.85), "mass":3.5, "color":Color("#8995a0")},
-	"hook": {"name":"Gancho de içamento", "size":Vector3(0.35,0.55,0.30), "mass":0.6, "color":Color("#c6ae76")}
+	"hook": {"name":"Gancho de içamento", "size":Vector3(0.35,0.55,0.30), "mass":0.6, "color":Color("#c6ae76")},
+	"water_pump": {"name":"Bomba de água ambiental", "size":Vector3(0.8,0.7,0.7), "mass":3.0, "color":Color("#578b9d")},
+	"water_port": {"name":"Terminal de captação / descarga", "size":Vector3(0.35,0.3,0.35), "mass":0.5, "color":Color("#94b4c1")}
 
 }
 
 static func rotor(kind: String) -> bool:
-	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank", "drill", "conveyor", "winch"]
+	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank", "drill", "conveyor", "winch", "water_pump"]
 
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04
@@ -158,7 +160,7 @@ const GROUPS = {
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode","circuit_node","ground","capacitor","transistor"],
 	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter","controller"],
 	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera","voltmeter","torque_meter"],
-	"Fluidos": ["reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge"]
+	"Fluidos": ["reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","water_pump","water_port"]
 }
 
 static func manual_control(kind: String) -> bool:
