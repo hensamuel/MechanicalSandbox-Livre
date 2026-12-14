@@ -778,5 +778,36 @@ func run() -> void:
 	world.control_scale = 1
 	world.interface_margin = 24
 	world.save_touch_style()
+	world.clear_world()
+	world.set_terrain(0)
+	var winch27 = world.spawn("winch",Vector3(0,3,0))
+	var pulley27 = world.spawn("pulley",Vector3(0,6,0))
+	var weight27 = world.spawn("weight",Vector3(4,6,0))
+	winch27.anchored = true
+	pulley27.anchored = true
+	weight27.anchored = true
+	ok = check(world.network.connect_parts(winch27,pulley27,"winch_guide").is_empty() and world.network.connect_parts(winch27,weight27,"winch_cable").is_empty(),"rota de guincho com polia") and ok
+	var cable27: Dictionary = world.network.links.back()
+	var route27: Array = world.network.cable_route(winch27,weight27,world.parts)
+	ok = check(route27.size()==3 and is_equal_approx(world.network.route_length(route27),7.0),"comprimento da rota guiada") and ok
+	world.network.update_winch(winch27,weight27,cable27,0.016,world.parts)
+	ok = check(is_equal_approx(float(cable27.length),7.0) and not cable27.route_pending,"ajuste automático do cabo") and ok
+	var state27: Dictionary = world.world_data()
+	world.restore_world(state27)
+	ok = check(world.network.links.size()==2 and is_equal_approx(float(world.network.links.back().length),7.0) and not world.network.links.back().route_pending,"persistência da rota") and ok
+	world.clear_world()
+	var a27 = world.spawn("block",Vector3(0,5,0))
+	var b27 = world.spawn("weight",Vector3(3,5,0))
+	a27.anchored = true
+	b27.anchored = true
+	world.network.connect_parts(a27,b27,"physical_rope")
+	world.network.links.back().rope = {"segments":8,"radius":0.08,"density":0.25,"self_collision":true}
+	world.network.links.back().length = 4.0
+	var rope_state27: Dictionary = world.world_data()
+	world.restore_world(rope_state27)
+	world.toggle_run()
+	ok = check(world.physical_ropes.body_count()==8 and world.physical_ropes.ropes[0].bodies[0].collision_mask==9,"corda personalizável com colisão") and ok
+	world.reset_run()
+	ok = check(world.network.links.back().rope.segments==8 and is_equal_approx(float(world.network.links.back().length),4.0),"configuração de corda persistente") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

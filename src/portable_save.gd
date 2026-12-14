@@ -4,7 +4,7 @@ const MAGIC = "MechanicalSandbox-Livre"
 const MAX_BYTES = 4194304
 const MAX_PARTS = 180
 const MAX_LINKS = 4096
-const CONNECTIONS = ["wire","shaft","gear","belt","cross_belt","chain","rope","signal","weld","hinge","pin","slider","spring","actuator","hose","fluid_actuator","planet_ring","diff_left","diff_right","servo_joint","bevel_drive","worm_drive","linear_drive","damper","terminal_p","terminal_n","winch_cable","physical_rope","water_intake","water_outlet"]
+const CONNECTIONS = ["wire","shaft","gear","belt","cross_belt","chain","rope","signal","weld","hinge","pin","slider","spring","actuator","hose","fluid_actuator","planet_ring","diff_left","diff_right","servo_joint","bevel_drive","worm_drive","linear_drive","damper","terminal_p","terminal_n","winch_cable","winch_guide","physical_rope","water_intake","water_outlet"]
 const NUMBERS = ["teeth","rpm","channel","capacity","charge","voltage","thrust","logic","period","resistance","control_value","control_min","control_max","control_rest","threshold","gain","bias","camera_fov","camera_tilt","gear_ratio","tooth_pitch","gear_thickness","tooth_depth","motor_torque","efficiency","durability","health","drill_radius","drill_rate","pump_rate","pump_head","grip_reach","grip_force","cargo_limit","drum_radius","cable_min","cable_max","cable_strength","internal_resistance","capacitance","cap_voltage","worm_starts","linear_travel","crank_radius","damping","spring_rate","sun_teeth","ring_teeth","diff_bias","servo_range","servo_torque","friction","bounce","roughness","metallic","pressure_limit","flow_limit","fluid_volume","fluid_capacity","stroke","piston_area","extension","duty","count_limit","current_limit","mass","scale"]
 
 static func numeric(v) -> bool:
@@ -46,6 +46,12 @@ static func validate(data) -> String:
 			return "Conexão desconhecida ou sem destino."
 		if edge.has("length") and not numeric(edge.length):
 			return "Comprimento inválido."
+		if edge.has("rope"):
+			if not edge.rope is Dictionary:
+				return "Configuração de corda inválida."
+			for k in ["segments","radius","density"]:
+				if edge.rope.has(k) and not numeric(edge.rope[k]):
+					return "Parâmetro de corda inválido."
 		if edge.has("joint"):
 			if not edge.joint is Dictionary:
 				return "Configuração de junta inválida."

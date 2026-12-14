@@ -19,8 +19,9 @@ func build(parent: Node3D,parts: Dictionary,links: Array,gravity: float) -> void
 		var distance := start.distance_to(finish)
 		if distance<0.05:
 			continue
-		var count := clampi(ceili(distance/0.6),3,MAX_SEGMENTS)
-		var length := maxf(distance,float(edge.length))
+		var settings := sanitize(edge.get("rope",{}),distance)
+		var count: int = settings.segments
+		var length := maxf(distance,minf(18.0,float(edge.length)))
 		var sag_axis := Vector3.DOWN.slide((finish-start).normalized()).normalized()
 		if sag_axis.length_squared()<0.01:
 			sag_axis = Vector3.RIGHT
@@ -46,12 +47,12 @@ func build(parent: Node3D,parts: Dictionary,links: Array,gravity: float) -> void
 			var x := helper.cross(axis).normalized()
 			var basis := Basis(x,axis,x.cross(axis).normalized())
 			var span := from.distance_to(to)
-			var radius := minf(0.065,span*0.20)
+			var radius := minf(float(settings.radius),span*0.20)
 			var body := RigidBody3D.new()
-			body.mass = maxf(0.025,span*0.16)
+			body.mass = maxf(0.025,span*float(settings.density))
 			body.gravity_scale = gravity/9.8
 			body.collision_layer = 8
-			body.collision_mask = 1
+			body.collision_mask = 9 if settings.self_collision else 1
 			body.linear_damp = 0.8
 			body.angular_damp = 0.8
 			body.continuous_cd = true
@@ -132,3 +133,10 @@ func points() -> Array:
 			if is_instance_valid(body):
 				result.append(body.global_position)
 	return result
+
+static func sanitize(raw,distance: float) -> Dictionary:
+	var row: Dictionary = raw if raw is Dictionary else {}
+	return {"segments":clampi(int(row.get("segments",ceili(distance/0.6))),3,MAX_SEGMENTS),
+		"radius":clampf(float(row.get("radius",0.065)),0.025,0.12),
+		"density":clampf(float(row.get("density",0.16)),0.05,0.8),
+		"self_collision":bool(row.get("self_collision",false))}

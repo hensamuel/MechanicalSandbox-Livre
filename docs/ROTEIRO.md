@@ -106,3 +106,6 @@ Exemplos e benchmark de 20 s implementados; primeira rodada de medições físic
 Água volumétrica simplificada na mina com conservação, gravidade e drenagem/bombeamento entre meios. Pendentes: entradas naturais, caverna separada, pressão, polias e guincho segmentado.
 
 Perfis gráficos independentes e ergonomia local implementados. Culling inicial de detalhes de folhagem, sem LOD de malha de terreno. Teste físico em telas Galaxy A/S e outras proporções continua pendente.
+
+## Avanço 2.6.0-dev
+Rotas guiadas de guincho e propriedades de cordas físicas. Pendentes: contato tangencial, atrito, cabo de comprimento variável com segmentos, vantagem mecânica real, revisão de integração e teste em hardware.

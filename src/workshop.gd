@@ -22,8 +22,8 @@ const Explorer = preload("res://src/explorer.gd")
 const Weather = preload("res://src/weather.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −","winch_cable":"Cabo de içamento","physical_rope":"Corda física segmentada","water_intake":"Captação de água","water_outlet":"Descarga de água"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9"),"winch_cable":Color("#c8bca5"),"physical_rope":Color("#b7a58a"),"water_intake":Color("#5c9fbe"),"water_outlet":Color("#8cd8da")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −","winch_cable":"Cabo de içamento","winch_guide":"Polia-guia do guincho","physical_rope":"Corda física segmentada","water_intake":"Captação de água","water_outlet":"Descarga de água"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9"),"winch_cable":Color("#c8bca5"),"winch_guide":Color("#a89674"),"physical_rope":Color("#b7a58a"),"water_intake":Color("#5c9fbe"),"water_outlet":Color("#8cd8da")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -428,7 +428,7 @@ func make_ui() -> void:
 	button(inspector,"Duplicar",duplicate_selected)
 	selected_menu = add_menu(inspector,"Ações da peça",[
 		["Mover por coordenadas",open_group_move],["Duplicar conjunto",duplicate_group],
-		["Configurar junta",open_joint_picker],["Pintar seleção",paint_selection],
+		["Configurar junta / corda",open_joint_picker],["Pintar seleção",paint_selection],
 		["Salvar montagem",open_library.bind("assembly_save")],["Desconectar",disconnect_selected],
 		["Elevar",move_selected.bind(Vector3(0,0.25,0))],["Baixar",move_selected.bind(Vector3(0,-0.25,0))],
 		["Girar X",rotate_axis.bind(Vector3.RIGHT)],["Girar Y",rotate_selected],["Girar Z",rotate_axis.bind(Vector3.BACK)]])
@@ -966,6 +966,20 @@ func _process(delta: float) -> void:
 		if not network.links.is_empty():
 			line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
 			for edge in network.links:
+				if edge.kind=="winch_guide":
+					# Only show configuration spokes when no cable terminates the route.
+					var has_cable := false
+					for candidate in network.links:
+						if candidate.kind=="winch_cable" and candidate.a==edge.a:
+							has_cable = true
+							break
+					if has_cable:
+						continue
+				if edge.kind=="winch_cable":
+					var route: Array = network.cable_route(parts[edge.a],parts[edge.b],parts)
+					for j in range(1,route.size()):
+						LinkVisual.segment(line_mesh,route[j-1].global_position,route[j].global_position,LINK_COLORS[edge.kind])
+					continue
 				# Physical capsules already render the actual rope; a line remains visible in edit mode.
 				if running and edge.kind=="physical_rope":
 					var row_found := false
@@ -1204,6 +1218,14 @@ func restore_world(data) -> void:
 				network.links.back().length = clampf(float(edge.get("length",1)),-100 if edge.kind=="linear_drive" else 0.25,100)
 				if edge.kind in JointSettings.KINDS and edge.has("joint"):
 					network.links.back().joint = JointSettings.sanitize(edge.joint,edge.kind)
+				if edge.kind=="physical_rope" and edge.has("rope"):
+					network.links.back().rope = PhysicalRope.sanitize(edge.rope,parts[a].global_position.distance_to(parts[b].global_position))
+	for restored in network.links:
+		if restored.kind=="winch_cable":
+			for original in data.links:
+				if original.kind==restored.kind and int(original.a)==restored.a and int(original.b)==restored.b:
+					restored.route_pending = bool(original.get("route_pending",false))
+					break
 	update_terrain_collisions()
 	refresh_ui()
 	message("Oficina restaurada.")
@@ -2483,7 +2505,7 @@ func open_connection_picker() -> void:
 	clear_property_box()
 	var groups := {
 		"Transmissão": ["shaft","gear","bevel_drive","worm_drive","belt","cross_belt","chain","planet_ring","diff_left","diff_right","linear_drive"],
-		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint","winch_cable","physical_rope"],
+		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint","winch_cable","winch_guide","physical_rope"],
 		"Eletricidade e sinais": ["wire","terminal_p","terminal_n","signal"],
 		"Fluidos": ["hose","fluid_actuator","water_intake","water_outlet"]}
 	for title in groups:
@@ -2757,9 +2779,9 @@ func open_joint_picker() -> void:
 	var found := false
 	for i in network.links.size():
 		var edge: Dictionary = network.links[i]
-		if edge.kind in JointSettings.KINDS and selected.uid in [edge.a,edge.b]:
+		if edge.kind in JointSettings.KINDS+["physical_rope","winch_cable"] and selected.uid in [edge.a,edge.b]:
 			var other: int = edge.b if edge.a==selected.uid else edge.a
-			button(property_box,"%s → #%d %s" % [LINK_NAMES[edge.kind],other,Catalog.ITEMS[parts[other].kind].name],edit_joint.bind(i))
+			button(property_box,"%s → #%d %s" % [LINK_NAMES[edge.kind],other,Catalog.ITEMS[parts[other].kind].name],edit_cable.bind(i) if edge.kind in ["physical_rope","winch_cable"] else edit_joint.bind(i))
 			found = true
 	if not found:
 		var label := Label.new()
@@ -3886,4 +3908,34 @@ func open_touch_style() -> void:
 		interface_margin = 24
 		save_touch_style()
 		open_touch_style())
+	property_dialog.popup_centered()
+
+func edit_cable(index: int) -> void:
+	if running or index<0 or index>=network.links.size():
+		return
+	checkpoint()
+	var edge: Dictionary = network.links[index]
+	var a = parts[edge.a]
+	var b = parts[edge.b]
+	clear_property_box()
+	property_dialog.title = LINK_NAMES[edge.kind]
+	if edge.kind=="physical_rope":
+		var distance: float = a.global_position.distance_to(b.global_position)
+		var settings := PhysicalRope.sanitize(edge.get("rope",{}),distance)
+		edge.rope = settings
+		property_number("Comprimento (m)",maxf(0.5,distance),maxf(18,distance),maxf(distance,float(edge.length)),0.1,func(v): edge.length = v)
+		property_number("Segmentos",3,12,settings.segments,1,func(v): settings.segments = int(v))
+		property_number("Raio (m)",0.025,0.12,settings.radius,0.005,func(v): settings.radius = v)
+		property_number("Massa linear (kg/m)",0.05,0.8,settings.density,0.05,func(v): settings.density = v)
+		property_toggle("Colisões entre cordas / segmentos não adjacentes",settings.self_collision,func(v): settings.self_collision = v)
+	else:
+		var route: Array = network.cable_route(a,b,parts)
+		var length: float = network.route_length(route)
+		var info := Label.new()
+		info.text = "Rota: %.2f m, %d polias-guia. As guias seguem a ordem de conexão." % [length,route.size()-2]
+		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		property_box.add_child(info)
+		property_number("Comprimento livre (m)",a.cable_min,a.cable_max,clampf(float(edge.length),a.cable_min,a.cable_max),0.1,func(v): edge.length = v; edge.route_pending = false)
+		button(property_box,"Ajustar ao comprimento da rota",func(): edge.length = clampf(length,a.cable_min,a.cable_max); edge.route_pending = false; message("Comprimento ajustado."))
+	button(property_box,"Voltar às conexões",open_joint_picker)
 	property_dialog.popup_centered()

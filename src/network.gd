@@ -76,6 +76,15 @@ func connect_parts(a, b, kind: String) -> String:
 		for edge in links:
 			if edge.kind in ["water_intake","water_outlet"] and (edge.b==b.uid or (edge.a==a.uid and edge.kind==kind)):
 				return "Terminal ou porta já conectado."
+	elif kind=="winch_guide":
+		if a.kind!="winch" or b.kind!="pulley":
+			return "Guia: guincho → polia."
+		var count := 0
+		for edge in links:
+			if edge.kind==kind and edge.a==a.uid:
+				count += 1
+		if count>=3:
+			return "Até três polias-guia por guincho."
 	elif kind=="winch_cable":
 		if a.kind!="winch":
 			return "Origem deve ser um guincho."
@@ -109,7 +118,16 @@ func connect_parts(a, b, kind: String) -> String:
 		length = clampf(length,a.cable_min,a.cable_max)
 	if kind=="linear_drive":
 		length = (b.global_position-a.global_position).dot(a.global_basis.z.normalized())
-	links.append({"a":a.uid,"b":b.uid,"kind":kind,"length":length})
+	var row := {"a":a.uid,"b":b.uid,"kind":kind,"length":length}
+	if kind=="winch_cable":
+		for edge in links:
+			if edge.kind=="winch_guide" and edge.a==a.uid:
+				row["route_pending"] = true
+	if kind=="winch_guide":
+		for edge in links:
+			if edge.kind=="winch_cable" and edge.a==a.uid:
+				edge["route_pending"] = true
+	links.append(row)
 	return ""
 
 func reaches(start: int, finish: int, seen: Dictionary) -> bool:
@@ -412,7 +430,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)
 		elif edge.kind=="winch_cable":
-			update_winch(parts[edge.a],parts[edge.b],edge,delta)
+			update_winch(parts[edge.a],parts[edge.b],edge,delta,parts)
 		elif edge.kind == "linear_drive":
 			var mechanism = parts[edge.a]
 			var load_part = parts[edge.b]
@@ -564,21 +582,41 @@ func reflect_load(id: int,parts: Dictionary,incoming: Dictionary) -> void:
 			return
 		current = int(incoming[current].a)
 
-func update_winch(a,b,edge: Dictionary,delta: float) -> void:
-	var difference: Vector3 = b.global_position-a.global_position
-	var distance := difference.length()
+func cable_route(a,b,parts: Dictionary) -> Array:
+	var route: Array = [a]
+	for edge in links:
+		if edge.kind=="winch_guide" and edge.a==a.uid and parts.has(edge.b) and edge.b!=b.uid:
+			route.append(parts[edge.b])
+	route.append(b)
+	return route
+
+static func route_length(route: Array) -> float:
+	var length := 0.0
+	for i in range(1,route.size()):
+		length += route[i-1].global_position.distance_to(route[i].global_position)
+	return length
+
+func update_winch(a,b,edge: Dictionary,delta: float,parts: Dictionary = {}) -> void:
+	var route := cable_route(a,b,parts)
+	var distance := route_length(route)
 	var radius: float = maxf(0.03,a.drum_radius*a.scale_factor)
+	if distance<0.001:
+		return
+	if bool(edge.get("route_pending",false)):
+		edge.length = clampf(distance,a.cable_min,a.cable_max)
+		edge.route_pending = false
 	var length := clampf(float(edge.length),a.cable_min,a.cable_max)
 	var motor_limit: float = minf(a.cable_strength,a.available_torque/radius)
 	var powered: bool = a.enabled and absf(a.rpm)>0.1 and motor_limit>0
-	if distance<0.001:
-		return
-	var axis := difference/distance
-	var speed: float = (b.linear_velocity-a.linear_velocity).dot(axis)
+	var speed := 0.0
+	var axes: Array[Vector3] = []
+	for i in range(1,route.size()):
+		var axis: Vector3 = (route[i].global_position-route[i-1].global_position).normalized()
+		axes.append(axis)
+		speed += (route[i].linear_velocity-route[i-1].linear_velocity).dot(axis)
 	var estimated := maxf(0,(distance-length)*220.0+speed*15.0)
 	if powered:
 		var travel: float = a.rpm*TAU/60.0*radius*delta
-		# No further winding when the available torque cannot sustain tension.
 		if travel<0 or estimated<motor_limit:
 			length = clampf(length-travel,a.cable_min,a.cable_max)
 	elif not a.cable_brake:
@@ -590,7 +628,8 @@ func update_winch(a,b,edge: Dictionary,delta: float) -> void:
 		limit = 0.0
 	var tension := clampf((distance-length)*220.0+speed*15.0,0,limit) if distance>length else 0.0
 	a.cable_tension = tension
-	if not a.freeze:
-		a.apply_central_force(axis*tension)
-	if not b.freeze:
-		b.apply_central_force(-axis*tension)
+	for i in axes.size():
+		if not route[i].freeze:
+			route[i].apply_central_force(axes[i]*tension)
+		if not route[i+1].freeze:
+			route[i+1].apply_central_force(-axes[i]*tension)
