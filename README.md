@@ -2,7 +2,7 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 1.0.0-dev — desenvolvimento interno, não é versão final
+## 1.1.0-dev — desenvolvimento interno, não é versão final
 
 - Oficina 3D, 70 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
 - Controles ao vivo: oito canais analógicos de −100% a +100%, modo automático, alavancas, retorno ao centro, aceleradores, botões momentâneos e interruptores configuráveis (nome, faixa, repouso e inversão), controles locais e propriedades editáveis durante simulação.
@@ -47,3 +47,8 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Circuito CC nodal opcional (até 32 nós por oficina), terminais +/− ligados a nós/terra, fontes com resistência interna, resistores em série/paralelo, capacitor por Euler implícito, diodo aproximado e transistor comandado por sinal. Cabos simples antigos continuam funcionando, mas não podem misturar-se com terminais no mesmo componente. Não é SPICE; sem AC completo, diodo iterativo aproximado e terra comum.
 - Controlador com quatro entradas ordenadas a–d e tempo t, programa limitado de pilha (64 instruções), sem execução de código externo. Exemplo de circuito RC com acionamento controlado.
 - Realimentação experimental opt-in de carga de rodas para motor (redução de RPM), não um solver de torque dinâmico completo.
+
+## Acabamento mobile 1.1.0-dev
+- Barra superior fixa, menus Oficina/Vista/Controle/Ajustes, atalhos de peça e seleção direta de ferramentas/conexões por categoria. Confirmação para limpar e carregar exemplos. Biblioteca com cinco exemplos, incluindo correia cruzada e sinalização programável.
+- Diagnóstico local com contagem de corpos, conexões, nós, avisos estruturais e estimativa de corrente/potência das fontes. Não é um verificador completo de engenharia.
+- Malhas primitivas compartilhadas por dimensão (cache limitado), materiais independentes, representação de cabos com folga e marcadores animados nas correias/correntes no perfil fluido. Correção da referência de material emissivo ao pintar lâmpadas. Sem benchmark real em aparelho.

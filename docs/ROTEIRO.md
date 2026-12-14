@@ -55,3 +55,6 @@ Gizmo de arrasto, busca, engrenagens ajustáveis, orçamento de torque, medidore
 
 ## Avanço 1.0.0-dev
 Circuitos nodais CC opcionais e controlador programável limitado, exemplo integrado, realimentação experimental de carga. Pendentes: validação interativa Android, interface e ergonomia, robustez de circuitos não lineares, física e benchmarks reais. Não é release estável.
+
+## Avanço 1.1.0-dev
+Menus agrupados e escolha direta de ferramentas/conexões, cinco exemplos, diagnóstico, cache de malhas e melhorias visuais de conexões. Validação física em Android e revisão de ergonomia continuam necessárias antes de marcar estável.

@@ -80,6 +80,9 @@ static func rotor(kind: String) -> bool:
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04
 
+static var box_cache := {}
+static var cylinder_cache := {}
+
 static func material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
@@ -88,8 +91,14 @@ static func material(color: Color) -> StandardMaterial3D:
 
 static func box(parent: Node3D, size: Vector3, color: Color, offset := Vector3.ZERO) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
+	var mesh: BoxMesh
+	if box_cache.has(size):
+		mesh = box_cache[size]
+	else:
+		mesh = BoxMesh.new()
+		mesh.size = size
+		if box_cache.size()<256:
+			box_cache[size] = mesh
 	node.mesh = mesh
 	node.material_override = material(color)
 	node.position = offset
@@ -98,12 +107,19 @@ static func box(parent: Node3D, size: Vector3, color: Color, offset := Vector3.Z
 
 static func cylinder(parent: Node3D, radius_value: float, height: float, color: Color) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = radius_value
-	mesh.bottom_radius = radius_value
-	mesh.height = height
-	mesh.radial_segments = 24
-	mesh.rings = 1
+	var key := Vector2(radius_value,height)
+	var mesh: CylinderMesh
+	if cylinder_cache.has(key):
+		mesh = cylinder_cache[key]
+	else:
+		mesh = CylinderMesh.new()
+		mesh.top_radius = radius_value
+		mesh.bottom_radius = radius_value
+		mesh.height = height
+		mesh.radial_segments = 24
+		mesh.rings = 1
+		if cylinder_cache.size()<256:
+			cylinder_cache[key] = mesh
 	node.mesh = mesh
 	node.material_override = material(color)
 	parent.add_child(node)

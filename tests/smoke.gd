@@ -308,5 +308,37 @@ func run() -> void:
 	var Controller = preload("res://src/controller.gd")
 	ok = check(Controller.evaluate("a 2 * b +",[0.25,0.1],0).value>0.59,"programa aritmético") and ok
 	ok = check(not Controller.evaluate("a xyz",[0],0).error.is_empty(),"programa inválido isolado") and ok
+	world.clear_world()
+	world.load_example(3)
+	world.channels[0] = 1.0
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	ok = check(is_equal_approx(world.parts[4].rpm,-80.0),"exemplo de correia") and ok
+	world.toggle_run()
+	world.load_example(4)
+	world.channels[0] = 1.0
+	world.toggle_run()
+	for i in 4:
+		await physics_frame
+	ok = check(world.parts[5].power>0 and is_zero_approx(world.parts[6].power),"exemplo de sinalização") and ok
+	world.toggle_run()
+	var orphan = world.spawn("motor",Vector3(6,2,0))
+	var Diagnostics = preload("res://src/diagnostics.gd")
+	var report: Dictionary = Diagnostics.inspect(world.parts,world.network.links,false)
+	ok = check(report.isolated==1 and report.warnings.size()>0,"diagnóstico de peça sem alimentação") and ok
+	world.open_connection_picker()
+	world.choose_connection("terminal_n")
+	ok = check(world.link_kind=="terminal_n" and world.tool=="link","seleção direta de conexão") and ok
+	world.open_tool_picker()
+	world.choose_tool("select")
+	ok = check(world.tool=="select","seleção direta de ferramenta") and ok
+	var Catalog10 = preload("res://src/catalog.gd")
+	var temp := Node3D.new()
+	root.add_child(temp)
+	var mesh_a = Catalog10.box(temp,Vector3.ONE,Color.RED)
+	var mesh_b = Catalog10.box(temp,Vector3.ONE,Color.BLUE)
+	ok = check(mesh_a.mesh==mesh_b.mesh and mesh_a.material_override!=mesh_b.material_override,"malhas compartilhadas e materiais independentes") and ok
+	temp.queue_free()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

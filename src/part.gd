@@ -537,6 +537,8 @@ func paint_meshes(node: Node,color: Color) -> void:
 	if node is MeshInstance3D and node.material_override is StandardMaterial3D:
 		var material: StandardMaterial3D = node.material_override.duplicate()
 		material.albedo_color = color
+		if node.material_override==lamp_material:
+			lamp_material = material
 		node.material_override = material
 	for child in node.get_children():
 		paint_meshes(child,color)

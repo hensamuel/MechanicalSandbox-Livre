@@ -7,6 +7,7 @@ const TouchControls = preload("res://src/touch_controls.gd")
 const LinkVisual = preload("res://src/link_visual.gd")
 const Recovery = preload("res://src/recovery.gd")
 const TransformGizmo = preload("res://src/transform_gizmo.gd")
+const Diagnostics = preload("res://src/diagnostics.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
 const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −"}
@@ -89,6 +90,18 @@ var grid_visual: MeshInstance3D
 var links_visual: MeshInstance3D
 var animation_timer := 0.0
 var catalog_search: LineEdit
+var examples_dialog: ConfirmationDialog
+var example_picker: OptionButton
+var example_description: Label
+var diagnostics_dialog: AcceptDialog
+var diagnostics_label: RichTextLabel
+var diagnostics_timer := 0.0
+var menu_actions := {}
+var visual_time := 0.0
+var show_flow := true
+var clear_confirm: ConfirmationDialog
+var build_menu: MenuButton
+var selected_menu: MenuButton
 var multi_mode := false
 var selection_ids := {}
 var recovery_timer := 0.0
@@ -202,6 +215,18 @@ func make_ui() -> void:
 		style.content_margin_left = 10
 		style.content_margin_right = 10
 		theme.set_stylebox(state,"Button",style)
+	var panel_style := StyleBoxFlat.new()
+	panel_style.bg_color = Color(0.09,0.12,0.17,0.94)
+	panel_style.set_corner_radius_all(10)
+	panel_style.set_border_width_all(1)
+	panel_style.border_color = Color("#414958")
+	panel_style.content_margin_left = 8
+	panel_style.content_margin_right = 8
+	panel_style.content_margin_top = 4
+	panel_style.content_margin_bottom = 4
+	theme.set_stylebox("panel","PanelContainer",panel_style)
+	for state in ["normal","hover","pressed","disabled","focus"]:
+		theme.set_stylebox(state,"MenuButton",theme.get_stylebox(state,"Button"))
 	root.theme = theme
 	layer.add_child(root)
 	gizmo = TransformGizmo.new()
@@ -218,34 +243,33 @@ func make_ui() -> void:
 	touch_panel.channel_changed.connect(overlay_channel)
 	touch_panel.layout_changed.connect(func(): touch_layout = touch_panel.layout.duplicate(true))
 	touch_panel.hide()
-	var top_scroll := ScrollContainer.new()
-	top_scroll.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top_scroll.offset_left = 12
-	top_scroll.offset_right = -12
-	top_scroll.offset_top = 10
-	top_scroll.offset_bottom = 58
-	top_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root.add_child(top_scroll)
+	var top_panel := PanelContainer.new()
+	top_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top_panel.offset_left = 10
+	top_panel.offset_right = -10
+	top_panel.offset_top = 8
+	top_panel.offset_bottom = 58
+	root.add_child(top_panel)
 	var top := HBoxContainer.new()
-	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_scroll.add_child(top)
+	top.add_theme_constant_override("separation",6)
+	top_panel.add_child(top)
 	play_button = button(top,"▶ Simular",toggle_run)
-	button(top,"Salvar",open_library.bind("save"))
-	button(top,"Abrir",open_library.bind("load"))
-	button(top,"Recuperar",open_recovery)
-	button(top,"Montagens",open_library.bind("assembly_load"))
-	button(top,"Exemplo",demo)
-	button(top,"Exemplo fluidos",fluid_demo)
-	button(top,"Exemplo circuito",circuit_demo)
+	add_menu(top,"Oficina",[
+		["Salvar mundo",open_library.bind("save")],["Abrir mundo",open_library.bind("load")],
+		["Inserir montagem",open_library.bind("assembly_load")],["Recuperação",open_recovery],
+		["Exemplos",open_examples],["Limpar mundo",confirm_clear]])
 	button(top,"Reset",reset_run)
-	button(top,"− Zoom",zoom_by.bind(2.0))
-	button(top,"+ Zoom",zoom_by.bind(-2.0))
+	add_menu(top,"Vista",[
+		["Alternar câmera",cycle_camera],["Configurar câmera",open_camera_settings],
+		["Câmera da peça",view_selected_camera],["Focar seleção",focus_selected],
+		["Aproximar",zoom_by.bind(-2.0)],["Afastar",zoom_by.bind(2.0)]])
 	camera_mode_button = button(top,"Câmera: órbita",cycle_camera)
-	button(top,"Ajustar câmera",open_camera_settings)
-	button(top,"Ver câmera da peça",view_selected_camera)
-	button(top,"Focar",focus_selected)
-	button(top,"Painel toque",toggle_touch_panel)
-	button(top,"Editar painel",toggle_touch_edit)
+	add_menu(top,"Controle",[
+		["Painel multitoque",toggle_touch_panel],["Editar layout",toggle_touch_edit],
+		["Configurar canais",open_panel_settings],["Controle local",open_manual_control]])
+	add_menu(top,"Ajustes",[
+		["Ambiente",open_environment],["Desempenho",open_performance],
+		["Diagnóstico",open_diagnostics]])
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)
@@ -261,44 +285,31 @@ func make_ui() -> void:
 	status = Label.new()
 	status.text = "MechanicalSandbox Livre"
 	status.add_theme_color_override("font_color",Color("#e2d8ff"))
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bottom.add_child(status)
 	selected_label = Label.new()
+	selected_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bottom.add_child(selected_label)
 	inspector = scroll_row(bottom)
-	button(inspector,"↑ Elevar",func(): move_selected(Vector3(0,0.25,0)))
-	button(inspector,"↓ Baixar",func(): move_selected(Vector3(0,-0.25,0)))
-	button(inspector,"Girar",rotate_selected)
-	button(inspector,"Fixar/soltar",anchor_selected)
-	button(inspector,"RPM −",func(): change_rpm(-30))
-	button(inspector,"RPM +",func(): change_rpm(30))
-	button(inspector,"Excluir",delete_selected)
 	button(inspector,"Propriedades",open_properties)
-	button(inspector,"Duplicar",duplicate_selected)
-	button(inspector,"Mover conjunto",open_group_move)
 	button(inspector,"Gizmo",cycle_gizmo)
-	button(inspector,"Duplicar conjunto",duplicate_group)
-	button(inspector,"Salvar montagem",open_library.bind("assembly_save"))
-	button(inspector,"X −",func(): move_selected(Vector3(-0.25,0,0)))
-	button(inspector,"X +",func(): move_selected(Vector3(0.25,0,0)))
-	button(inspector,"Z −",func(): move_selected(Vector3(0,0,-0.25)))
-	button(inspector,"Z +",func(): move_selected(Vector3(0,0,0.25)))
-	button(inspector,"Girar X",func(): rotate_axis(Vector3.RIGHT))
-	button(inspector,"Girar Z",func(): rotate_axis(Vector3.BACK))
+	button(inspector,"Fixar/soltar",anchor_selected)
+	button(inspector,"Duplicar",duplicate_selected)
+	selected_menu = add_menu(inspector,"Ações da peça",[
+		["Mover por coordenadas",open_group_move],["Duplicar conjunto",duplicate_group],
+		["Salvar montagem",open_library.bind("assembly_save")],["Desconectar",disconnect_selected],
+		["Elevar",move_selected.bind(Vector3(0,0.25,0))],["Baixar",move_selected.bind(Vector3(0,-0.25,0))],
+		["Girar X",rotate_axis.bind(Vector3.RIGHT)],["Girar Y",rotate_selected],["Girar Z",rotate_axis.bind(Vector3.BACK)]])
+	button(inspector,"Excluir",delete_selected)
 	mode_bar = scroll_row(bottom)
-	mode_button = button(mode_bar,"Modo: construir",cycle_mode)
-	button(mode_bar,"Orbitar/mover",func(): pan = not pan; message("Arrasto: mover" if pan else "Arrasto: orbitar"))
-	link_button = button(mode_bar,"Cabo",cycle_link)
+	mode_button = button(mode_bar,"Modo: construir",open_tool_picker)
+	link_button = button(mode_bar,"Cabo",open_connection_picker)
 	teeth_button = button(mode_bar,"12 dentes",cycle_teeth)
-	button(mode_bar,"Desconectar",disconnect_selected)
-	button(mode_bar,"Limpar",func(): checkpoint(); clear_world())
 	button(mode_bar,"Desfazer",undo)
 	button(mode_bar,"Refazer",redo)
-	button(mode_bar,"Ambiente",open_environment)
-	button(mode_bar,"Painel",open_panel_settings)
-	button(mode_bar,"Encaixe",open_snap_settings)
-	button(mode_bar,"Multisseleção",toggle_multi)
-	button(mode_bar,"Desempenho",open_performance)
-	button(mode_bar,"30/60 FPS",func(): set_performance(0 if Engine.max_fps == 60 else 1))
+	build_menu = add_menu(mode_bar,"Construção",[
+		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],
+		["Orbitar/mover",func(): pan = not pan; message("Arrasto: mover" if pan else "Arrasto: orbitar")]])
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
 		group_picker.add_item(group)
@@ -336,11 +347,14 @@ func make_ui() -> void:
 	recovery_confirm.dialog_text = "Substituir a oficina atual pela última recuperação automática?"
 	root.add_child(recovery_confirm)
 	recovery_confirm.confirmed.connect(restore_recovery)
+	setup_finish_dialogs(root)
 	rebuild_panel()
 	filter_catalog()
 	refresh_ui()
 
 func refresh_ui() -> void:
+	if is_instance_valid(build_menu):
+		build_menu.disabled = running
 	for key in active_buttons:
 		active_buttons[key].set_pressed_no_signal(key == item and tool == "place")
 	var modes := {"place":"construir","select":"selecionar","link":"conectar"}
@@ -628,6 +642,13 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
+	if running:
+		visual_time += delta
+	if diagnostics_dialog.visible:
+		diagnostics_timer += delta
+		if diagnostics_timer>=0.5:
+			diagnostics_timer = 0
+			refresh_diagnostics()
 	if gizmo_touch==-2:
 		update_gizmo()
 	recovery_timer += delta
@@ -635,7 +656,7 @@ func _process(delta: float) -> void:
 		recovery_timer = 0.0
 		if recovery_dirty and not running:
 			write_recovery()
-	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible or recovery_confirm.visible
+	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible or recovery_confirm.visible or examples_dialog.visible or diagnostics_dialog.visible or clear_confirm.visible
 	if modal_open and not touch_panel.blocked:
 		touch_panel.release_all()
 	touch_panel.blocked = modal_open
@@ -668,7 +689,7 @@ func _process(delta: float) -> void:
 		if not network.links.is_empty():
 			line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
 			for edge in network.links:
-				LinkVisual.draw_link(line_mesh,parts[edge.a],parts[edge.b],edge,LINK_COLORS[edge.kind])
+				LinkVisual.draw_link(line_mesh,parts[edge.a],parts[edge.b],edge,LINK_COLORS[edge.kind],visual_time,show_flow and performance_mode==1)
 			line_mesh.surface_end()
 
 func clear_world() -> void:
@@ -710,7 +731,7 @@ func world_data() -> Dictionary:
 	for part in parts.values():
 		rows.append(part.serialize())
 	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
-		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
+		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
 
 func save_world(path: String = SAVE_PATH) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
@@ -757,6 +778,7 @@ func restore_world(data) -> void:
 	surface_place = bool(data.get("surface_place",false))
 	show_grid = bool(data.get("show_grid",true))
 	show_links = bool(data.get("show_links",true))
+	show_flow = bool(data.get("show_flow",true))
 	set_performance(clampi(int(data.get("performance",1)),0,1))
 	rebuild_panel()
 	var view: Dictionary = data.get("view",{}) if data.get("view") is Dictionary else {}
@@ -1032,6 +1054,9 @@ func setup_dialogs(root: Control) -> void:
 	scroll.add_child(property_box)
 
 func open_library(mode: String) -> void:
+	if running:
+		message("Pause antes de salvar ou abrir uma oficina.")
+		return
 	library_mode = mode
 	if mode == "assembly_save" and selected == null:
 		message("Selecione uma peça da montagem.")
@@ -1931,6 +1956,7 @@ func open_performance() -> void:
 	button(property_box,"Fluido • 60 FPS",set_performance.bind(1))
 	property_toggle("Grade do chão",show_grid,func(v): show_grid = v; set_performance(performance_mode))
 	property_toggle("Linhas de conexões",show_links,func(v): show_links = v; set_performance(performance_mode))
+	property_toggle("Indicadores animados de transmissão",show_flow,func(v): show_flow = v)
 	property_dialog.popup_centered()
 
 func circuit_demo() -> void:
@@ -1960,3 +1986,194 @@ func circuit_demo() -> void:
 	network.connect_parts(controller,transistor,"signal")
 	network.connect_parts(middle,meter,"signal")
 	message("Circuito RC: simule, mova canal 1; observe carga e lâmpada.")
+
+func add_menu(parent: Control,title: String,entries: Array) -> MenuButton:
+	var menu := MenuButton.new()
+	menu.text = title
+	menu.custom_minimum_size = Vector2(76,42)
+	parent.add_child(menu)
+	var popup := menu.get_popup()
+	popup.add_theme_constant_override("v_separation",14)
+	var actions := {}
+	for i in entries.size():
+		popup.add_item(entries[i][0],i)
+		actions[i] = entries[i][1]
+	menu_actions[menu] = actions
+	popup.id_pressed.connect(func(id): actions[id].call())
+	return menu
+
+func open_tool_picker() -> void:
+	if running:
+		return
+	property_dialog.title = "Ferramenta"
+	clear_property_box()
+	for entry in [["Construir","place"],["Selecionar","select"],["Conectar","link"]]:
+		button(property_box,entry[0],choose_tool.bind(entry[1]))
+	property_dialog.popup_centered()
+
+func choose_tool(value: String) -> void:
+	tool = value
+	link_start = null
+	if value!="select":
+		multi_mode = false
+	property_dialog.hide()
+	refresh_ui()
+	message("Escolha origem e destino." if tool=="link" else "Toque em uma peça." if tool=="select" else "Toque no chão.")
+
+func clear_property_box() -> void:
+	for child in property_box.get_children():
+		property_box.remove_child(child)
+		child.queue_free()
+
+func open_connection_picker() -> void:
+	if running:
+		return
+	property_dialog.title = "Tipo de conexão"
+	clear_property_box()
+	var groups := {
+		"Transmissão": ["shaft","gear","bevel_drive","worm_drive","belt","cross_belt","chain","planet_ring","diff_left","diff_right","linear_drive"],
+		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint"],
+		"Eletricidade e sinais": ["wire","terminal_p","terminal_n","signal"],
+		"Fluidos": ["hose","fluid_actuator"]}
+	for title in groups:
+		var label := Label.new()
+		label.text = title
+		label.add_theme_color_override("font_color",Color("#c7b4f0"))
+		property_box.add_child(label)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		property_box.add_child(grid)
+		for key in groups[title]:
+			var b := button(grid,LINK_NAMES[key],choose_connection.bind(key))
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	property_dialog.popup_centered()
+
+func choose_connection(value: String) -> void:
+	link_kind = value
+	tool = "link"
+	multi_mode = false
+	link_start = null
+	property_dialog.hide()
+	refresh_ui()
+	message("Conectar: "+LINK_NAMES[value]+" — toque na origem e no destino.")
+
+func setup_finish_dialogs(root: Control) -> void:
+	examples_dialog = ConfirmationDialog.new()
+	examples_dialog.title = "Biblioteca de exemplos"
+	examples_dialog.min_size = Vector2i(420,220)
+	examples_dialog.get_ok_button().text = "Carregar exemplo"
+	root.add_child(examples_dialog)
+	var content := VBoxContainer.new()
+	examples_dialog.add_child(content)
+	example_picker = OptionButton.new()
+	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática"]:
+		example_picker.add_item(title)
+	content.add_child(example_picker)
+	example_description = Label.new()
+	example_description.custom_minimum_size.x = 380
+	example_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(example_description)
+	example_picker.item_selected.connect(update_example_description)
+	examples_dialog.confirmed.connect(func(): load_example(example_picker.selected))
+	update_example_description(0)
+	clear_confirm = ConfirmationDialog.new()
+	clear_confirm.title = "Limpar oficina"
+	clear_confirm.dialog_text = "Remover todas as peças da oficina atual? Os arquivos salvos não serão afetados."
+	root.add_child(clear_confirm)
+	clear_confirm.confirmed.connect(func(): checkpoint(); clear_world(); recovery_dirty = true)
+	diagnostics_dialog = AcceptDialog.new()
+	diagnostics_dialog.title = "Diagnóstico da oficina"
+	diagnostics_dialog.min_size = Vector2i(460,320)
+	root.add_child(diagnostics_dialog)
+	diagnostics_label = RichTextLabel.new()
+	diagnostics_label.custom_minimum_size = Vector2(420,280)
+	diagnostics_label.bbcode_enabled = false
+	diagnostics_dialog.add_child(diagnostics_label)
+
+func confirm_clear() -> void:
+	if not running:
+		clear_confirm.popup_centered()
+	else:
+		message("Pause para limpar a oficina.")
+
+func open_examples() -> void:
+	if running:
+		message("Pause para carregar um exemplo.")
+		return
+	update_example_description(example_picker.selected)
+	examples_dialog.popup_centered()
+
+func update_example_description(index: int) -> void:
+	example_description.text = ["Motor, duas engrenagens e display. Observe a redução e a inversão de RPM.",
+		"Bomba, reservatório, válvula e cilindro. Use o canal 1 para abrir a válvula.",
+		"Capacitor, resistor, transistor e controlador. Use o canal 1 para acionar a carga.",
+		"Duas polias e correia cruzada com motor ajustável pelo canal 1. Compare a rotação nos displays.",
+		"Controlador programável alterna duas lâmpadas automaticamente. Use o canal 1 como habilitação."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
+
+func load_example(index: int) -> void:
+	if running:
+		return
+	checkpoint()
+	match index:
+		0: demo()
+		1: fluid_demo()
+		2: circuit_demo()
+		3: belt_demo()
+		4: signal_demo()
+	recovery_dirty = true
+
+func belt_demo() -> void:
+	clear_world()
+	var cell = spawn("battery",Vector3(-4,0.3,0))
+	var motor = spawn("motor",Vector3(-2,0.3,0))
+	var a = spawn("pulley",Vector3(0,0.2,0))
+	var b = spawn("pulley",Vector3(2.5,0.3,0))
+	b.apply_scale(1.5)
+	b.position.y = a.position.y
+	var d1 = spawn("display",Vector3(0,0.3,1.8))
+	var d2 = spawn("display",Vector3(2.5,0.3,1.8))
+	motor.channel = 1
+	network.connect_parts(cell,motor,"wire")
+	network.connect_parts(motor,a,"shaft")
+	network.connect_parts(a,b,"cross_belt")
+	network.connect_parts(a,d1,"signal")
+	network.connect_parts(b,d2,"signal")
+	message("Correia cruzada: mova canal 1. Relação 2:3 com inversão.")
+
+func signal_demo() -> void:
+	clear_world()
+	var cell = spawn("battery",Vector3(-3,0.3,0))
+	var lever = spawn("lever",Vector3(-3,0.2,2))
+	var c1 = spawn("controller",Vector3(-1,0.2,0))
+	var c2 = spawn("controller",Vector3(1,0.2,0))
+	var light_a = spawn("led",Vector3(-1,0.2,2))
+	var light_b = spawn("led",Vector3(1,0.2,2))
+	c1.program = "t 3 * sin 0 > a 0.5 > *"
+	c2.program = "t 3 * sin 0 < a 0.5 > *"
+	lever.channel = 1
+	network.connect_parts(cell,light_a,"wire")
+	network.connect_parts(cell,light_b,"wire")
+	network.connect_parts(lever,c1,"signal")
+	network.connect_parts(lever,c2,"signal")
+	network.connect_parts(c1,light_a,"signal")
+	network.connect_parts(c2,light_b,"signal")
+	message("Sinalização: canal 1 acima de 50% habilita a alternância.")
+
+func open_diagnostics() -> void:
+	diagnostics_timer = 0
+	refresh_diagnostics()
+	diagnostics_dialog.popup_centered()
+
+func refresh_diagnostics() -> void:
+	var report := Diagnostics.inspect(parts,network.links,running)
+	var lines: Array[String] = ["%s | %d FPS" % ["Simulando" if running else "Edição",Engine.get_frames_per_second()],
+		"Peças: %d/%d  •  Conexões: %d" % [report.parts,MAX_PARTS,report.connections],
+		"Corpos livres: %d  •  Peças isoladas: %d" % [report.dynamic,report.isolated],
+		"Nós elétricos: %d  •  Corrente nas fontes: %.2f A" % [report.nodes,report.current],
+		"Potência estimada nas fontes: %.1f W" % report.watts,"",
+		"Avisos (%d) — alguns podem ser intencionais:" % report.warnings.size()]
+	for warning in report.warnings:
+		lines.append("• "+warning)
+	if report.warnings.is_empty():
+		lines.append("Nenhum aviso estrutural detectado.")
+	diagnostics_label.text = "\n".join(lines)
