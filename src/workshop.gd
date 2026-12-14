@@ -18,6 +18,7 @@ const TerrainBatch = preload("res://src/terrain_batch.gd")
 const Destruction = preload("res://src/destruction.gd")
 const Handling = preload("res://src/material_handling.gd")
 const PhysicalRope = preload("res://src/physical_rope.gd")
+const VariableCable = preload("res://src/variable_cable.gd")
 const Explorer = preload("res://src/explorer.gd")
 const Weather = preload("res://src/weather.gd")
 const SAVE_PATH = "user://workshop.json"
@@ -176,6 +177,7 @@ var dynamic_water := false
 var underground_water := false
 var geological_stability := false
 var physical_ropes := PhysicalRope.new()
+var variable_cables := VariableCable.new()
 var collapsed_cells := 0
 var water_tick := 0.0
 var collision_timer := 0.0
@@ -834,6 +836,7 @@ func toggle_run() -> void:
 		part.set_impact_reporting(running and (destruction_enabled or part_has_breakable_joint(part.uid)))
 	if running:
 		physical_ropes.build(self,parts,network.links,world_gravity)
+		variable_cables.build(self,parts,network,world_gravity)
 	if not running:
 		impacts.clear()
 		destruction.clear(self)
@@ -861,6 +864,7 @@ func _physics_process(delta: float) -> void:
 		network.solve(parts,running,delta,channels)
 		paused_network_timer = 0
 	if running:
+		variable_cables.tick(parts,delta,world_gravity)
 		handling.tick(parts,network.links,delta,world_gravity)
 	if running and terrain_mode==4 and is_instance_valid(valley):
 		water_tick += delta
@@ -986,6 +990,9 @@ func _process(delta: float) -> void:
 					if has_cable:
 						continue
 				if edge.kind=="winch_cable":
+					if running and network.segmented_active.has(edge.a):
+						# The physical cable has its own continuous visual spans.
+						continue
 					var route: Array = network.cable_route(parts[edge.a],parts[edge.b],parts)
 					for j in range(1,route.size()):
 						LinkVisual.segment(line_mesh,route[j-1].global_position,route[j].global_position,LINK_COLORS[edge.kind])
@@ -1235,6 +1242,8 @@ func restore_world(data) -> void:
 			for original in data.links:
 				if original.kind==restored.kind and int(original.a)==restored.a and int(original.b)==restored.b:
 					restored.route_pending = bool(original.get("route_pending",false))
+					restored.segmented = bool(original.get("segmented",false))
+					restored.cable = VariableCable.sanitize(original.get("cable",{}))
 					break
 	update_terrain_collisions()
 	refresh_ui()
@@ -1355,6 +1364,7 @@ func reset_run() -> void:
 		message("Simulação restaurada ao estado inicial.")
 
 func clear_joints() -> void:
+	variable_cables.clear(self,network)
 	physical_ropes.clear(self)
 	joint_stress.clear()
 	servo_joints.clear()
@@ -2705,6 +2715,7 @@ func refresh_diagnostics() -> void:
 	lines.append("Reconstruções de topologia da rede: %d" % network.topology_rebuilds)
 	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
+	lines.append("Guincho segmentado: %d/2 cabos | %d/24 nós" % [variable_cables.cables.size(),variable_cables.body_count()])
 	lines.append("Memória estática Godot: %.1f MiB" % (Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0))
 	lines.append("Objetos: %d | draw calls: %d" % [int(Performance.get_monitor(Performance.OBJECT_COUNT)),int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
 	diagnostics_label.text = "\n".join(lines)
@@ -3168,6 +3179,7 @@ func damage_part(id: int,amount: float) -> void:
 		remove_damaged_part(id,running)
 
 func remove_damaged_part(id: int,make_debris: bool) -> void:
+	variable_cables.forget(self,network,id)
 	physical_ropes.forget(self,id)
 	if not parts.has(id):
 		return
@@ -3501,6 +3513,7 @@ func update_terrain_collisions() -> void:
 		if not part.freeze:
 			machines.append(part.global_position+part.linear_velocity*0.5)
 	machines.append_array(physical_ropes.points())
+	machines.append_array(variable_cables.points())
 	if wide_valley:
 		valley.update_stream(points,2,machines)
 	points.append_array(machines)
@@ -3975,6 +3988,15 @@ func edit_cable(index: int) -> void:
 		property_box.add_child(info)
 		property_number("Comprimento livre (m)",a.cable_min,a.cable_max,clampf(float(edge.length),a.cable_min,a.cable_max),0.1,func(v): edge.length = v; edge.route_pending = false)
 		button(property_box,"Ajustar ao comprimento da rota",func(): edge.length = clampf(length,a.cable_min,a.cable_max); edge.route_pending = false; message("Comprimento ajustado."))
+		var settings := VariableCable.sanitize(edge.get("cable",{}))
+		edge.cable = settings
+		property_toggle("Cabo segmentado variável (experimental)",bool(edge.get("segmented",false)),func(v): edge.segmented = v; recovery_dirty = true)
+		property_number("Nós físicos",3,12,settings.nodes,1,func(v): settings.nodes = int(v); recovery_dirty = true)
+		property_number("Raio do cabo (m)",0.025,0.09,settings.radius,0.005,func(v): settings.radius = v; recovery_dirty = true)
+		var warning := Label.new()
+		warning.text = "Até dois cabos segmentados ativos, distância inicial 0,5–12 m, sem polias-guia. Quando incompatível, usa o cabo ideal original. Os vãos são elásticos e apenas os nós possuem colisão."
+		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		property_box.add_child(warning)
 	button(property_box,"Voltar às conexões",open_joint_picker)
 	property_dialog.popup_centered()
 

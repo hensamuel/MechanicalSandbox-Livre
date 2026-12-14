@@ -62,6 +62,14 @@ static func validate(data) -> String:
 			guides[origin] = int(guides.get(origin,0))+1
 			if guides[origin]>3:
 				return "Limite de três polias-guia por guincho excedido."
+		if edge.has("segmented") and not edge.segmented is bool:
+			return "Modo de cabo inválido."
+		if edge.has("cable"):
+			if not edge.cable is Dictionary:
+				return "Configuração de cabo inválida."
+			for k in ["nodes","radius"]:
+				if edge.cable.has(k) and not numeric(edge.cable[k]):
+					return "Parâmetro de cabo inválido."
 		if edge.has("rope"):
 			if not edge.rope is Dictionary:
 				return "Configuração de corda inválida."

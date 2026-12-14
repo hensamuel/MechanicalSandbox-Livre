@@ -887,5 +887,37 @@ func run() -> void:
 	var group29: Dictionary = world.assembly_data()
 	world.insert_assembly_data(group29)
 	ok = check(world.parts.size()==8 and world.selection_ids.size()==4,"montagem inserida selecionada para posicionamento") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var w30 = world.spawn("winch",Vector3(0,5,0))
+	var load30 = world.spawn("weight",Vector3(4,5,0))
+	w30.anchored = true
+	load30.anchored = true
+	world.network.connect_parts(w30,load30,"winch_cable")
+	world.network.links.back().segmented = true
+	world.network.links.back().cable = {"nodes":6,"radius":0.06}
+	var save30: Dictionary = world.world_data()
+	world.restore_world(save30)
+	w30 = world.parts[1]
+	load30 = world.parts[2]
+	world.toggle_run()
+	ok = check(world.variable_cables.body_count()==6 and world.network.segmented_active.has(w30.uid),"cabo variável cria nós físicos") and ok
+	w30.rpm = 120
+	w30.available_torque = 100
+	var length30: float = world.network.links.back().length
+	world.variable_cables.tick(world.parts,0.1,9.8)
+	ok = check(float(world.network.links.back().length)<length30,"guincho recolhe cabo variável") and ok
+	w30.rpm = -120
+	var short30: float = world.network.links.back().length
+	world.variable_cables.tick(world.parts,0.1,9.8)
+	ok = check(float(world.network.links.back().length)>short30,"guincho libera cabo variável") and ok
+	world.reset_run()
+	ok = check(world.variable_cables.body_count()==0 and world.network.segmented_active.is_empty() and world.network.links.back().segmented and world.network.links.back().cable.nodes==6,"reset limpa nós e preserva configuração") and ok
+	w30 = world.parts[1]
+	var guide30 = world.spawn("pulley",Vector3(2,7,0))
+	world.network.connect_parts(w30,guide30,"winch_guide")
+	world.toggle_run()
+	ok = check(world.variable_cables.body_count()==0 and world.network.segmented_active.is_empty(),"rota guiada mantém solver ideal") and ok
+	world.toggle_run()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

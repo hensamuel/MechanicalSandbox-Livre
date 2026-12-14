@@ -7,6 +7,8 @@ const Circuit = preload("res://src/circuit.gd")
 const Controller = preload("res://src/controller.gd")
 const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft", "planet_ring", "diff_left", "diff_right", "bevel_drive", "worm_drive"]
 var links: Array[Dictionary] = []
+# Runtime only: the segmented solver owns these winches during simulation.
+var segmented_active := {}
 var topology_signature: Array = []
 var topology_cache := {}
 var topology_rebuilds := 0
@@ -465,7 +467,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)
 		elif edge.kind=="winch_cable":
-			update_winch(parts[edge.a],parts[edge.b],edge,delta,parts)
+			if not segmented_active.has(edge.a):
+				update_winch(parts[edge.a],parts[edge.b],edge,delta,parts)
 		elif edge.kind == "linear_drive":
 			var mechanism = parts[edge.a]
 			var load_part = parts[edge.b]

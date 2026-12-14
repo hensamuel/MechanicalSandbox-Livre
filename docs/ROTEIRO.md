@@ -115,3 +115,6 @@ LOD visual com bordas coincidentes e colisões intactas, cache de topologia, red
 
 ## Avanço 2.8.0-dev
 Gerenciamento individual de conexões, ordem de guias, seleção por conectividade, alinhamento/transformações e validação estrutural ampliada. Pendentes: cabo segmentado variável, revisão semântica de importação, teste Android físico e versão candidata.
+
+## Avanço 2.9.0-dev
+Cabo variável experimental com nós de colisão e forças por vão, opção ideal preservada, limites e persistência. Pendentes: contato contínuo dos vãos, guias com contato tangencial, ajuste de estabilidade em hardware e revisão geral de distribuição.
