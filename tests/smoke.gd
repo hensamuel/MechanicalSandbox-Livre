@@ -37,5 +37,38 @@ func run() -> void:
 		world.spawn(kind,Vector3(10,2,10))
 	await process_frame
 	ok = check(world.parts.size()==7+Catalog.ITEMS.size(),"catálogo completo") and ok
+	world.clear_world()
+	var battery = world.spawn("battery",Vector3(-3,0.25,0))
+	var motor = world.spawn("motor",Vector3(-1,0.25,0))
+	var lever = world.spawn("lever",Vector3(1,0.2,0))
+	var comparator = world.spawn("comparator",Vector3(2,0.2,0))
+	var lamp = world.spawn("led",Vector3(3,0.2,0))
+	var lens = world.spawn("camera",Vector3(4,1,0))
+	world.network.connect_parts(battery,motor,"wire")
+	world.network.connect_parts(lever,motor,"signal")
+	world.network.connect_parts(lever,comparator,"signal")
+	world.network.connect_parts(comparator,lamp,"signal")
+	world.network.connect_parts(battery,lamp,"wire")
+	lever.set_control(-0.5)
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	ok = check(is_equal_approx(motor.rpm,-60.0),"alavanca bipolar") and ok
+	lever.set_control(0.75)
+	await physics_frame
+	await physics_frame
+	ok = check(lamp.power>0.0,"comparador aciona LED") and ok
+	world.select_part(lens)
+	world.view_selected_camera()
+	ok = check(root.get_camera_3d()==lens.camera_node,"câmera embarcada") and ok
+	world.set_camera_mode(1)
+	ok = check(root.get_camera_3d()==world.camera,"câmera livre") and ok
+	world.toggle_run()
+	world.panel_config[0].name = "Tração"
+	world.panel_config[0].mode = 1
+	world.panel_config[0].value = 0.8
+	var saved: Dictionary = world.world_data()
+	world.restore_world(saved)
+	ok = check(world.panel_config[0].name=="Tração" and is_zero_approx(world.channels[0]),"painel persistente e retorno") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

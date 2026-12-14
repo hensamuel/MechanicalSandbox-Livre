@@ -2,6 +2,7 @@ extends Node3D
 const Catalog = preload("res://src/catalog.gd")
 const Part = preload("res://src/part.gd")
 const Network = preload("res://src/network.gd")
+const ControlPanel = preload("res://src/control_panel.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
 const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador"}
@@ -37,7 +38,29 @@ var link_button: Button
 var teeth_button: Button
 var play_button: Button
 var pan := false
-var channels := [0.0,0.0,0.0,0.0]
+var channels := [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+var panel_config := ControlPanel.defaults()
+var panel_widgets: Array[Control] = []
+var panel_dialog: AcceptDialog
+var panel_channel: OptionButton
+var panel_fields: VBoxContainer
+var panel_name: LineEdit
+var panel_edit_index := 0
+var group_picker: OptionButton
+var camera_mode := 0
+var camera_speed := 6.0
+var camera_sensitivity := 1.0
+var camera_move := Vector3.ZERO
+var free_position := Vector3(0,5,12)
+var follow_id := -1
+var mounted_id := -1
+var camera_row: HBoxContainer
+var camera_mode_button: Button
+var camera_orthographic := false
+var camera_fov := 58.0
+var manual_dialog: AcceptDialog
+var manual_fields: VBoxContainer
+var held_part = null
 var joints: Array[Node] = []
 var snapshot: Dictionary = {}
 var library_dialog: ConfirmationDialog
@@ -160,8 +183,12 @@ func make_ui() -> void:
 	button(top,"Montagens",open_library.bind("assembly_load"))
 	button(top,"Exemplo",demo)
 	button(top,"Reset",reset_run)
-	button(top,"− Zoom",func(): distance = minf(distance+2,40); update_camera())
-	button(top,"+ Zoom",func(): distance = maxf(distance-2,3); update_camera())
+	button(top,"− Zoom",zoom_by.bind(2.0))
+	button(top,"+ Zoom",zoom_by.bind(-2.0))
+	camera_mode_button = button(top,"Câmera: órbita",cycle_camera)
+	button(top,"Ajustar câmera",open_camera_settings)
+	button(top,"Ver câmera da peça",view_selected_camera)
+	button(top,"Focar",focus_selected)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)
@@ -199,7 +226,7 @@ func make_ui() -> void:
 	button(inspector,"Girar Z",func(): rotate_axis(Vector3.BACK))
 	mode_bar = scroll_row(bottom)
 	mode_button = button(mode_bar,"Modo: construir",cycle_mode)
-	button(mode_bar,"Orbitar/mover",func(): pan = not pan; message("Câmera: mover" if pan else "Câmera: orbitar"))
+	button(mode_bar,"Orbitar/mover",func(): pan = not pan; message("Arrasto: mover" if pan else "Arrasto: orbitar"))
 	link_button = button(mode_bar,"Cabo",cycle_link)
 	teeth_button = button(mode_bar,"12 dentes",cycle_teeth)
 	button(mode_bar,"Desconectar",disconnect_selected)
@@ -207,30 +234,29 @@ func make_ui() -> void:
 	button(mode_bar,"Desfazer",undo)
 	button(mode_bar,"Refazer",redo)
 	button(mode_bar,"Ambiente",open_environment)
+	button(mode_bar,"Painel",open_panel_settings)
 	button(mode_bar,"30/60 FPS",func(): Engine.max_fps = 30 if Engine.max_fps == 60 else 60)
+	group_picker = OptionButton.new()
+	for group in Catalog.GROUPS:
+		group_picker.add_item(group)
+	group_picker.item_selected.connect(func(_index): filter_catalog())
+	bottom.add_child(group_picker)
 	catalog_bar = scroll_row(bottom)
 	for key in Catalog.ITEMS:
 		var b := button(catalog_bar,Catalog.ITEMS[key].name,choose_item.bind(key))
 		b.toggle_mode = true
 		active_buttons[key] = b
 	live_row = scroll_row(bottom)
-	for i in 4:
-		var column := VBoxContainer.new()
-		column.custom_minimum_size.x = 120
-		live_row.add_child(column)
-		var caption := Label.new()
-		caption.text = "Canal %d" % (i+1)
-		column.add_child(caption)
-		var slider := HSlider.new()
-		slider.min_value = -1.0
-		slider.max_value = 1.0
-		slider.step = 0.01
-		slider.custom_minimum_size = Vector2(130,28)
-		slider.value_changed.connect(func(value: float): channels[i] = value)
-		column.add_child(slider)
-	button(live_row,"Ligar/desligar",live_switch)
-	button(live_row,"Ajustes",open_properties)
+	camera_row = scroll_row(bottom)
+	for entry in [["←",Vector3.LEFT],["→",Vector3.RIGHT],["Avançar",Vector3.FORWARD],["Recuar",Vector3.BACK],["Subir",Vector3.UP],["Descer",Vector3.DOWN]]:
+		var move_button := button(camera_row,entry[0],func(): pass)
+		var direction: Vector3 = entry[1]
+		move_button.button_down.connect(func(): camera_move += direction)
+		move_button.button_up.connect(func(): camera_move -= direction)
 	setup_dialogs(root)
+	setup_control_dialogs(root)
+	rebuild_panel()
+	filter_catalog()
 	refresh_ui()
 
 func refresh_ui() -> void:
@@ -243,7 +269,7 @@ func refresh_ui() -> void:
 	play_button.text = "■ Pausar" if running else "▶ Simular"
 	var description := "%d/%d peças" % [parts.size(),MAX_PARTS]
 	if selected != null:
-		description += "  •  " + Catalog.ITEMS[selected.kind].name
+		description += "  •  " + (Catalog.ITEMS[selected.kind].name if selected.part_name.is_empty() else selected.part_name)
 		description += "  •  fixo" if selected.anchored else "  •  livre"
 		if selected.kind == "gear":
 			description += "  •  %d dentes" % selected.teeth
@@ -254,6 +280,9 @@ func refresh_ui() -> void:
 	live_row.get_parent().visible = running
 	catalog_bar.get_parent().visible = not running
 	mode_bar.get_parent().visible = not running
+	group_picker.visible = not running
+	camera_row.get_parent().visible = camera_mode == 1
+	camera_mode_button.text = ["Câmera: órbita","Câmera: livre","Câmera: seguir","Câmera: peça"][camera_mode]
 
 func message(value: String) -> void:
 	status.text = value
@@ -285,17 +314,27 @@ func cycle_teeth() -> void:
 	choose_item("gear")
 
 func update_camera() -> void:
-	camera.position = target + Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))*distance
-	camera.look_at(target)
+	if camera_mode == 3:
+		return
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if camera_orthographic and camera_mode != 1 else Camera3D.PROJECTION_PERSPECTIVE
+	camera.size = distance
+	camera.fov = camera_fov
+	var direction := Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
+	if camera_mode == 1:
+		camera.position = free_position
+		camera.look_at(free_position-direction)
+	else:
+		if camera_mode == 2 and parts.has(follow_id):
+			target = parts[follow_id].global_position
+		camera.position = target + direction*distance
+		camera.look_at(target)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			distance = maxf(3,distance-1)
-			update_camera()
+			zoom_by(-1.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			distance = minf(40,distance+1)
-			update_camera()
+			zoom_by(1.0)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				down = true
@@ -310,16 +349,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		last_pointer = event.position
 		drag_length += change.length()
 		if drag_length > 9.0:
-			if pan:
+			if camera_mode == 3:
+				return
+			if pan and camera_mode == 0:
 				var right := camera.global_basis.x
 				var forward := Vector3(right.z,0,-right.x)
 				target -= (right*change.x + forward*change.y)*distance*0.002
 			else:
-				yaw -= change.x*0.008
-				pitch = clampf(pitch+change.y*0.008,0.15,1.45)
+				yaw -= change.x*0.008*camera_sensitivity
+				pitch = clampf(pitch+change.y*0.008*camera_sensitivity,-1.45 if camera_mode == 1 else 0.15,1.45)
 			update_camera()
 
 func tap(pos: Vector2) -> void:
+	if camera_mode == 3:
+		return
 	var origin := camera.project_ray_origin(pos)
 	var direction := camera.project_ray_normal(pos)
 	var query := PhysicsRayQueryParameters3D.create(origin, origin+direction*120.0)
@@ -330,6 +373,10 @@ func tap(pos: Vector2) -> void:
 	var part = body if body is Part else null
 	if tool == "select" or running:
 		select_part(part)
+		if running and part != null and Catalog.manual_control(part.kind) and part.channel == 0:
+			open_manual_control()
+		elif running and part != null and part.kind == "switch":
+			live_switch()
 	elif tool == "link":
 		if part == null:
 			return
@@ -407,6 +454,8 @@ func disconnect_selected() -> void:
 func delete_selected() -> void:
 	if selected == null or running:
 		return
+	if selected.uid == mounted_id or selected.uid == follow_id:
+		set_camera_mode(0)
 	checkpoint()
 	network.remove(selected.uid)
 	parts.erase(selected.uid)
@@ -424,6 +473,11 @@ func toggle_run() -> void:
 		build_joints()
 	else:
 		clear_joints()
+		panel_config = ControlPanel.reset_transient(panel_config)
+		rebuild_panel()
+		for part in parts.values():
+			if Catalog.manual_control(part.kind) and part.control_return:
+				part.set_control(part.control_rest)
 	for part in parts.values():
 		part.set_running(running)
 	refresh_ui()
@@ -446,6 +500,18 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
+	if camera_mode == 1:
+		var movement := camera_move
+		if not property_dialog.visible and not panel_dialog.visible and not library_dialog.visible and not manual_dialog.visible:
+			movement += Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_E))-float(Input.is_physical_key_pressed(KEY_Q)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+		if movement.length_squared() > 0.0:
+			free_position += camera.global_basis * movement.normalized() * camera_speed * delta
+			update_camera()
+	elif camera_mode == 2:
+		if parts.has(follow_id):
+			update_camera()
+		else:
+			set_camera_mode(0)
 	if running:
 		for part in parts.values():
 			part.animate(delta)
@@ -464,6 +530,7 @@ func _process(delta: float) -> void:
 		line_mesh.surface_end()
 
 func clear_world() -> void:
+	set_camera_mode(0)
 	clear_joints()
 	if running:
 		toggle_run()
@@ -497,7 +564,8 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z]}
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),
+		"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
 
 func save_world(path: String = SAVE_PATH) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
@@ -536,6 +604,14 @@ func restore_world(data) -> void:
 			return
 		ids[int(row.id)] = true
 	clear_world()
+	panel_config = ControlPanel.sanitize(data.get("panel",[]))
+	rebuild_panel()
+	var view: Dictionary = data.get("view",{}) if data.get("view") is Dictionary else {}
+	camera_fov = clampf(float(view.get("fov",58)),35,100)
+	camera_speed = clampf(float(view.get("speed",6)),0.5,20)
+	camera_sensitivity = clampf(float(view.get("sensitivity",1)),0.2,3)
+	camera_orthographic = bool(view.get("ortho",false))
+	update_camera()
 	world_gravity = clampf(float(data.get("gravity",9.8)),0,30)
 	water_enabled = bool(data.get("water",false))
 	var w: Array = data.get("wind",[0,0,0])
@@ -544,7 +620,20 @@ func restore_world(data) -> void:
 		var part = spawn(row.kind,Vector3(row.p[0],row.p[1],row.p[2]),int(row.get("teeth",12)),int(row.id))
 		part.rotation = Vector3(row.r[0],row.r[1],row.r[2])
 		part.anchored = bool(row.get("anchored",false))
-		part.channel = clampi(int(row.get("channel",0)),0,4)
+		part.channel = clampi(int(row.get("channel",0)),0,ControlPanel.COUNT)
+		part.part_name = str(row.get("name","")).left(40)
+		part.control_min = clampf(float(row.get("control_min",part.control_min)),-1,1)
+		part.control_max = clampf(float(row.get("control_max",part.control_max)),part.control_min,1)
+		part.control_rest = clampf(float(row.get("control_rest",0)),part.control_min,part.control_max)
+		part.control_return = bool(row.get("control_return",part.control_return))
+		part.control_invert = bool(row.get("control_invert",false))
+		part.set_control(float(row.get("control_value",part.control_rest)))
+		part.threshold = clampf(float(row.get("threshold",0.5)),-1,1)
+		part.gain = clampf(float(row.get("gain",1)),-20,20)
+		part.bias = clampf(float(row.get("bias",0)),-1,1)
+		part.camera_fov = clampf(float(row.get("camera_fov",65)),35,110)
+		part.camera_tilt = clampf(float(row.get("camera_tilt",0)),-80,80)
+		part.animate(0)
 		part.enabled = bool(row.get("enabled",true))
 		part.capacity = clampf(float(row.get("capacity",24000)),1,1000000)
 		part.charge = clampf(float(row.get("charge",part.capacity)),0,part.capacity)
@@ -600,6 +689,19 @@ func duplicate_selected() -> void:
 	copy.apply_scale(source.scale_factor)
 	copy.mass = source.mass
 	copy.thrust = source.thrust
+	copy.part_name = source.part_name
+	copy.control_min = source.control_min
+	copy.control_max = source.control_max
+	copy.control_rest = source.control_rest
+	copy.control_return = source.control_return
+	copy.control_invert = source.control_invert
+	copy.set_control(source.control_value)
+	copy.threshold = source.threshold
+	copy.gain = source.gain
+	copy.bias = source.bias
+	copy.camera_fov = source.camera_fov
+	copy.camera_tilt = source.camera_tilt
+	copy.animate(0)
 	select_part(copy)
 
 func live_switch() -> void:
@@ -758,7 +860,13 @@ func open_properties() -> void:
 	var part = selected
 	if not running:
 		checkpoint()
-	property_number("Canal (0 = automático)",0,4,part.channel,1,func(v): part.channel = int(v))
+	var name_edit := LineEdit.new()
+	name_edit.placeholder_text = "Nome personalizado"
+	name_edit.text = part.part_name
+	name_edit.max_length = 40
+	name_edit.text_changed.connect(func(v): part.part_name = v; refresh_ui())
+	property_box.add_child(name_edit)
+	property_number("Canal (0 = local/automático)",0,ControlPanel.COUNT,part.channel,1,func(v): part.channel = int(v))
 	property_number("RPM alvo",-600,600,part.target_rpm,1,func(v): part.target_rpm = v)
 	property_number("Força (N)",0,250,part.thrust,1,func(v): part.thrust = v)
 	if not running:
@@ -776,6 +884,23 @@ func open_properties() -> void:
 		property_number("Resistência (Ω)",0.1,1000,part.resistance,0.1,func(v): part.resistance = v)
 	if part.kind == "fuse":
 		property_number("Limite (A)",0.1,100,part.current_limit,0.1,func(v): part.current_limit = v)
+	if Catalog.manual_control(part.kind):
+		property_number("Mínimo",-1,1,part.control_min,0.05,func(v): part.control_min = minf(v,part.control_max); part.set_control(part.control_value))
+		property_number("Máximo",-1,1,part.control_max,0.05,func(v): part.control_max = maxf(v,part.control_min); part.set_control(part.control_value))
+		property_number("Repouso",-1,1,part.control_rest,0.05,func(v): part.control_rest = clampf(v,part.control_min,part.control_max))
+		property_number("Valor",-1,1,part.control_value,0.01,func(v): part.set_control(v))
+		property_toggle("Retorno ao repouso",part.control_return,func(v): part.control_return = v)
+		property_toggle("Inverter sinal",part.control_invert,func(v): part.control_invert = v)
+	if part.kind == "comparator":
+		property_number("Limiar",-1,1,part.threshold,0.01,func(v): part.threshold = v)
+	if part.kind == "signal_math":
+		property_number("Ganho",-20,20,part.gain,0.1,func(v): part.gain = v)
+		property_number("Deslocamento",-1,1,part.bias,0.01,func(v): part.bias = v)
+	if part.kind == "speed_sensor":
+		property_number("Velocidade a 100% (m/s)",0.1,20,part.gain,0.1,func(v): part.gain = v)
+	if part.kind == "camera":
+		property_number("Campo de visão",35,110,part.camera_fov,1,func(v): part.camera_fov = v; part.animate(0))
+		property_number("Inclinação da lente",-80,80,part.camera_tilt,1,func(v): part.camera_tilt = v; part.animate(0))
 	var check := CheckButton.new()
 	check.text = "Ativado"
 	check.button_pressed = part.enabled
@@ -826,7 +951,7 @@ func assembly_data() -> Dictionary:
 	for edge in network.links:
 		if ids.has(edge.a) and ids.has(edge.b):
 			edges.append(edge.duplicate(true))
-	return {"version":1,"parts":rows,"links":edges}
+	return {"version":1,"parts":rows,"links":edges,"panel":ControlPanel.reset_transient(panel_config)}
 
 func save_assembly(path: String) -> void:
 	var data := assembly_data()
@@ -856,6 +981,8 @@ func insert_assembly(path: String) -> void:
 		return
 	var before := world_data()
 	var merged := before.duplicate(true)
+	if parts.is_empty():
+		merged.panel = ControlPanel.sanitize(data.get("panel",[]))
 	var id_map := {}
 	var offset := Vector3(target.x,0,target.z)
 	for row in data.parts:
@@ -898,4 +1025,241 @@ func open_environment() -> void:
 	check.button_pressed = water_enabled
 	check.toggled.connect(func(v): water_enabled = v)
 	property_box.add_child(check)
+	property_dialog.popup_centered()
+
+func filter_catalog() -> void:
+	var group := group_picker.get_item_text(group_picker.selected)
+	for key in active_buttons:
+		active_buttons[key].visible = key in Catalog.GROUPS.get(group,[])
+
+func property_toggle(label: String, value: bool, callback: Callable) -> void:
+	var toggle := CheckButton.new()
+	toggle.text = label
+	toggle.button_pressed = value
+	toggle.toggled.connect(callback)
+	property_box.add_child(toggle)
+
+func setup_control_dialogs(root: Control) -> void:
+	panel_dialog = AcceptDialog.new()
+	panel_dialog.title = "Configurar painel"
+	panel_dialog.min_size = Vector2i(360,360)
+	root.add_child(panel_dialog)
+	var container := VBoxContainer.new()
+	panel_dialog.add_child(container)
+	panel_channel = OptionButton.new()
+	for i in ControlPanel.COUNT:
+		panel_channel.add_item("Canal %d" % (i+1))
+	container.add_child(panel_channel)
+	panel_fields = VBoxContainer.new()
+	container.add_child(panel_fields)
+	panel_channel.item_selected.connect(edit_panel_channel)
+	panel_dialog.confirmed.connect(rebuild_panel)
+	manual_dialog = AcceptDialog.new()
+	manual_dialog.title = "Controle local"
+	manual_dialog.min_size = Vector2i(320,150)
+	root.add_child(manual_dialog)
+	manual_fields = VBoxContainer.new()
+	manual_dialog.add_child(manual_fields)
+	manual_dialog.visibility_changed.connect(func():
+		if not manual_dialog.visible and is_instance_valid(held_part):
+			if held_part.control_return or held_part.kind == "button":
+				held_part.set_control(held_part.control_rest)
+			held_part = null)
+
+func channel_value(i: int, value: float) -> void:
+	var config: Dictionary = panel_config[i]
+	config.value = clampf(value,float(config.min),float(config.max))
+	channels[i] = ControlPanel.output(config,config.value)
+
+func rebuild_panel() -> void:
+	if live_row == null:
+		return
+	for child in live_row.get_children():
+		live_row.remove_child(child)
+		child.queue_free()
+	panel_widgets.clear()
+	for i in ControlPanel.COUNT:
+		var row: Dictionary = panel_config[i]
+		var column := VBoxContainer.new()
+		column.custom_minimum_size.x = 124
+		live_row.add_child(column)
+		var caption := Label.new()
+		caption.text = row.name if not str(row.name).is_empty() else "Canal %d" % (i+1)
+		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		column.add_child(caption)
+		channel_value(i,float(row.value))
+		if int(row.mode) in [3,4]:
+			var key := Button.new()
+			key.text = "Pressionar" if int(row.mode)==3 else "Alternar"
+			key.custom_minimum_size = Vector2(112,40)
+			column.add_child(key)
+			if int(row.mode)==3:
+				key.button_down.connect(func(): channel_value(i,float(row.max)))
+				key.button_up.connect(func(): channel_value(i,float(row.rest)))
+			else:
+				key.toggle_mode = true
+				key.button_pressed = is_equal_approx(float(row.value),float(row.max))
+				key.toggled.connect(func(v): channel_value(i,float(row.max) if v else float(row.min)))
+			panel_widgets.append(key)
+		else:
+			var slider := HSlider.new()
+			slider.min_value = float(row.min)
+			slider.max_value = float(row.max)
+			slider.step = 0.01
+			slider.value = float(row.value)
+			slider.custom_minimum_size = Vector2(124,40)
+			column.add_child(slider)
+			slider.value_changed.connect(func(v): channel_value(i,v))
+			if int(row.mode)==1:
+				slider.drag_ended.connect(func(_changed): slider.value = float(row.rest))
+			panel_widgets.append(slider)
+	button(live_row,"Configurar painel",open_panel_settings)
+	button(live_row,"Ligar/desligar",live_switch)
+	button(live_row,"Ajustes",open_properties)
+	button(live_row,"Controle local",open_manual_control)
+
+func open_panel_settings() -> void:
+	edit_panel_channel(panel_channel.selected)
+	panel_dialog.popup_centered()
+
+func edit_panel_channel(index: int) -> void:
+	panel_edit_index = index
+	for child in panel_fields.get_children():
+		panel_fields.remove_child(child)
+		child.queue_free()
+	var row: Dictionary = panel_config[index]
+	panel_name = LineEdit.new()
+	panel_name.text = row.name
+	panel_name.max_length = 24
+	panel_name.text_changed.connect(func(v): row.name = v)
+	panel_fields.add_child(panel_name)
+	var mode := OptionButton.new()
+	for title in ControlPanel.MODES:
+		mode.add_item(title)
+	mode.select(int(row.mode))
+	mode.item_selected.connect(func(v):
+		row.mode = v
+		if v == 2 or v == 3 or v == 4:
+			row.min = 0.0
+			row.max = 1.0
+			row.rest = 0.0
+			row.value = 0.0
+		edit_panel_channel(index))
+	panel_fields.add_child(mode)
+	panel_number("Mínimo",row.min,func(v): row.min = minf(v,float(row.max)); row.rest = clampf(float(row.rest),float(row.min),float(row.max)))
+	panel_number("Máximo",row.max,func(v): row.max = maxf(v,float(row.min)); row.rest = clampf(float(row.rest),float(row.min),float(row.max)))
+	panel_number("Repouso",row.rest,func(v): row.rest = clampf(v,float(row.min),float(row.max)))
+	var invert := CheckButton.new()
+	invert.text = "Inverter saída"
+	invert.button_pressed = row.invert
+	invert.toggled.connect(func(v): row.invert = v)
+	panel_fields.add_child(invert)
+
+func panel_number(label: String, value: float, callback: Callable) -> void:
+	var line := HBoxContainer.new()
+	panel_fields.add_child(line)
+	var caption := Label.new()
+	caption.text = label
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(caption)
+	var number := SpinBox.new()
+	number.min_value = -1
+	number.max_value = 1
+	number.step = 0.05
+	number.value = value
+	line.add_child(number)
+	number.value_changed.connect(callback)
+
+func open_manual_control() -> void:
+	if selected == null or not Catalog.manual_control(selected.kind):
+		message("Selecione uma alavanca, botão ou potenciômetro.")
+		return
+	if selected.channel > 0:
+		message("Esta peça recebe comandos de um canal do painel.")
+		return
+	for child in manual_fields.get_children():
+		manual_fields.remove_child(child)
+		child.queue_free()
+	var part = selected
+	held_part = part
+	manual_dialog.title = Catalog.ITEMS[part.kind].name if part.part_name.is_empty() else part.part_name
+	if part.kind == "button":
+		var key := button(manual_fields,"Pressionar",func(): pass)
+		key.button_down.connect(func(): part.set_control(part.control_max))
+		key.button_up.connect(func(): part.set_control(part.control_rest))
+	else:
+		var slider := HSlider.new()
+		slider.min_value = part.control_min
+		slider.max_value = part.control_max
+		slider.step = 0.01
+		slider.value = part.control_value
+		slider.custom_minimum_size = Vector2(280,48)
+		slider.value_changed.connect(func(v): part.set_control(v))
+		if part.control_return:
+			slider.drag_ended.connect(func(_changed): slider.value = part.control_rest)
+		manual_fields.add_child(slider)
+	manual_dialog.popup_centered()
+
+func zoom_by(amount: float) -> void:
+	if camera_mode == 1:
+		free_position += camera.global_basis.z*amount
+	elif camera_mode == 3:
+		return
+	else:
+		distance = clampf(distance+amount,1.5,60)
+	update_camera()
+
+func cycle_camera() -> void:
+	if camera_mode == 0:
+		set_camera_mode(1)
+	elif camera_mode == 1 and selected != null:
+		set_camera_mode(2)
+	else:
+		set_camera_mode(0)
+
+func set_camera_mode(mode: int) -> void:
+	if mode == 2 and selected == null:
+		message("Selecione uma peça para seguir.")
+		return
+	if mode == 1 and camera_mode != 1:
+		free_position = camera.global_position
+	if mode == 2:
+		follow_id = selected.uid
+	if mode != 3:
+		mounted_id = -1
+		camera.make_current()
+	camera_mode = mode
+	camera_move = Vector3.ZERO
+	update_camera()
+	refresh_ui()
+
+func focus_selected() -> void:
+	if selected == null:
+		return
+	target = selected.global_position
+	set_camera_mode(0)
+
+func view_selected_camera() -> void:
+	if selected == null or selected.kind != "camera":
+		message("Selecione uma peça Câmera.")
+		return
+	mounted_id = selected.uid
+	selected.camera_node.make_current()
+	camera_mode = 3
+	camera_move = Vector3.ZERO
+	refresh_ui()
+	message("Visão embarcada. Use Câmera: peça para voltar à oficina.")
+
+func open_camera_settings() -> void:
+	property_dialog.title = "Configurações da câmera"
+	for node in property_box.get_children():
+		property_box.remove_child(node)
+		node.queue_free()
+	property_number("Campo de visão",35,100,camera_fov,1,func(v): camera_fov = v; update_camera())
+	property_number("Velocidade livre",0.5,20,camera_speed,0.5,func(v): camera_speed = v)
+	property_number("Sensibilidade",0.2,3,camera_sensitivity,0.1,func(v): camera_sensitivity = v)
+	property_toggle("Projeção ortográfica (órbita/seguir)",camera_orthographic,func(v): camera_orthographic = v; update_camera())
+	button(property_box,"Órbita",set_camera_mode.bind(0))
+	button(property_box,"Livre",set_camera_mode.bind(1))
+	button(property_box,"Seguir peça",set_camera_mode.bind(2))
 	property_dialog.popup_centered()

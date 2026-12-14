@@ -28,6 +28,19 @@ var resistance := 4.0
 var current_limit := 5.0
 var amps := 0.0
 var previous_rpm := 0.0
+var control_value := 0.0
+var control_min := -1.0
+var control_max := 1.0
+var control_rest := 0.0
+var control_return := false
+var control_invert := false
+var threshold := 0.5
+var gain := 1.0
+var bias := 0.0
+var camera_fov := 65.0
+var camera_tilt := 0.0
+var camera_node: Camera3D
+var part_name := ""
 var base_positions := {}
 var base_shape: Shape3D
 var spin: Node3D
@@ -41,7 +54,11 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor"]
+	if kind in ["button","pot"]:
+		control_min = 0.0
+	if kind == "button":
+		control_return = true
 	freeze = true
 	var collider := CollisionShape3D.new()
 	if kind in ["gear","wheel","sprocket","pulley","brake","clutch","flywheel"]:
@@ -77,11 +94,44 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 		"axle":
 			Catalog.cylinder(spin,0.09,1.4,data.color)
 			Catalog.box(spin,Vector3(0.15,0.1,0.05),Color("#596778"),Vector3(0,0.65,0))
+		"lever":
+			Catalog.box(self,size,data.color)
+			spin.position.y = 0.13
+			Catalog.cylinder(spin,0.065,0.42,Color("#c0c7ce")).position.y = 0.19
+			Catalog.cylinder(spin,0.11,0.12,Color("#253140")).position.y = 0.43
+		"button":
+			Catalog.box(self,size,data.color)
+			spin.position.y = 0.13
+			Catalog.cylinder(spin,0.16,0.12,Color("#e15f52"))
+		"pot":
+			Catalog.box(self,size,data.color)
+			spin.position.y = 0.15
+			Catalog.cylinder(spin,0.16,0.13,Color("#273440"))
+			Catalog.box(spin,Vector3(0.045,0.02,0.13),Color("#e3e7eb"),Vector3(0,0.08,0))
+		"camera":
+			Catalog.box(self,size,data.color)
+			var lens := Catalog.cylinder(self,0.18,0.16,Color("#202b38"))
+			lens.rotation.x = PI/2
+			lens.position.z = -0.34
+			var glass := Catalog.cylinder(self,0.12,0.025,Color("#5793aa"))
+			glass.rotation.x = PI/2
+			glass.position.z = -0.43
+			camera_node = Camera3D.new()
+			camera_node.position.z = -0.48
+			camera_node.fov = camera_fov
+			camera_node.near = 0.05
+			camera_node.far = 120.0
+			add_child(camera_node)
+		"speed_sensor", "tilt_sensor", "comparator", "signal_math":
+			Catalog.box(self,size,data.color)
+			Catalog.box(self,Vector3(0.22,0.04,0.16),Color("#233b3b"),Vector3(0,size.y/2+0.02,0))
+			for i in 3:
+				Catalog.box(self,Vector3(0.055,0.03,0.09),Color("#d4bc81"),Vector3((i-1)*0.11,size.y/2+0.015,0.15))
 		"switch":
 			Catalog.box(self,size,data.color)
 			Catalog.box(spin,Vector3(0.12,0.28,0.12),Color("#e6e9ef"),Vector3(0,0.2,0))
-		"lamp":
-			var bulb := Catalog.cylinder(self,0.21,0.4,data.color)
+		"lamp", "led":
+			var bulb := Catalog.cylinder(self,0.11 if kind == "led" else 0.21,0.25 if kind == "led" else 0.4,data.color)
 			lamp_material = bulb.material_override
 			lamp_material.emission_enabled = true
 			lamp_material.emission = Color("#fff2aa")
@@ -161,8 +211,23 @@ func animate(delta: float) -> void:
 		spin.rotation.z = -0.5 if enabled else 0.5
 	elif kind == "piston":
 		spin.position.y = live_input * 0.3
+	if kind == "lever":
+		spin.rotation.x = -control_value*0.8
+	elif kind == "button":
+		spin.position.y = (0.13-0.055*clampf(control_value,0,1))*scale_factor
+	elif kind == "pot":
+		spin.rotation.y = control_value*2.35
 	if lamp_material != null:
-		lamp_material.emission_energy_multiplier = 1.8 if power > 0.0 else 0.0
+		lamp_material.emission_energy_multiplier = 1.8 * clampf(power,0,1)
+	if camera_node != null:
+		camera_node.fov = camera_fov
+		camera_node.rotation.x = deg_to_rad(camera_tilt)
+
+func set_control(value: float) -> void:
+	control_value = clampf(value,minf(control_min,control_max),maxf(control_min,control_max))
+
+func output_control() -> float:
+	return -control_value if control_invert else control_value
 
 func apply_scale(value: float) -> void:
 	scale_factor = clampf(value,0.5,3.0)
@@ -184,5 +249,9 @@ func serialize() -> Dictionary:
 	return {"id":uid, "kind":kind, "teeth":teeth, "anchored":anchored,
 		"rpm":target_rpm, "channel":channel, "enabled":enabled, "capacity":capacity,
 		"charge":charge, "voltage":voltage, "thrust":thrust, "logic":logic_mode,
-		"period":period, "resistance":resistance, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
+		"period":period, "resistance":resistance, "name":part_name,
+		"control_value":control_value if kind != "button" else control_rest, "control_min":control_min,
+		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
+		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
+		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
 		"r":[rotation.x,rotation.y,rotation.z]}

@@ -33,7 +33,17 @@ const ITEMS = {
 	"meter": {"name":"Medidor", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")},
 	"wing": {"name":"Asa", "size":Vector3(2,0.12,0.65), "mass":0.5, "color":Color("#d0d8df")},
 	"float": {"name":"Flutuador", "size":Vector3(1.6,0.55,0.55), "mass":0.5, "color":Color("#80c5d8")},
-	"tube": {"name":"Tubo", "size":Vector3(0.3,1.8,0.3), "mass":0.6, "color":Color("#a0aeba")}
+	"tube": {"name":"Tubo", "size":Vector3(0.3,1.8,0.3), "mass":0.6, "color":Color("#a0aeba")},
+	"lever": {"name":"Alavanca analógica", "size":Vector3(0.6,0.22,0.6), "mass":0.3, "color":Color("#65778a")},
+	"button": {"name":"Botão momentâneo", "size":Vector3(0.45,0.25,0.45), "mass":0.2, "color":Color("#c85e54")},
+	"pot": {"name":"Potenciômetro", "size":Vector3(0.45,0.25,0.45), "mass":0.2, "color":Color("#788a9c")},
+	"comparator": {"name":"Comparador", "size":Vector3(0.6,0.25,0.45), "mass":0.2, "color":Color("#6e9d86")},
+	"signal_math": {"name":"Operação analógica", "size":Vector3(0.6,0.25,0.45), "mass":0.2, "color":Color("#8f84ac")},
+	"led": {"name":"LED", "size":Vector3(0.25,0.3,0.25), "mass":0.1, "color":Color("#7cba90")},
+	"speed_sensor": {"name":"Sensor velocidade", "size":Vector3(0.45,0.3,0.45), "mass":0.2, "color":Color("#5ebbc5")},
+	"tilt_sensor": {"name":"Sensor inclinação", "size":Vector3(0.45,0.3,0.45), "mass":0.2, "color":Color("#5ebbc5")},
+	"camera": {"name":"Câmera", "size":Vector3(0.55,0.4,0.6), "mass":0.4, "color":Color("#546779")}
+
 }
 
 static func rotor(kind: String) -> bool:
@@ -89,3 +99,15 @@ static func gear_mesh(parent: Node3D, teeth: int) -> void:
 	inst.multimesh = multi
 	inst.material_override = material(ITEMS.gear.color)
 	parent.add_child(inst)
+
+const GROUPS = {
+	"Estrutura": ["block","beam","plate","tube","weight"],
+	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel"],
+	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float"],
+	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter"],
+	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math"],
+	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera"]
+}
+
+static func manual_control(kind: String) -> bool:
+	return kind in ["lever","button","pot"]

@@ -12,7 +12,7 @@ func connect_parts(a, b, kind: String) -> String:
 		if edge.a == a.uid and edge.b == b.uid and edge.kind == kind:
 			return "Conexão já existe."
 	if kind == "wire":
-		if not a.kind in ["battery","switch","generator","resistor","fuse","relay"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay"]:
+		if not a.kind in ["battery","switch","generator","resistor","fuse","relay"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay","led"]:
 			return "Cabo: fonte/interruptor → consumidor."
 		if wire_reaches(b.uid,a.uid,{}):
 			return "Ciclo elétrico não suportado neste modelo."
@@ -27,13 +27,13 @@ func connect_parts(a, b, kind: String) -> String:
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
-		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay"]) or not b.kind in ["display","meter","logic","relay","motor","servo","thruster","piston","brake","clutch"]:
+		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor"]) or not b.kind in ["display","meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led"]:
 			return "Sinal: sensor, rotor, bateria ou interruptor → display."
 		if signal_reaches(b.uid,a.uid,{}):
 			return "Ciclo lógico não suportado."
 		for edge in links:
-			if edge.kind == "signal" and edge.b == b.uid and b.kind != "logic":
-				return "Display já conectado."
+			if edge.kind == "signal" and edge.b == b.uid and not b.kind in ["logic","signal_math"]:
+				return "Este componente já tem uma entrada de sinal."
 	elif kind not in ["rope","spring","weld","hinge","pin","slider","actuator"]:
 		return "Conexão inválida."
 	links.append({"a":a.uid,"b":b.uid,"kind":kind,"length":maxf(0.25,a.position.distance_to(b.position))})
@@ -86,6 +86,17 @@ func logic_value(id: int, parts: Dictionary, inputs: Dictionary, memo: Dictionar
 		"battery": value = part.charge/maxf(1.0,part.capacity)
 		"sensor": value = clampf(1.0-part.signal_value/20.0,0,1)
 		"switch": value = 1.0 if part.enabled else 0.0
+		"lever","button","pot": value = part.output_control() if part.enabled else 0.0
+		"speed_sensor": value = clampf(part.linear_velocity.length()/maxf(part.gain,0.1),0,1)
+		"tilt_sensor": value = clampf(part.global_basis.y.dot(Vector3.UP),-1,1)
+		"comparator":
+			var sources: Array = inputs.get(id,[])
+			value = 1.0 if not sources.is_empty() and logic_value(sources[0],parts,inputs,memo) >= part.threshold else 0.0
+		"signal_math":
+			var sum := 0.0
+			for source in inputs.get(id,[]):
+				sum += logic_value(source,parts,inputs,memo)
+			value = clampf(sum*part.gain+part.bias,-1,1)
 		"timer": value = 1.0 if fmod(part.elapsed,maxf(part.period,0.1)) < part.period*0.5 else 0.0
 		"logic":
 			var values: Array = []
@@ -140,24 +151,31 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var logic_memo := {}
 	for part in parts.values():
 		part.amps = 0.0
-	for id in parts:
-		var part = parts[id]
 		if part.kind == "timer" and running:
 			part.elapsed += delta
+		if Catalog.manual_control(part.kind) and part.channel > 0:
+			part.set_control(lerpf(part.control_min,part.control_max,(clampf(float(channels[clampi(part.channel-1,0,channels.size()-1)]),-1,1)+1.0)*0.5) if part.kind != "button" else (part.control_max if float(channels[clampi(part.channel-1,0,channels.size()-1)])>0.5 else part.control_rest))
+	for id in parts:
+		var part = parts[id]
 		part.signal_in = 0.0
-		for source in inputs.get(id,[]):
-			part.signal_in = maxf(part.signal_in,logic_value(source,parts,inputs,logic_memo))
+		var sources: Array = inputs.get(id,[])
+		if not sources.is_empty():
+			part.signal_in = logic_value(sources[0],parts,inputs,logic_memo)
+			for i in range(1,sources.size()):
+				var value := logic_value(sources[i],parts,inputs,logic_memo)
+				if absf(value)>absf(part.signal_in):
+					part.signal_in = value
 	for id in parts:
 		var part = parts[id]
 		var source := supply(id,parts,wires,{})
 		part.power = 1.0 if source >= 0 and running and part.enabled else 0.0
 		if part.channel > 0:
-			part.live_input = float(channels[clampi(part.channel-1,0,3)])
+			part.live_input = float(channels[clampi(part.channel-1,0,channels.size()-1)])
 		else:
 			part.live_input = 1.0
-		if inputs.has(id) and part.kind in ["motor","servo","thruster","piston","brake","clutch"]:
+		if inputs.has(id) and part.kind in ["motor","servo","thruster","piston","brake","clutch","led"]:
 			part.live_input *= part.signal_in
-		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston"] and part.enabled:
+		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston","led"] and part.enabled:
 			powered[id] = true
 			var battery = parts[source]
 			if battery.kind == "battery":
@@ -187,6 +205,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 					part.power = clampf(volts/12.0*load/(load+path_resistance),0.0,4.0)
 					battery.amps += amps
 					battery.charge = maxf(0.0,battery.charge-volts*amps*delta)
+			if part.kind == "led":
+				part.power *= clampf(part.live_input,0,1)
 		part.previous_rpm = part.rpm
 		part.rpm = 0.0
 		if part.screen != null:
@@ -227,7 +247,10 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"sensor": label.text = "%.2f m" % source.signal_value
 				"battery": label.text = "%.0f%%" % (100.0*source.charge/maxf(source.capacity,1.0))
 				"switch": label.text = "ON" if source.enabled else "OFF"
-				"logic","timer": label.text = "ON" if logic_value(source.uid,parts,inputs,logic_memo)>0.5 else "OFF"
+				"logic","timer","comparator","button": label.text = "ON" if logic_value(source.uid,parts,inputs,logic_memo)>0.5 else "OFF"
+				"lever","pot","signal_math": label.text = "%.2f" % logic_value(source.uid,parts,inputs,logic_memo)
+				"speed_sensor": label.text = "%.1f m/s" % source.linear_velocity.length()
+				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)
 		elif edge.kind in ["rope","spring","actuator"]:
 			var a = parts[edge.a]
