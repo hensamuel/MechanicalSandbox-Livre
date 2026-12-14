@@ -58,3 +58,6 @@ Circuitos nodais CC opcionais e controlador programável limitado, exemplo integ
 
 ## Avanço 1.1.0-dev
 Menus agrupados e escolha direta de ferramentas/conexões, cinco exemplos, diagnóstico, cache de malhas e melhorias visuais de conexões. Validação física em Android e revisão de ergonomia continuam necessárias antes de marcar estável.
+
+## Avanço 1.2.0-dev
+Terrenos estáticos, pintura/material, juntas configuráveis e exemplo de veículo. Próximos: apresentação visual do catálogo, tela inicial, revisão de toque e validação em dispositivo. Não é versão estável.

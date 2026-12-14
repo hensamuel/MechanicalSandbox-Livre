@@ -8,6 +8,8 @@ const LinkVisual = preload("res://src/link_visual.gd")
 const Recovery = preload("res://src/recovery.gd")
 const TransformGizmo = preload("res://src/transform_gizmo.gd")
 const Diagnostics = preload("res://src/diagnostics.gd")
+const TestTerrain = preload("res://src/test_terrain.gd")
+const JointSettings = preload("res://src/joint_settings.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
 const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −"}
@@ -99,6 +101,12 @@ var diagnostics_timer := 0.0
 var menu_actions := {}
 var visual_time := 0.0
 var show_flow := true
+var terrain_mode := 0
+var terrain_root: Node3D
+var paint_color := Color("#9b86ce")
+var paint_material := 0
+var editing_joint_index := -1
+const MATERIAL_NAMES = ["Somente cor","Metal","Borracha","Plástico","Madeira"]
 var clear_confirm: ConfirmationDialog
 var build_menu: MenuButton
 var selected_menu: MenuButton
@@ -178,6 +186,8 @@ func make_world() -> void:
 	grid_visual = MeshInstance3D.new()
 	grid_visual.mesh = grid
 	add_child(grid_visual)
+	terrain_root = Node3D.new()
+	add_child(terrain_root)
 	links_visual = MeshInstance3D.new()
 	links_visual.mesh = line_mesh
 	add_child(links_visual)
@@ -268,7 +278,7 @@ func make_ui() -> void:
 		["Painel multitoque",toggle_touch_panel],["Editar layout",toggle_touch_edit],
 		["Configurar canais",open_panel_settings],["Controle local",open_manual_control]])
 	add_menu(top,"Ajustes",[
-		["Ambiente",open_environment],["Desempenho",open_performance],
+		["Ambiente",open_environment],["Desempenho",open_performance],["Sobre",open_about],
 		["Diagnóstico",open_diagnostics]])
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -283,7 +293,7 @@ func make_ui() -> void:
 	bottom.offset_bottom = -10
 	root.add_child(bottom)
 	status = Label.new()
-	status.text = "MechanicalSandbox Livre"
+	status.text = "MechanicalSandbox Livre • by HS_Artist"
 	status.add_theme_color_override("font_color",Color("#e2d8ff"))
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	bottom.add_child(status)
@@ -297,6 +307,7 @@ func make_ui() -> void:
 	button(inspector,"Duplicar",duplicate_selected)
 	selected_menu = add_menu(inspector,"Ações da peça",[
 		["Mover por coordenadas",open_group_move],["Duplicar conjunto",duplicate_group],
+		["Configurar junta",open_joint_picker],["Pintar seleção",paint_selection],
 		["Salvar montagem",open_library.bind("assembly_save")],["Desconectar",disconnect_selected],
 		["Elevar",move_selected.bind(Vector3(0,0.25,0))],["Baixar",move_selected.bind(Vector3(0,-0.25,0))],
 		["Girar X",rotate_axis.bind(Vector3.RIGHT)],["Girar Y",rotate_selected],["Girar Z",rotate_axis.bind(Vector3.BACK)]])
@@ -308,7 +319,7 @@ func make_ui() -> void:
 	button(mode_bar,"Desfazer",undo)
 	button(mode_bar,"Refazer",redo)
 	build_menu = add_menu(mode_bar,"Construção",[
-		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],
+		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],["Pintura",open_paint],
 		["Orbitar/mover",func(): pan = not pan; message("Arrasto: mover" if pan else "Arrasto: orbitar")]])
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
@@ -357,7 +368,7 @@ func refresh_ui() -> void:
 		build_menu.disabled = running
 	for key in active_buttons:
 		active_buttons[key].set_pressed_no_signal(key == item and tool == "place")
-	var modes := {"place":"construir","select":"selecionar","link":"conectar"}
+	var modes := {"place":"construir","select":"selecionar","link":"conectar","paint":"pintar"}
 	mode_button.text = "Modo: " + modes[tool]
 	link_button.text = LINK_NAMES[link_kind]
 	teeth_button.text = "%d dentes" % tooth_count
@@ -481,6 +492,12 @@ func tap(pos: Vector2) -> void:
 		return
 	var body = hit.collider
 	var part = body if body is Part else null
+	if tool=="paint" and not running:
+		if part!=null:
+			checkpoint()
+			paint_part(part)
+			select_part(part)
+		return
 	if tool == "select" or running:
 		if multi_mode and not running and part!=null:
 			toggle_selected(part)
@@ -512,12 +529,7 @@ func tap(pos: Vector2) -> void:
 		checkpoint()
 		new_part = spawn(item,p,tooth_count)
 		var extent: float = new_part.placement_half(normal)
-		if part == null:
-			p.x = snappedf(p.x,snap_step) if snap_step>0 else p.x
-			p.z = snappedf(p.z,snap_step) if snap_step>0 else p.z
-			p.y = extent
-		else:
-			p = snap_on_face(p,normal,extent)
+		p = snap_on_face(p,normal,extent)
 		new_part.position = p
 		select_part(new_part)
 	else:
@@ -730,7 +742,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -788,6 +800,7 @@ func restore_world(data) -> void:
 	camera_orthographic = bool(view.get("ortho",false))
 	update_camera()
 	world_gravity = clampf(float(data.get("gravity",9.8)),0,30)
+	set_terrain(clampi(int(data.get("terrain",0)),0,3))
 	water_enabled = bool(data.get("water",false))
 	var w: Array = data.get("wind",[0,0,0])
 	wind = Vector3(w[0],w[1],w[2]) if w.size() == 3 else Vector3.ZERO
@@ -829,6 +842,8 @@ func restore_world(data) -> void:
 		part.finish_color = str(row.get("finish_color",""))
 		part.surface_friction = clampf(float(row.get("friction",0.8)),0,1)
 		part.surface_bounce = clampf(float(row.get("bounce",0)),0,1)
+		part.surface_roughness = clampf(float(row.get("roughness",-1)),-1,1)
+		part.surface_metallic = clampf(float(row.get("metallic",-1)),-1,1)
 		part.apply_surface()
 		part.pressure_limit = clampf(float(row.get("pressure_limit",part.pressure_limit)),10,2000)
 		part.flow_limit = clampf(float(row.get("flow_limit",part.flow_limit)),0.01,2)
@@ -871,6 +886,8 @@ func restore_world(data) -> void:
 			var result: String = network.connect_parts(parts[a],parts[b],str(edge.kind))
 			if result.is_empty():
 				network.links.back().length = clampf(float(edge.get("length",1)),-100 if edge.kind=="linear_drive" else 0.25,100)
+				if edge.kind in JointSettings.KINDS and edge.has("joint"):
+					network.links.back().joint = JointSettings.sanitize(edge.joint,edge.kind)
 	refresh_ui()
 	message("Oficina restaurada.")
 
@@ -937,6 +954,8 @@ func duplicate_selected() -> void:
 	copy.finish_color = source.finish_color
 	copy.surface_friction = source.surface_friction
 	copy.surface_bounce = source.surface_bounce
+	copy.surface_roughness = source.surface_roughness
+	copy.surface_metallic = source.surface_metallic
 	copy.apply_surface()
 	copy.enabled = source.enabled
 	copy.capacity = source.capacity
@@ -999,7 +1018,8 @@ func build_joints() -> void:
 			_:
 				joint = PinJoint3D.new()
 		add_child(joint)
-		joint.global_position = (a.global_position+b.global_position)*0.5
+		var joint_options := JointSettings.sanitize(edge.get("joint",{}),edge.kind)
+		joint.global_transform = JointSettings.transform(a,b,edge.kind,joint_options)
 		if edge.kind=="servo_joint":
 			var axis: Vector3 = a.global_basis.y.normalized()
 			var x: Vector3 = a.global_basis.x.normalized()
@@ -1008,6 +1028,8 @@ func build_joints() -> void:
 		joint.node_a = joint.get_path_to(a)
 		joint.node_b = joint.get_path_to(b)
 		joint.exclude_nodes_from_collision = true
+		if edge.kind in JointSettings.KINDS and edge.has("joint"):
+			JointSettings.configure(joint,joint_options)
 		if joint is Generic6DOFJoint3D:
 			joint.set_param_x(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT,0)
 			joint.set_param_x(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT,0)
@@ -1149,6 +1171,8 @@ func open_properties() -> void:
 		property_number("Massa (kg)",0.1,1000,part.mass,0.1,func(v): part.mass = v)
 		property_number("Atrito",0,1,part.surface_friction,0.05,func(v): part.surface_friction = v; part.apply_surface())
 		property_number("Elasticidade",0,1,part.surface_bounce,0.05,func(v): part.surface_bounce = v; part.apply_surface())
+		property_number("Rugosidade visual",0,1,0.8 if part.surface_roughness<0 else part.surface_roughness,0.05,func(v): part.surface_roughness = v; part.apply_surface())
+		property_number("Metálico visual",0,1,maxf(0,part.surface_metallic),0.05,func(v): part.surface_metallic = v; part.apply_surface())
 		var color_picker := ColorPickerButton.new()
 		color_picker.color = Color.html(part.finish_color) if Color.html_is_valid(part.finish_color) else Catalog.ITEMS[part.kind].color
 		color_picker.custom_minimum_size = Vector2(180,40)
@@ -1368,6 +1392,16 @@ func open_environment() -> void:
 		node.queue_free()
 	property_dialog.title = "Ambiente"
 	checkpoint()
+	var terrain_picker := OptionButton.new()
+	for title in TestTerrain.NAMES:
+		terrain_picker.add_item(title)
+	terrain_picker.select(terrain_mode)
+	terrain_picker.item_selected.connect(func(v):
+		if not running:
+			set_terrain(v)
+			recovery_dirty = true)
+	terrain_picker.disabled = running
+	property_box.add_child(terrain_picker)
 	property_number("Gravidade (m/s²)",0,30,world_gravity,0.1,func(v):
 		world_gravity = v
 		for part in parts.values():
@@ -2007,7 +2041,7 @@ func open_tool_picker() -> void:
 		return
 	property_dialog.title = "Ferramenta"
 	clear_property_box()
-	for entry in [["Construir","place"],["Selecionar","select"],["Conectar","link"]]:
+	for entry in [["Construir","place"],["Selecionar","select"],["Conectar","link"],["Pintar","paint"]]:
 		button(property_box,entry[0],choose_tool.bind(entry[1]))
 	property_dialog.popup_centered()
 
@@ -2017,6 +2051,9 @@ func choose_tool(value: String) -> void:
 	if value!="select":
 		multi_mode = false
 	property_dialog.hide()
+	if value=="paint":
+		open_paint()
+		return
 	refresh_ui()
 	message("Escolha origem e destino." if tool=="link" else "Toque em uma peça." if tool=="select" else "Toque no chão.")
 
@@ -2066,7 +2103,7 @@ func setup_finish_dialogs(root: Control) -> void:
 	var content := VBoxContainer.new()
 	examples_dialog.add_child(content)
 	example_picker = OptionButton.new()
-	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática"]:
+	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática","Veículo de tração independente"]:
 		example_picker.add_item(title)
 	content.add_child(example_picker)
 	example_description = Label.new()
@@ -2108,18 +2145,21 @@ func update_example_description(index: int) -> void:
 		"Bomba, reservatório, válvula e cilindro. Use o canal 1 para abrir a válvula.",
 		"Capacitor, resistor, transistor e controlador. Use o canal 1 para acionar a carga.",
 		"Duas polias e correia cruzada com motor ajustável pelo canal 1. Compare a rotação nos displays.",
-		"Controlador programável alterna duas lâmpadas automaticamente. Use o canal 1 como habilitação."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
+		"Controlador programável alterna duas lâmpadas automaticamente. Use o canal 1 como habilitação.",
+		"Chassi com quatro rodas, dois motores, juntas e câmera. Canais 2 e 4 controlam os lados; use os dois eixos verticais dos joysticks."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
 
 func load_example(index: int) -> void:
 	if running:
 		return
 	checkpoint()
+	set_terrain(0)
 	match index:
 		0: demo()
 		1: fluid_demo()
 		2: circuit_demo()
 		3: belt_demo()
 		4: signal_demo()
+		5: vehicle_demo()
 	recovery_dirty = true
 
 func belt_demo() -> void:
@@ -2177,3 +2217,176 @@ func refresh_diagnostics() -> void:
 	if report.warnings.is_empty():
 		lines.append("Nenhum aviso estrutural detectado.")
 	diagnostics_label.text = "\n".join(lines)
+
+func set_terrain(value: int) -> void:
+	terrain_mode = clampi(value,0,TestTerrain.NAMES.size()-1)
+	TestTerrain.build(terrain_root,terrain_mode)
+
+func open_paint() -> void:
+	if running:
+		return
+	property_dialog.title = "Pintura e acabamento"
+	clear_property_box()
+	var picker := ColorPickerButton.new()
+	picker.color = paint_color
+	picker.custom_minimum_size.y = 48
+	picker.color_changed.connect(func(v): paint_color = v)
+	property_box.add_child(picker)
+	var materials := OptionButton.new()
+	for title in MATERIAL_NAMES:
+		materials.add_item(title)
+	materials.select(paint_material)
+	materials.item_selected.connect(func(v): paint_material = v)
+	property_box.add_child(materials)
+	var help := Label.new()
+	help.text = "Escolha cor e acabamento. Os materiais também alteram atrito e elasticidade. As partes móveis conservam seus detalhes."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(help)
+	button(property_box,"Pintar seleção",paint_selection)
+	button(property_box,"Pincel na cena",func():
+		tool = "paint"
+		multi_mode = false
+		link_start = null
+		property_dialog.hide()
+		refresh_ui()
+		message("Toque nas peças para aplicar o acabamento."))
+	property_dialog.popup_centered()
+
+func paint_part(part) -> void:
+	part.finish_color = paint_color.to_html(false)
+	match paint_material:
+		1:
+			part.surface_friction = 0.45
+			part.surface_bounce = 0.05
+			part.surface_metallic = 0.85
+			part.surface_roughness = 0.35
+		2:
+			part.surface_friction = 1.0
+			part.surface_bounce = 0.35
+			part.surface_metallic = 0.0
+			part.surface_roughness = 0.95
+		3:
+			part.surface_friction = 0.55
+			part.surface_bounce = 0.15
+			part.surface_metallic = 0.0
+			part.surface_roughness = 0.5
+		4:
+			part.surface_friction = 0.7
+			part.surface_bounce = 0.1
+			part.surface_metallic = 0.0
+			part.surface_roughness = 0.85
+	part.apply_surface()
+
+func paint_selection() -> void:
+	if running or selection_ids.is_empty():
+		message("Selecione as peças antes de pintar.")
+		return
+	checkpoint()
+	for id in selection_ids:
+		if parts.has(id):
+			paint_part(parts[id])
+	message("Acabamento aplicado à seleção.")
+
+func open_joint_picker() -> void:
+	if running or selected==null:
+		return
+	property_dialog.title = "Juntas da peça"
+	clear_property_box()
+	var found := false
+	for i in network.links.size():
+		var edge: Dictionary = network.links[i]
+		if edge.kind in JointSettings.KINDS and selected.uid in [edge.a,edge.b]:
+			var other: int = edge.b if edge.a==selected.uid else edge.a
+			button(property_box,"%s → #%d %s" % [LINK_NAMES[edge.kind],other,Catalog.ITEMS[parts[other].kind].name],edit_joint.bind(i))
+			found = true
+	if not found:
+		var label := Label.new()
+		label.text = "Nenhuma junta configurável nesta peça."
+		property_box.add_child(label)
+	property_dialog.popup_centered()
+
+func edit_joint(index: int) -> void:
+	if running or index<0 or index>=network.links.size():
+		return
+	checkpoint()
+	editing_joint_index = index
+	var edge: Dictionary = network.links[index]
+	var row := JointSettings.sanitize(edge.get("joint",{}),edge.kind)
+	# Switching to a custom pivot starts at the current midpoint, in the origin body's coordinates.
+	if not edge.has("joint"):
+		var a = parts[edge.a]
+		var b = parts[edge.b]
+		var local: Vector3 = a.to_local((a.global_position+b.global_position)*0.5)
+		row.pivot = [local.x,local.y,local.z]
+	edge.joint = row
+	property_dialog.title = "Configurar "+LINK_NAMES[edge.kind]
+	clear_property_box()
+	property_toggle("Pivô e eixo personalizados",row.custom,func(v): row.custom = v)
+	for i in 3:
+		property_number("Pivô local "+["X","Y","Z"][i],-10,10,row.pivot[i],0.05,func(v): row.pivot[i] = v)
+	if edge.kind in ["hinge","slider"]:
+		var picker := OptionButton.new()
+		for axis in ["Eixo local X","Eixo local Y","Eixo local Z"]:
+			picker.add_item(axis)
+		picker.select(row.axis)
+		picker.item_selected.connect(func(v): row.axis = v)
+		property_box.add_child(picker)
+		property_toggle("Limitar movimento",row.limited,func(v): row.limited = v)
+		var maximum := 179.0 if edge.kind=="hinge" else 10.0
+		var unit := "°" if edge.kind=="hinge" else "m"
+		property_number("Limite inferior ("+unit+")",-maximum,maximum,row.lower,0.1,func(v): row.lower = minf(v,float(row.upper)))
+		property_number("Limite superior ("+unit+")",-maximum,maximum,row.upper,0.1,func(v): row.upper = maxf(v,float(row.lower)))
+	property_toggle("Desativar colisão entre corpos unidos",row.exclude_collision,func(v): row.exclude_collision = v)
+	button(property_box,"Voltar às juntas",open_joint_picker)
+	property_dialog.popup_centered()
+
+func vehicle_demo() -> void:
+	clear_world()
+	set_terrain(1)
+	var chassis = spawn("block",Vector3(-4,0.82,0))
+	chassis.apply_dimensions(Vector3(3,0.5,1.5))
+	chassis.mass = 12
+	chassis.part_name = "Chassi"
+	var cell = spawn("battery",Vector3(-4,1.35,0))
+	cell.anchored = false
+	network.connect_parts(chassis,cell,"weld")
+	for side in [-1,1]:
+		var motor = spawn("motor",Vector3(-4,1.3,float(side)*0.55))
+		motor.anchored = false
+		motor.channel = 2 if side<0 else 4
+		motor.target_rpm = 85
+		motor.motor_torque = 15
+		motor.part_name = "Motor esquerdo" if side<0 else "Motor direito"
+		network.connect_parts(chassis,motor,"weld")
+		network.connect_parts(cell,motor,"wire")
+		for front in [-1,1]:
+			var wheel = spawn("wheel",Vector3(-4+float(front)*0.98,0.53,float(side)*0.98))
+			wheel.anchored = false
+			wheel.surface_friction = 1.0
+			wheel.apply_surface()
+			network.connect_parts(motor,wheel,"shaft")
+			network.connect_parts(chassis,wheel,"hinge")
+			var pivot: Vector3 = chassis.to_local(wheel.global_position)
+			network.links.back().joint = {"custom":true,"pivot":[pivot.x,pivot.y,pivot.z],"axis":2,"limited":false,"exclude_collision":true}
+	var lens = spawn("camera",Vector3(-3.1,1.4,0))
+	lens.anchored = false
+	lens.rotation.y = -PI/2
+	network.connect_parts(chassis,lens,"weld")
+	panel_config = ControlPanel.defaults()
+	panel_config[1].name = "Tração E"
+	panel_config[3].name = "Tração D"
+	for i in [1,3]:
+		panel_config[i].mode = 1
+	touch_panel_enabled = true
+	rebuild_panel()
+	select_part(lens)
+	message("Veículo: joysticks verticais controlam os lados. Câmera embarcada em Vista.")
+
+func open_about() -> void:
+	property_dialog.title = "MechanicalSandbox Livre"
+	clear_property_box()
+	var label := Label.new()
+	label.text = "MechanicalSandbox Livre\n"+str(ProjectSettings.get_setting("application/config/version"))+"\nby HS_Artist\n\nOficina sandbox 3D • Android • Offline\nGodot 4.8 • The Unlicense"
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(label)
+	property_dialog.popup_centered()

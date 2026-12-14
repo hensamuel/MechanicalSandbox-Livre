@@ -52,3 +52,10 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Barra superior fixa, menus Oficina/Vista/Controle/Ajustes, atalhos de peça e seleção direta de ferramentas/conexões por categoria. Confirmação para limpar e carregar exemplos. Biblioteca com cinco exemplos, incluindo correia cruzada e sinalização programável.
 - Diagnóstico local com contagem de corpos, conexões, nós, avisos estruturais e estimativa de corrente/potência das fontes. Não é um verificador completo de engenharia.
 - Malhas primitivas compartilhadas por dimensão (cache limitado), materiais independentes, representação de cabos com folga e marcadores animados nas correias/correntes no perfil fluido. Correção da referência de material emissivo ao pintar lâmpadas. Sem benchmark real em aparelho.
+
+## Ambientes e construção 1.2.0-dev
+- Quatro ambientes (plano, obstáculos, rampa, baixa aderência) com colisão estática e seleção persistente; colocação respeita a superfície atingida.
+- Pincel de cor/acabamento, aplicação em seleção e quatro predefinições físicas/visuais, além de cor isolada. Rugosidade/metálico ajustáveis; não modifica densidade nem detalhes móveis.
+- Juntas com pivô local, eixo para dobradiça/deslizante, limites e controle de colisão. Ajustes aplicados ao iniciar simulação e salvos com a conexão.
+- Sexto exemplo: veículo de quatro rodas, dois motores independentes, chassi e câmera, canais 2/4. Teste automatizado verifica ligações, potência e juntas; dirigibilidade real ainda pendente.
+- Tela Sobre com versão, licença e crédito by HS_Artist.

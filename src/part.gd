@@ -64,6 +64,8 @@ var servo_measured := 0.0
 var finish_color := ""
 var surface_friction := 0.8
 var surface_bounce := 0.0
+var surface_roughness := -1.0
+var surface_metallic := -1.0
 var planet_carrier: Node3D
 var planet_sun: Node3D
 var planet_gears: Array[Node3D] = []
@@ -489,7 +491,8 @@ func serialize() -> Dictionary:
 		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
 		"dimensions":[dimensions.x,dimensions.y,dimensions.z], "sun_teeth":sun_teeth, "ring_teeth":ring_teeth,
 		"diff_bias":diff_bias, "servo_range":servo_range, "servo_torque":servo_torque,
-		"finish_color":finish_color, "friction":surface_friction, "bounce":surface_bounce, "pressure_limit":pressure_limit, "flow_limit":flow_limit,
+		"finish_color":finish_color, "friction":surface_friction, "bounce":surface_bounce,
+		"roughness":surface_roughness,"metallic":surface_metallic, "pressure_limit":pressure_limit, "flow_limit":flow_limit,
 		"fluid_volume":fluid_volume, "fluid_capacity":fluid_capacity, "fluid_medium":fluid_medium,
 		"stroke":stroke, "piston_area":piston_area, "extension":extension,
 		"duty":duty, "count_limit":count_limit, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
@@ -526,8 +529,8 @@ func apply_surface() -> void:
 	material.friction = surface_friction
 	material.bounce = surface_bounce
 	physics_material_override = material
-	if not finish_color.is_empty() and Color.html_is_valid(finish_color):
-		var color := Color.html(finish_color)
+	if Color.html_is_valid(finish_color) or surface_roughness>=0 or surface_metallic>=0:
+		var color := Color.html(finish_color) if Color.html_is_valid(finish_color) else Color(0,0,0,0)
 		for child in get_children():
 			paint_meshes(child,color)
 
@@ -536,7 +539,12 @@ func paint_meshes(node: Node,color: Color) -> void:
 		return
 	if node is MeshInstance3D and node.material_override is StandardMaterial3D:
 		var material: StandardMaterial3D = node.material_override.duplicate()
-		material.albedo_color = color
+		if color.a>0:
+			material.albedo_color = color
+		if surface_roughness>=0:
+			material.roughness = surface_roughness
+		if surface_metallic>=0:
+			material.metallic = surface_metallic
 		if node.material_override==lamp_material:
 			lamp_material = material
 		node.material_override = material

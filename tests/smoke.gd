@@ -340,5 +340,37 @@ func run() -> void:
 	var mesh_b = Catalog10.box(temp,Vector3.ONE,Color.BLUE)
 	ok = check(mesh_a.mesh==mesh_b.mesh and mesh_a.material_override!=mesh_b.material_override,"malhas compartilhadas e materiais independentes") and ok
 	temp.queue_free()
+	world.clear_world()
+	world.set_terrain(2)
+	ok = check(world.terrain_root.get_child_count()==3,"rampa com colisão") and ok
+	var test_body = world.spawn("block",Vector3(0,2,0))
+	var test_arm = world.spawn("beam",Vector3(1,2,0))
+	world.network.connect_parts(test_body,test_arm,"hinge")
+	world.network.links.back().joint = {"custom":true,"pivot":[0.5,0,0],"axis":1,"limited":true,"lower":-30,"upper":45,"exclude_collision":true}
+	world.select_part(test_body)
+	world.paint_material = 2
+	world.paint_color = Color("#8855cc")
+	world.paint_selection()
+	ok = check(is_equal_approx(test_body.surface_friction,1.0) and test_body.finish_color=="8855cc","pintura e material físico") and ok
+	var terrain_state: Dictionary = world.world_data()
+	world.restore_world(terrain_state)
+	ok = check(world.terrain_mode==2 and world.parts[1].finish_color=="8855cc","terreno e pintura persistentes") and ok
+	world.toggle_run()
+	var hinge = world.joints[0]
+	ok = check(hinge.get_flag(HingeJoint3D.FLAG_USE_LIMIT) and is_equal_approx(hinge.get_param(HingeJoint3D.PARAM_LIMIT_UPPER),deg_to_rad(45.0)),"limites de junta") and ok
+	world.toggle_run()
+	world.load_example(5)
+	ok = check(world.parts.size()==9 and world.terrain_mode==1,"montagem veículo") and ok
+	world.channels[1] = 0.75
+	world.channels[3] = 0.75
+	world.toggle_run()
+	for i in 8:
+		await physics_frame
+	var driven_wheels := 0
+	for part in world.parts.values():
+		if part.kind=="wheel" and absf(part.rpm)>1 and part.available_torque>0:
+			driven_wheels += 1
+	ok = check(driven_wheels==4 and world.joints.size()==8,"quatro rodas acionadas e juntas") and ok
+	world.toggle_run()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
