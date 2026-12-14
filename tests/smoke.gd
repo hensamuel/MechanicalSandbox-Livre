@@ -919,5 +919,22 @@ func run() -> void:
 	world.toggle_run()
 	ok = check(world.variable_cables.body_count()==0 and world.network.segmented_active.is_empty(),"rota guiada mantém solver ideal") and ok
 	world.toggle_run()
+	world.clear_world()
+	world.set_terrain(0)
+	var Cable31 = preload("res://src/variable_cable.gd")
+	var sag31: float = Cable31.initial_sag(Vector3.ZERO,Vector3(4,0,0),Vector3.DOWN,5.0,9)
+	ok = check(sag31>0 and absf(Cable31.sag_length(Vector3.ZERO,Vector3(4,0,0),Vector3.DOWN,sag31,9)-5.0)<0.001,"folga inicial sem extensão artificial") and ok
+	var a31 = world.spawn("winch",Vector3(0,6,0))
+	var b31 = world.spawn("weight",Vector3(4,6,0))
+	a31.anchored = true
+	b31.anchored = true
+	world.network.connect_parts(a31,b31,"winch_cable")
+	world.network.links.back().segmented = true
+	world.network.links.back().cable = {"nodes":8,"radius":0.055}
+	world.network.links.back().length = 8.0
+	world.network.links.back().route_pending = true
+	world.toggle_run()
+	ok = check(is_equal_approx(float(world.network.links.back().length),4.0) and not world.network.links.back().route_pending,"rota pendente recalculada no cabo segmentado") and ok
+	world.toggle_run()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

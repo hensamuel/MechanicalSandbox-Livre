@@ -23,8 +23,15 @@ func build(parent: Node3D,parts: Dictionary,network,gravity: float) -> void:
 		var count: int = settings.nodes
 		var nodes: Array[RigidBody3D] = []
 		var meshes: Array[MeshInstance3D] = []
+		if bool(edge.get("route_pending",false)):
+			edge.length = clampf(distance,a.cable_min,a.cable_max)
 		var length := clampf(float(edge.length),a.cable_min,a.cable_max)
-		var slack := minf(maxf(0,length-distance)*0.5,1.5)
+		var axis := (b.global_position-a.global_position).normalized()
+		var sag_axis := Vector3.DOWN.slide(axis).normalized()
+		if sag_axis.length_squared()<0.01:
+			sag_axis = Vector3.RIGHT.slide(axis).normalized()
+		var slack := initial_sag(a.global_position,b.global_position,sag_axis,length,count+1)
+		var node_radius := minf(float(settings.radius),distance/float(count+1)*0.4)
 		for i in count:
 			var body := RigidBody3D.new()
 			body.mass = 0.30
@@ -35,20 +42,20 @@ func build(parent: Node3D,parts: Dictionary,network,gravity: float) -> void:
 			body.continuous_cd = true
 			var collision := CollisionShape3D.new()
 			var sphere := SphereShape3D.new()
-			sphere.radius = settings.radius
+			sphere.radius = node_radius
 			collision.shape = sphere
 			body.add_child(collision)
 			parent.add_child(body)
 			var t := float(i+1)/(count+1)
-			body.global_position = a.global_position.lerp(b.global_position,t)+Vector3.DOWN*4*t*(1-t)*slack
+			body.global_position = a.global_position.lerp(b.global_position,t)+sag_axis*4*t*(1-t)*slack
 			body.add_collision_exception_with(a)
 			body.add_collision_exception_with(b)
 			nodes.append(body)
 		for i in range(count+1):
 			var visual := MeshInstance3D.new()
 			var cylinder := CylinderMesh.new()
-			cylinder.top_radius = settings.radius
-			cylinder.bottom_radius = settings.radius
+			cylinder.top_radius = node_radius
+			cylinder.bottom_radius = node_radius
 			cylinder.height = 1.0
 			cylinder.radial_segments = 6
 			cylinder.rings = 1
@@ -167,3 +174,29 @@ func body_count() -> int:
 	for row in cables:
 		count += row.nodes.size()
 	return count
+
+static func sag_length(start: Vector3,finish: Vector3,axis: Vector3,sag: float,spans: int) -> float:
+	var previous := start
+	var length := 0.0
+	for i in range(1,spans+1):
+		var t := float(i)/spans
+		var point := start.lerp(finish,t)+axis*4*t*(1-t)*sag
+		length += previous.distance_to(point)
+		previous = point
+	return length
+
+static func initial_sag(start: Vector3,finish: Vector3,axis: Vector3,length: float,spans: int) -> float:
+	if length<=start.distance_to(finish):
+		return 0.0
+	# Bound initial excursion so a very long cable does not spawn far outside the workshop.
+	var low := 0.0
+	var high := minf(3.0,length*0.5)
+	if sag_length(start,finish,axis,high,spans)<=length:
+		return high
+	for i in 16:
+		var middle := (low+high)*0.5
+		if sag_length(start,finish,axis,middle,spans)>length:
+			high = middle
+		else:
+			low = middle
+	return low
