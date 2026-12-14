@@ -2804,7 +2804,7 @@ func apply_river_force(part) -> void:
 	var volume := maxf(0.02,dimensions.x*dimensions.y*dimensions.z)
 	var lift := volume*(45.0 if part.kind=="float" else 8.0)*world_gravity
 	var current: Vector3 = water.velocity
-	var drag := (current-part.linear_velocity)*submerged*minf(12,volume*4)
+	var drag: Vector3 = (current-part.linear_velocity)*submerged*minf(12,volume*4)
 	part.apply_central_force(Vector3.UP*submerged*lift+drag)
 
 func regenerate_valley() -> void:
