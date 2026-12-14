@@ -20,6 +20,16 @@ var rest_transform := Transform3D.IDENTITY
 var lamp_material: StandardMaterial3D
 var scale_factor := 1.0
 var shape_node: CollisionShape3D
+var signal_in := 0.0
+var logic_mode := 0
+var period := 2.0
+var elapsed := 0.0
+var resistance := 4.0
+var current_limit := 5.0
+var amps := 0.0
+var previous_rpm := 0.0
+var base_positions := {}
+var base_shape: Shape3D
 var spin: Node3D
 var screen: Label3D
 var highlight: MeshInstance3D
@@ -31,10 +41,10 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel"]
 	freeze = true
 	var collider := CollisionShape3D.new()
-	if kind in ["gear","wheel","sprocket","pulley"]:
+	if kind in ["gear","wheel","sprocket","pulley","brake","clutch","flywheel"]:
 		var shape := CylinderShape3D.new()
 		shape.radius = Catalog.radius(teeth) + 0.06 if kind in ["gear","sprocket"] else (0.4 if kind == "pulley" else 0.5)
 		shape.height = 0.32 if kind == "wheel" else 0.28
@@ -48,6 +58,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 		collider.shape = shape
 	add_child(collider)
 	shape_node = collider
+	base_shape = collider.shape.duplicate()
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
@@ -58,6 +69,11 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			Catalog.cylinder(spin,0.43,0.04,Color("#596778")).position.y = 0.11
 			Catalog.cylinder(spin,0.43,0.04,Color("#596778")).position.y = -0.11
 			Catalog.box(spin,Vector3(0.3,0.03,0.06),Color("#f4e5b3"),Vector3(0,0.15,0))
+		"brake", "clutch", "flywheel":
+			Catalog.cylinder(spin,0.48 if kind == "flywheel" else 0.35,0.24,data.color)
+			Catalog.box(spin,Vector3(0.6,0.05,0.08),Color("#555e6b"),Vector3(0,0.15,0))
+		"tube":
+			Catalog.cylinder(self,0.15,1.8,data.color)
 		"axle":
 			Catalog.cylinder(spin,0.09,1.4,data.color)
 			Catalog.box(spin,Vector3(0.15,0.1,0.05),Color("#596778"),Vector3(0,0.65,0))
@@ -102,7 +118,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			Catalog.box(self, size, data.color)
 			Catalog.box(self, Vector3(0.13,0.10,0.13), Color("#ff7575"), Vector3(-0.2,0.3,0))
 			Catalog.box(self, Vector3(0.13,0.10,0.13), Color("#303741"), Vector3(0.2,0.3,0))
-		"display":
+		"display", "meter":
 			Catalog.box(self, size, data.color)
 			screen = Label3D.new()
 			screen.text = "0 RPM"
@@ -126,6 +142,9 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	highlight.position.y = -size.y * 0.5
 	highlight.visible = false
 	add_child(highlight)
+	for node in get_children():
+		if node is Node3D:
+			base_positions[node] = node.position
 
 func set_running(active: bool) -> void:
 	freeze = not active or anchored
@@ -149,11 +168,21 @@ func apply_scale(value: float) -> void:
 	scale_factor = clampf(value,0.5,3.0)
 	for node in get_children():
 		if node is Node3D:
-			node.scale = Vector3.ONE * scale_factor
+			node.position = base_positions.get(node,Vector3.ZERO)*scale_factor
+			if node != shape_node:
+				node.scale = Vector3.ONE * scale_factor
+	var shape: Shape3D = base_shape.duplicate()
+	if shape is BoxShape3D:
+		shape.size *= scale_factor
+	elif shape is CylinderShape3D:
+		shape.radius *= scale_factor
+		shape.height *= scale_factor
+	shape_node.shape = shape
 	mass = float(Catalog.ITEMS[kind].mass) * pow(scale_factor,3.0)
 
 func serialize() -> Dictionary:
 	return {"id":uid, "kind":kind, "teeth":teeth, "anchored":anchored,
 		"rpm":target_rpm, "channel":channel, "enabled":enabled, "capacity":capacity,
-		"charge":charge, "voltage":voltage, "thrust":thrust, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
+		"charge":charge, "voltage":voltage, "thrust":thrust, "logic":logic_mode,
+		"period":period, "resistance":resistance, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
 		"r":[rotation.x,rotation.y,rotation.z]}

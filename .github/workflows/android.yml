@@ -36,6 +36,9 @@ jobs:
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log
           godot --headless --path . --quit-after 20 2>&1 | tee /tmp/smoke.log
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/smoke.log
+          timeout 60 godot --headless --path . --script tests/smoke.gd 2>&1 | tee /tmp/tests.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|TEST FAILURE' /tmp/tests.log
+          grep -q 'TEST RESULT: PASS' /tmp/tests.log
       - uses: android-actions/setup-android@v3
       - name: Configurar Android SDK
         run: |
@@ -51,6 +54,6 @@ jobs:
           test -s build/MechanicalSandbox-Livre.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MechanicalSandbox-Livre-0.2.0-dev-arm64
+          name: MechanicalSandbox-Livre-0.3.0-dev-arm64
           path: build/MechanicalSandbox-Livre.apk
           if-no-files-found: error

@@ -21,11 +21,23 @@ const ITEMS = {
 	"thruster": {"name":"Propulsor", "size":Vector3(0.55,0.9,0.55), "mass":1.5, "color":Color("#da886f")},
 	"spring": {"name":"Mola", "size":Vector3(0.35,0.85,0.35), "mass":0.5, "color":Color("#b6d1d9")},
 	"piston": {"name":"Atuador", "size":Vector3(0.35,1.2,0.35), "mass":1.5, "color":Color("#95adb9")},
-	"generator": {"name":"Gerador", "size":Vector3(0.7,0.5,0.7), "mass":2.0, "color":Color("#7eb9a3")}
+	"generator": {"name":"Gerador", "size":Vector3(0.7,0.5,0.7), "mass":2.0, "color":Color("#7eb9a3")},
+	"brake": {"name":"Freio", "size":Vector3(0.8,0.3,0.8), "mass":1.5, "color":Color("#d17e7e")},
+	"clutch": {"name":"Embreagem", "size":Vector3(0.7,0.3,0.7), "mass":1.0, "color":Color("#b9a0a2")},
+	"flywheel": {"name":"Volante", "size":Vector3(1.1,0.2,1.1), "mass":4.0, "color":Color("#abb9c9")},
+	"timer": {"name":"Temporizador", "size":Vector3(0.5,0.3,0.5), "mass":0.3, "color":Color("#b19be1")},
+	"logic": {"name":"Porta lógica", "size":Vector3(0.5,0.3,0.5), "mass":0.3, "color":Color("#9c8ee1")},
+	"resistor": {"name":"Resistor", "size":Vector3(0.6,0.2,0.25), "mass":0.2, "color":Color("#caac83")},
+	"fuse": {"name":"Fusível", "size":Vector3(0.55,0.2,0.25), "mass":0.2, "color":Color("#c5d8cf")},
+	"relay": {"name":"Relé", "size":Vector3(0.5,0.3,0.5), "mass":0.3, "color":Color("#d2a368")},
+	"meter": {"name":"Medidor", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")},
+	"wing": {"name":"Asa", "size":Vector3(2,0.12,0.65), "mass":0.5, "color":Color("#d0d8df")},
+	"float": {"name":"Flutuador", "size":Vector3(1.6,0.55,0.55), "mass":0.5, "color":Color("#80c5d8")},
+	"tube": {"name":"Tubo", "size":Vector3(0.3,1.8,0.3), "mass":0.6, "color":Color("#a0aeba")}
 }
 
 static func rotor(kind: String) -> bool:
-	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo"]
+	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel"]
 
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04

@@ -52,6 +52,11 @@ var fps_timer := 0.0
 var line_material: StandardMaterial3D
 var touch_points := {}
 var pinch_distance := 0.0
+var undo_stack: Array[Dictionary] = []
+var redo_stack: Array[Dictionary] = []
+var water_enabled := false
+var wind := Vector3.ZERO
+var world_gravity := 9.8
 
 func _ready() -> void:
 	Engine.max_fps = 60
@@ -138,15 +143,21 @@ func make_ui() -> void:
 		theme.set_stylebox(state,"Button",style)
 	root.theme = theme
 	layer.add_child(root)
+	var top_scroll := ScrollContainer.new()
+	top_scroll.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	top_scroll.offset_left = 12
+	top_scroll.offset_right = -12
+	top_scroll.offset_top = 10
+	top_scroll.offset_bottom = 58
+	top_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(top_scroll)
 	var top := HBoxContainer.new()
-	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = 12
-	top.offset_right = -12
-	top.offset_top = 10
-	root.add_child(top)
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_scroll.add_child(top)
 	play_button = button(top,"▶ Simular",toggle_run)
 	button(top,"Salvar",open_library.bind("save"))
 	button(top,"Abrir",open_library.bind("load"))
+	button(top,"Montagens",open_library.bind("assembly_load"))
 	button(top,"Exemplo",demo)
 	button(top,"Reset",reset_run)
 	button(top,"− Zoom",func(): distance = minf(distance+2,40); update_camera())
@@ -179,6 +190,7 @@ func make_ui() -> void:
 	button(inspector,"Excluir",delete_selected)
 	button(inspector,"Propriedades",open_properties)
 	button(inspector,"Duplicar",duplicate_selected)
+	button(inspector,"Salvar montagem",open_library.bind("assembly_save"))
 	button(inspector,"X −",func(): move_selected(Vector3(-0.25,0,0)))
 	button(inspector,"X +",func(): move_selected(Vector3(0.25,0,0)))
 	button(inspector,"Z −",func(): move_selected(Vector3(0,0,-0.25)))
@@ -191,7 +203,10 @@ func make_ui() -> void:
 	link_button = button(mode_bar,"Cabo",cycle_link)
 	teeth_button = button(mode_bar,"12 dentes",cycle_teeth)
 	button(mode_bar,"Desconectar",disconnect_selected)
-	button(mode_bar,"Limpar",clear_world)
+	button(mode_bar,"Limpar",func(): checkpoint(); clear_world())
+	button(mode_bar,"Desfazer",undo)
+	button(mode_bar,"Refazer",redo)
+	button(mode_bar,"Ambiente",open_environment)
 	button(mode_bar,"30/60 FPS",func(): Engine.max_fps = 30 if Engine.max_fps == 60 else 60)
 	catalog_bar = scroll_row(bottom)
 	for key in Catalog.ITEMS:
@@ -323,6 +338,7 @@ func tap(pos: Vector2) -> void:
 			select_part(part)
 			message("Agora escolha o destino: " + LINK_NAMES[link_kind])
 		else:
+			checkpoint()
 			var error: String = network.connect_parts(link_start,part,link_kind)
 			message("Conexão criada." if error.is_empty() else error)
 			link_start = null
@@ -331,6 +347,7 @@ func tap(pos: Vector2) -> void:
 		p.x = snappedf(p.x,0.25)
 		p.z = snappedf(p.z,0.25)
 		p.y = Catalog.ITEMS[item].size.y*0.5
+		checkpoint()
 		select_part(spawn(item,p,tooth_count))
 	else:
 		select_part(part)
@@ -344,6 +361,7 @@ func spawn(kind: String, p: Vector3, teeth: int = 12, id: int = -1):
 	next_id = maxi(next_id,id+1)
 	var part = Part.new()
 	part.setup(id,kind,teeth)
+	part.gravity_scale = world_gravity/9.8
 	part.position = p
 	add_child(part)
 	parts[id] = part
@@ -360,14 +378,17 @@ func select_part(part) -> void:
 
 func move_selected(offset: Vector3) -> void:
 	if selected != null and not running:
+		checkpoint()
 		selected.position += offset
 
 func rotate_selected() -> void:
 	if selected != null and not running:
+		checkpoint()
 		selected.rotate_y(PI/4.0)
 
 func anchor_selected() -> void:
 	if selected != null and not running:
+		checkpoint()
 		selected.anchored = not selected.anchored
 		refresh_ui()
 
@@ -378,6 +399,7 @@ func change_rpm(amount: float) -> void:
 
 func disconnect_selected() -> void:
 	if selected != null and not running:
+		checkpoint()
 		network.remove(selected.uid)
 		link_start = null
 		message("Conexões da peça removidas.")
@@ -385,6 +407,7 @@ func disconnect_selected() -> void:
 func delete_selected() -> void:
 	if selected == null or running:
 		return
+	checkpoint()
 	network.remove(selected.uid)
 	parts.erase(selected.uid)
 	selected.queue_free()
@@ -408,6 +431,19 @@ func toggle_run() -> void:
 
 func _physics_process(delta: float) -> void:
 	network.solve(parts,running,delta,channels)
+	if running:
+		for part in parts.values():
+			if part.freeze:
+				continue
+			part.apply_central_force(wind*0.3)
+			if part.kind == "wing":
+				var velocity: Vector3 = part.linear_velocity-wind
+				var forward: float = velocity.dot(part.global_basis.z)
+				part.apply_central_force(part.global_basis.y*minf(forward*forward*0.15,100.0))
+			if water_enabled and part.position.y < 1.0:
+				var depth := clampf(1.0-float(part.position.y),0,1)
+				var buoyancy: float = 20.0 if part.kind == "float" else 3.0
+				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
 	if running:
@@ -461,7 +497,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true)}
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z]}
 
 func save_world(path: String = SAVE_PATH) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
@@ -500,6 +536,10 @@ func restore_world(data) -> void:
 			return
 		ids[int(row.id)] = true
 	clear_world()
+	world_gravity = clampf(float(data.get("gravity",9.8)),0,30)
+	water_enabled = bool(data.get("water",false))
+	var w: Array = data.get("wind",[0,0,0])
+	wind = Vector3(w[0],w[1],w[2]) if w.size() == 3 else Vector3.ZERO
 	for row in data.parts:
 		var part = spawn(row.kind,Vector3(row.p[0],row.p[1],row.p[2]),int(row.get("teeth",12)),int(row.id))
 		part.rotation = Vector3(row.r[0],row.r[1],row.r[2])
@@ -513,6 +553,11 @@ func restore_world(data) -> void:
 		part.apply_scale(float(row.get("scale",1.0)))
 		part.mass = clampf(float(row.get("mass",part.mass)),0.1,1000)
 		part.target_rpm = clampf(float(row.get("rpm",120)),-600,600)
+		part.logic_mode = clampi(int(row.get("logic",0)),0,3)
+		part.period = clampf(float(row.get("period",2)),0.1,60)
+		part.resistance = clampf(float(row.get("resistance",4)),0.1,1000)
+		part.current_limit = clampf(float(row.get("current_limit",5)),0.1,100)
+		part.gravity_scale = world_gravity/9.8
 	for edge in data.links:
 		if not edge is Dictionary or not edge.has("a") or not edge.has("b") or not edge.has("kind"):
 			continue
@@ -537,11 +582,13 @@ func scroll_row(parent: Control) -> HBoxContainer:
 
 func rotate_axis(axis: Vector3) -> void:
 	if selected != null and not running:
+		checkpoint()
 		selected.rotate(axis,PI/4.0)
 
 func duplicate_selected() -> void:
 	if selected == null or running:
 		return
+	checkpoint()
 	var source = selected
 	var copy = spawn(source.kind,source.position+Vector3(0.75,0,0.75),source.teeth)
 	if copy == null:
@@ -644,6 +691,10 @@ func setup_dialogs(root: Control) -> void:
 
 func open_library(mode: String) -> void:
 	library_mode = mode
+	if mode == "assembly_save" and selected == null:
+		message("Selecione uma peça da montagem.")
+		return
+	save_directory = "user://montagens" if mode.begins_with("assembly") else "user://engenhocas"
 	DirAccess.make_dir_recursive_absolute(save_directory)
 	library_list.clear()
 	var dir := DirAccess.open(save_directory)
@@ -651,14 +702,14 @@ func open_library(mode: String) -> void:
 		for file in dir.get_files():
 			if file.ends_with(".json"):
 				library_list.add_item(file.trim_suffix(".json"))
-	library_name.visible = mode == "save"
-	library_list.visible = mode == "load"
-	library_dialog.get_ok_button().text = "Salvar" if mode == "save" else "Abrir"
+	library_name.visible = mode.ends_with("save")
+	library_list.visible = mode.ends_with("load")
+	library_dialog.get_ok_button().text = "Salvar" if mode.ends_with("save") else "Abrir"
 	library_dialog.popup_centered()
 
 func library_action() -> void:
 	var name_text := library_name.text.strip_edges().validate_filename()
-	if library_mode == "load":
+	if library_mode.ends_with("load"):
 		if library_list.selected < 0:
 			return
 		name_text = library_list.get_item_text(library_list.selected)
@@ -666,12 +717,18 @@ func library_action() -> void:
 		message("Nome inválido.")
 		return
 	var path := save_directory.path_join(name_text+".json")
-	if library_mode == "save":
+	if library_mode.ends_with("save"):
 		if FileAccess.file_exists(path):
 			message("Já existe. Escolha outro nome para preservar a criação.")
 			return
-		save_world(path)
+		if library_mode == "assembly_save":
+			save_assembly(path)
+		else:
+			save_world(path)
+	elif library_mode == "assembly_load":
+		insert_assembly(path)
 	else:
+		checkpoint()
 		load_world(path)
 
 func property_number(title: String, minimum: float, maximum: float, value: float, step: float, callback: Callable) -> void:
@@ -691,6 +748,7 @@ func property_number(title: String, minimum: float, maximum: float, value: float
 	spin.value_changed.connect(callback)
 
 func open_properties() -> void:
+	property_dialog.title = "Propriedades da peça"
 	if selected == null:
 		message("Selecione uma peça.")
 		return
@@ -698,6 +756,8 @@ func open_properties() -> void:
 		property_box.remove_child(node)
 		node.queue_free()
 	var part = selected
+	if not running:
+		checkpoint()
 	property_number("Canal (0 = automático)",0,4,part.channel,1,func(v): part.channel = int(v))
 	property_number("RPM alvo",-600,600,part.target_rpm,1,func(v): part.target_rpm = v)
 	property_number("Força (N)",0,250,part.thrust,1,func(v): part.thrust = v)
@@ -708,9 +768,134 @@ func open_properties() -> void:
 			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
 			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
+	if part.kind == "logic":
+		property_number("0 E / 1 OU / 2 NÃO / 3 XOR",0,3,part.logic_mode,1,func(v): part.logic_mode = int(v))
+	if part.kind == "timer":
+		property_number("Período (s)",0.1,60,part.period,0.1,func(v): part.period = v)
+	if part.kind in ["resistor","motor","servo","lamp","thruster","piston"]:
+		property_number("Resistência (Ω)",0.1,1000,part.resistance,0.1,func(v): part.resistance = v)
+	if part.kind == "fuse":
+		property_number("Limite (A)",0.1,100,part.current_limit,0.1,func(v): part.current_limit = v)
 	var check := CheckButton.new()
 	check.text = "Ativado"
 	check.button_pressed = part.enabled
 	check.toggled.connect(func(v): part.enabled = v)
+	property_box.add_child(check)
+	property_dialog.popup_centered()
+
+func checkpoint() -> void:
+	if running:
+		return
+	undo_stack.append(world_data())
+	if undo_stack.size() > 30:
+		undo_stack.pop_front()
+	redo_stack.clear()
+
+func undo() -> void:
+	if running or undo_stack.is_empty():
+		return
+	redo_stack.append(world_data())
+	restore_world(undo_stack.pop_back())
+
+func redo() -> void:
+	if running or redo_stack.is_empty():
+		return
+	undo_stack.append(world_data())
+	restore_world(redo_stack.pop_back())
+
+func assembly_data() -> Dictionary:
+	if selected == null:
+		return {}
+	var ids := {selected.uid:true}
+	var queue := [selected.uid]
+	while not queue.is_empty():
+		var id = queue.pop_front()
+		for edge in network.links:
+			var other := -1
+			if edge.a == id:
+				other = int(edge.b)
+			elif edge.b == id:
+				other = int(edge.a)
+			if other >= 0 and not ids.has(other):
+				ids[other] = true
+				queue.append(other)
+	var rows := []
+	var edges := []
+	for id in ids:
+		rows.append(parts[id].serialize())
+	for edge in network.links:
+		if ids.has(edge.a) and ids.has(edge.b):
+			edges.append(edge.duplicate(true))
+	return {"version":1,"parts":rows,"links":edges}
+
+func save_assembly(path: String) -> void:
+	var data := assembly_data()
+	if data.is_empty():
+		return
+	var file := FileAccess.open(path,FileAccess.WRITE)
+	if file == null:
+		message("Falha ao salvar montagem.")
+		return
+	file.store_string(JSON.stringify(data))
+	file.close()
+	message("Montagem conectada salva.")
+
+func insert_assembly(path: String) -> void:
+	if running:
+		message("Pause para inserir uma montagem.")
+		return
+	var file := FileAccess.open(path,FileAccess.READ)
+	if file == null:
+		return
+	var data = JSON.parse_string(file.get_as_text())
+	if not data is Dictionary or not data.get("parts") is Array or not data.get("links") is Array:
+		message("Montagem inválida.")
+		return
+	if parts.size()+data.parts.size() > MAX_PARTS or data.parts.is_empty():
+		message("Limite de peças ou montagem vazia.")
+		return
+	var before := world_data()
+	var merged := before.duplicate(true)
+	var id_map := {}
+	var offset := Vector3(target.x,0,target.z)
+	for row in data.parts:
+		if not row is Dictionary or not Catalog.ITEMS.has(row.get("kind")) or not row.get("p") is Array or row.p.size() != 3 or not row.has("id"):
+			message("Montagem inválida.")
+			return
+		if id_map.is_empty():
+			offset -= Vector3(row.p[0],0,row.p[2])
+			offset += Vector3(2,0,2)
+		var copy: Dictionary = row.duplicate(true)
+		var new_id := next_id+id_map.size()
+		id_map[int(row.id)] = new_id
+		copy.id = new_id
+		copy.p = [row.p[0]+offset.x,row.p[1]+offset.y,row.p[2]+offset.z]
+		merged.parts.append(copy)
+	for edge in data.links:
+		if edge is Dictionary and id_map.has(int(edge.get("a",-1))) and id_map.has(int(edge.get("b",-1))):
+			var copy: Dictionary = edge.duplicate(true)
+			copy.a = id_map[int(edge.a)]
+			copy.b = id_map[int(edge.b)]
+			merged.links.append(copy)
+	checkpoint()
+	restore_world(merged)
+	message("Montagem adicionada ao mundo.")
+
+func open_environment() -> void:
+	for node in property_box.get_children():
+		property_box.remove_child(node)
+		node.queue_free()
+	property_dialog.title = "Ambiente"
+	checkpoint()
+	property_number("Gravidade (m/s²)",0,30,world_gravity,0.1,func(v):
+		world_gravity = v
+		for part in parts.values():
+			part.gravity_scale = v/9.8)
+	property_number("Vento X",-20,20,wind.x,0.5,func(v): wind.x = v)
+	property_number("Vento Z",-20,20,wind.z,0.5,func(v): wind.z = v)
+	var check := CheckButton.new()
+	check.text = "Água (modelo simplificado)"
+	check.button_pressed = water_enabled
+	check.toggled.connect(func(v): water_enabled = v)
 	property_box.add_child(check)
 	property_dialog.popup_centered()

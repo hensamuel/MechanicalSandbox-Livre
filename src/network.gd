@@ -12,7 +12,7 @@ func connect_parts(a, b, kind: String) -> String:
 		if edge.a == a.uid and edge.b == b.uid and edge.kind == kind:
 			return "Conexão já existe."
 	if kind == "wire":
-		if not a.kind in ["battery","switch","generator"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston"]:
+		if not a.kind in ["battery","switch","generator","resistor","fuse","relay"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay"]:
 			return "Cabo: fonte/interruptor → consumidor."
 		if wire_reaches(b.uid,a.uid,{}):
 			return "Ciclo elétrico não suportado neste modelo."
@@ -27,10 +27,12 @@ func connect_parts(a, b, kind: String) -> String:
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
-		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch"]) or b.kind != "display":
+		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay"]) or not b.kind in ["display","meter","logic","relay","motor","servo","thruster","piston","brake","clutch"]:
 			return "Sinal: sensor, rotor, bateria ou interruptor → display."
+		if signal_reaches(b.uid,a.uid,{}):
+			return "Ciclo lógico não suportado."
 		for edge in links:
-			if edge.kind == "signal" and edge.b == b.uid:
+			if edge.kind == "signal" and edge.b == b.uid and b.kind != "logic":
 				return "Display já conectado."
 	elif kind not in ["rope","spring","weld","hinge","pin","slider","actuator"]:
 		return "Conexão inválida."
@@ -64,6 +66,42 @@ func wire_reaches(start: int, finish: int, seen: Dictionary) -> bool:
 			return true
 	return false
 
+func signal_reaches(start: int, finish: int, seen: Dictionary) -> bool:
+	if start == finish:
+		return true
+	if seen.has(start):
+		return false
+	seen[start] = true
+	for edge in links:
+		if edge.kind == "signal" and edge.a == start and signal_reaches(edge.b,finish,seen):
+			return true
+	return false
+
+func logic_value(id: int, parts: Dictionary, inputs: Dictionary, memo: Dictionary) -> float:
+	if memo.has(id):
+		return memo[id]
+	var part = parts[id]
+	var value: float = part.signal_value
+	match part.kind:
+		"battery": value = part.charge/maxf(1.0,part.capacity)
+		"sensor": value = clampf(1.0-part.signal_value/20.0,0,1)
+		"switch": value = 1.0 if part.enabled else 0.0
+		"timer": value = 1.0 if fmod(part.elapsed,maxf(part.period,0.1)) < part.period*0.5 else 0.0
+		"logic":
+			var values: Array = []
+			for source in inputs.get(id,[]):
+				values.append(logic_value(source,parts,inputs,memo)>0.5)
+			match part.logic_mode:
+				0: value = 1.0 if not values.is_empty() and not values.has(false) else 0.0
+				1: value = 1.0 if values.has(true) else 0.0
+				2: value = 0.0 if values.has(true) else 1.0
+				3: value = 1.0 if values.count(true)%2 == 1 else 0.0
+		_:
+			if Catalog.rotor(part.kind):
+				value = clampf(part.rpm/600.0,-1,1)
+	memo[id] = value
+	return value
+
 func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> int:
 	if seen.has(id):
 		return -1
@@ -73,7 +111,9 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 		return id
 	if part.kind == "generator" and absf(part.rpm) > 10.0:
 		return id
-	if part.kind == "switch" and not part.enabled:
+	if part.kind in ["switch","fuse","relay","resistor"] and not part.enabled:
+		return -1
+	if part.kind == "relay" and part.signal_in < 0.5:
 		return -1
 	for source in wires.get(id,[]):
 		var result := supply(source,parts,wires,seen)
@@ -85,6 +125,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var incoming := {}
 	var powered := {}
 	var wires := {}
+	var inputs := {}
 	for edge in links:
 		if edge.kind == "wire":
 			if not wires.has(edge.b):
@@ -92,6 +133,20 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			wires[edge.b].append(edge.a)
 		elif edge.kind in DRIVE:
 			incoming[edge.b] = edge
+		elif edge.kind == "signal":
+			if not inputs.has(edge.b):
+				inputs[edge.b] = []
+			inputs[edge.b].append(edge.a)
+	var logic_memo := {}
+	for part in parts.values():
+		part.amps = 0.0
+	for id in parts:
+		var part = parts[id]
+		if part.kind == "timer" and running:
+			part.elapsed += delta
+		part.signal_in = 0.0
+		for source in inputs.get(id,[]):
+			part.signal_in = maxf(part.signal_in,logic_value(source,parts,inputs,logic_memo))
 	for id in parts:
 		var part = parts[id]
 		var source := supply(id,parts,wires,{})
@@ -100,12 +155,39 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			part.live_input = float(channels[clampi(part.channel-1,0,3)])
 		else:
 			part.live_input = 1.0
+		if inputs.has(id) and part.kind in ["motor","servo","thruster","piston","brake","clutch"]:
+			part.live_input *= part.signal_in
 		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston"] and part.enabled:
 			powered[id] = true
 			var battery = parts[source]
 			if battery.kind == "battery":
-				var watts := 3.0 if part.kind == "lamp" else 15.0 + 45.0*absf(part.live_input)
-				battery.charge = maxf(0.0,battery.charge-watts*delta)
+				var volts: float = battery.voltage
+				var load: float = maxf(part.resistance,0.1)
+				var path_resistance := 0.0
+				var route: Array = wire_path(id,source,wires,{})
+				for route_id in route:
+					if parts[route_id].kind == "resistor":
+						path_resistance += parts[route_id].resistance
+				var amps: float = volts/(load+path_resistance)
+				if part.kind != "lamp":
+					amps *= absf(part.live_input)
+				var tripped := false
+				for route_id in route:
+					var component = parts[route_id]
+					if component.kind != "battery":
+						component.amps += amps
+					if component.kind == "fuse" and component.amps > component.current_limit:
+						component.enabled = false
+						tripped = true
+				if tripped:
+					part.power = 0.0
+					powered.erase(id)
+				else:
+					part.amps = amps
+					part.power = clampf(volts/12.0*load/(load+path_resistance),0.0,4.0)
+					battery.amps += amps
+					battery.charge = maxf(0.0,battery.charge-volts*amps*delta)
+		part.previous_rpm = part.rpm
 		part.rpm = 0.0
 		if part.screen != null:
 			part.screen.text = "0 RPM"
@@ -114,6 +196,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var memo := {}
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo)
+		if parts[id].kind == "flywheel":
+			parts[id].rpm = move_toward(parts[id].previous_rpm,parts[id].rpm,delta*100.0)
 	for part in parts.values():
 		if part.kind == "wheel" and not part.freeze:
 			var axis: Vector3 = part.global_basis.z.normalized()
@@ -136,10 +220,16 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 		if edge.kind == "signal":
 			var source = parts[edge.a]
 			var label = parts[edge.b].screen
+			if label == null:
+				continue
+			if parts[edge.b].kind == "meter":
+				label.text = "%.2f A" % source.amps
+				continue
 			match source.kind:
 				"sensor": label.text = "%.2f m" % source.signal_value
 				"battery": label.text = "%.0f%%" % (100.0*source.charge/maxf(source.capacity,1.0))
 				"switch": label.text = "ON" if source.enabled else "OFF"
+				"logic","timer": label.text = "ON" if logic_value(source.uid,parts,inputs,logic_memo)>0.5 else "OFF"
 				_: label.text = "%d RPM" % roundi(source.rpm)
 		elif edge.kind in ["rope","spring","actuator"]:
 			var a = parts[edge.a]
@@ -164,7 +254,7 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 	var part = parts[id]
 	var value := 0.0
 	if part.kind == "motor" and powered.has(id):
-		value = part.target_rpm * part.live_input
+		value = part.target_rpm * part.live_input * part.power
 	elif incoming.has(id):
 		var edge: Dictionary = incoming[id]
 		var source = parts[edge.a]
@@ -173,5 +263,22 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 			value *= float(source.teeth) / float(part.teeth)
 		if edge.kind == "gear":
 			value *= -1.0
+		if part.kind == "brake":
+			value *= 1.0-clampf(absf(part.live_input),0,1)
+		if part.kind == "clutch" and (not part.enabled or absf(part.live_input)<0.1):
+			value = 0.0
 	memo[id] = value
 	return value
+
+func wire_path(id: int, source: int, wires: Dictionary, seen: Dictionary) -> Array:
+	if id == source:
+		return [id]
+	if seen.has(id):
+		return []
+	seen[id] = true
+	for parent in wires.get(id,[]):
+		var path := wire_path(parent,source,wires,seen)
+		if not path.is_empty():
+			path.append(id)
+			return path
+	return []

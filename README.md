@@ -2,11 +2,17 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 0.2.0-dev — desenvolvimento interno, não é versão final
+## 0.3.0-dev — desenvolvimento interno, não é versão final
 
-Oficina com catálogo ampliado, peças procedurais, controles ao vivo de quatro canais (−100% a +100%, canal 0 automático), interruptores, ajustes de RPM/força, massa e escala, junções de solda/pivô/dobradiça/deslizante, rodas acionadas por torque, propulsores, cordas e molas simplificadas, atuador por força elástica, transmissão ideal, bateria com consumo aproximado, sensores e displays, biblioteca local com nomes individuais e reset da simulação. A biblioteca salva toda a oficina como uma engenhoca. Selecione um nome novo para não substituir um arquivo existente.
+- Oficina 3D, 34 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
+- Controles ao vivo: quatro canais analógicos de −100% a +100%, modo automático, interruptores e propriedades editáveis durante simulação.
+- Biblioteca local com salvamentos nomeados de mundos e montagens conectadas, inserção de montagens com IDs remapeados, reset.
+- Juntas físicas, rodas com torque, propulsores, cordas, molas, atuadores e transmissão ideal por grafo, engrenagens, polias, correntes, freios, embreagens, volantes.
+- Modelo elétrico direcional com tensão, resistência série aproximada, carga, fusíveis, relés, temporizadores, lógica E/OU/NÃO/XOR, display e medidor de corrente.
+- Gravidade, vento, sustentação e flutuação aproximadas.
+- CI com teste de integração para catálogo, transmissão, controles, seleção de montagem e serialização.
 
-**Limitações importantes:** esta ainda não é a entrega completa. Não há solver real de circuitos, tensão configurável ainda não afeta corrente, servo anima visualmente sem junta motorizada, gerador simplificado, polias/correntes não têm geometria de transmissão, física de engrenagens ideal, sem fluidos, lógica programável, diferencial, esteiras, histórico, exportação/importação de subconjuntos ou teste de desempenho real. Junções, controles, arquivo e APK precisam ser validados. Consulte docs/ROTEIRO.md para o escopo completo.
+**Limitações:** ainda em construção. Não há circuito nodal completo, torque reativo entre engrenagens, servo físico, malha animada de correias/correntes, mecanismos planetários/diferencial, esteiras, hidráulica/pneumática, programação arbitrária, editor completo de materiais, importação externa ou perfil medido em celular. As aproximações não são física de engenharia. Leia docs/ROTEIRO.md. Não considerar esta versão uma entrega completa.
 
 ## Rodar
-Godot 4.4.1, abrir project.godot e F5. Android arm64-v8a via preset Android. GitHub Actions valida e exporta APK experimental; não distribuir.
+Godot 4.4.1, abrir project.godot e F5. Android arm64-v8a via preset Android. GitHub Actions valida e exporta APK experimental.
