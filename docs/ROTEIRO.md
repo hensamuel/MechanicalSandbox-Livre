@@ -46,3 +46,6 @@ Circuitos simplificados de pressão/vazão de ar e óleo com reservatórios, fon
 
 ## Avanço 0.7.0-dev
 Diferencial e planetária cinemáticos, servo com articulação física, encaixe por face, atrito/elasticidade e cor. Pendentes: solução completa de torque e eletricidade nodal, gizmos e dimensões independentes, engrenagens especiais, autosave e testes em dispositivo.
+
+## Avanço 0.8.0-dev
+Engrenagens especiais, mecanismos lineares e amortecedor; seleção e transformação de conjunto, dimensões independentes estruturais, gestos de câmera e recuperação automática. Gizmos arrastáveis, malhas paramétricas de dentes, solver de torque/circuitos e refinamento mobile continuam pendentes.

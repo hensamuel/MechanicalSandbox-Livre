@@ -5,10 +5,11 @@ const Network = preload("res://src/network.gd")
 const ControlPanel = preload("res://src/control_panel.gd")
 const TouchControls = preload("res://src/touch_controls.gd")
 const LinkVisual = preload("res://src/link_visual.gd")
+const Recovery = preload("res://src/recovery.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -73,6 +74,17 @@ var joints: Array[Node] = []
 var servo_joints := []
 var snap_step := 0.25
 var surface_place := false
+var multi_mode := false
+var selection_ids := {}
+var recovery_timer := 0.0
+var recovery_dirty := false
+var recovery_confirm: ConfirmationDialog
+var camera_touches := {}
+var camera_pinch := false
+var camera_touch_distance := 0.0
+var camera_touch_center := Vector2.ZERO
+var camera_touch_origin := Vector2.ZERO
+var camera_touch_dragged := false
 var snapshot: Dictionary = {}
 var library_dialog: ConfirmationDialog
 var library_name: LineEdit
@@ -201,6 +213,7 @@ func make_ui() -> void:
 	play_button = button(top,"▶ Simular",toggle_run)
 	button(top,"Salvar",open_library.bind("save"))
 	button(top,"Abrir",open_library.bind("load"))
+	button(top,"Recuperar",open_recovery)
 	button(top,"Montagens",open_library.bind("assembly_load"))
 	button(top,"Exemplo",demo)
 	button(top,"Exemplo fluidos",fluid_demo)
@@ -241,6 +254,8 @@ func make_ui() -> void:
 	button(inspector,"Excluir",delete_selected)
 	button(inspector,"Propriedades",open_properties)
 	button(inspector,"Duplicar",duplicate_selected)
+	button(inspector,"Mover conjunto",open_group_move)
+	button(inspector,"Duplicar conjunto",duplicate_group)
 	button(inspector,"Salvar montagem",open_library.bind("assembly_save"))
 	button(inspector,"X −",func(): move_selected(Vector3(-0.25,0,0)))
 	button(inspector,"X +",func(): move_selected(Vector3(0.25,0,0)))
@@ -260,6 +275,7 @@ func make_ui() -> void:
 	button(mode_bar,"Ambiente",open_environment)
 	button(mode_bar,"Painel",open_panel_settings)
 	button(mode_bar,"Encaixe",open_snap_settings)
+	button(mode_bar,"Multisseleção",toggle_multi)
 	button(mode_bar,"30/60 FPS",func(): Engine.max_fps = 30 if Engine.max_fps == 60 else 60)
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
@@ -286,6 +302,11 @@ func make_ui() -> void:
 		move_button.button_up.connect(func(): camera_move -= direction)
 	setup_dialogs(root)
 	setup_control_dialogs(root)
+	recovery_confirm = ConfirmationDialog.new()
+	recovery_confirm.title = "Recuperar oficina"
+	recovery_confirm.dialog_text = "Substituir a oficina atual pela última recuperação automática?"
+	root.add_child(recovery_confirm)
+	recovery_confirm.confirmed.connect(restore_recovery)
 	rebuild_panel()
 	filter_catalog()
 	refresh_ui()
@@ -306,6 +327,8 @@ func refresh_ui() -> void:
 			description += "  •  %d dentes" % selected.teeth
 		if selected.kind == "motor":
 			description += "  •  alvo %.0f RPM" % selected.target_rpm
+	if multi_mode:
+		description += " • %d selecionadas" % selection_ids.size()
 	selected_label.text = description
 	inspector.get_parent().visible = selected != null and not running
 	live_row.get_parent().visible = running and not touch_panel_enabled
@@ -363,6 +386,11 @@ func update_camera() -> void:
 		camera.look_at(target)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		handle_camera_touch(event)
+		return
+	if event is InputEventMouse and event.device==InputEvent.DEVICE_ID_EMULATION:
+		return
 	if event is InputEventMouse and touch_panel.visible:
 		if touch_panel.contains_screen(event.position) or not touch_panel.owners.is_empty():
 			down = false
@@ -409,6 +437,9 @@ func tap(pos: Vector2) -> void:
 	var body = hit.collider
 	var part = body if body is Part else null
 	if tool == "select" or running:
+		if multi_mode and not running and part!=null:
+			toggle_selected(part)
+			return
 		select_part(part)
 		if running and part != null and Catalog.manual_control(part.kind) and part.channel == 0:
 			open_manual_control()
@@ -465,27 +496,37 @@ func spawn(kind: String, p: Vector3, teeth: int = 12, id: int = -1):
 	return part
 
 func select_part(part) -> void:
+	for id in selection_ids:
+		if parts.has(id):
+			parts[id].highlight.visible = false
+	selection_ids.clear()
 	if selected != null and is_instance_valid(selected):
 		selected.highlight.visible = false
 	selected = part
 	if selected != null:
 		selected.highlight.visible = true
+		selection_ids[selected.uid] = true
 	refresh_ui()
 
 func move_selected(offset: Vector3) -> void:
 	if selected != null and not running:
 		checkpoint()
-		selected.position += offset
+		for id in selection_ids:
+			if parts.has(id):
+				parts[id].position += offset
 
 func rotate_selected() -> void:
 	if selected != null and not running:
 		checkpoint()
-		selected.rotate_y(PI/4.0)
+		rotate_group(Vector3.UP,PI/4.0)
 
 func anchor_selected() -> void:
 	if selected != null and not running:
 		checkpoint()
-		selected.anchored = not selected.anchored
+		var new_state: bool = not selected.anchored
+		for id in selection_ids:
+			if parts.has(id):
+				parts[id].anchored = new_state
 		refresh_ui()
 
 func change_rpm(amount: float) -> void:
@@ -503,12 +544,15 @@ func disconnect_selected() -> void:
 func delete_selected() -> void:
 	if selected == null or running:
 		return
-	if selected.uid == mounted_id or selected.uid == follow_id:
+	if selection_ids.has(mounted_id) or selection_ids.has(follow_id):
 		set_camera_mode(0)
 	checkpoint()
-	network.remove(selected.uid)
-	parts.erase(selected.uid)
-	selected.queue_free()
+	for id in selection_ids:
+		if parts.has(id):
+			network.remove(id)
+			parts[id].queue_free()
+			parts.erase(id)
+	selection_ids.clear()
 	selected = null
 	link_start = null
 	refresh_ui()
@@ -552,7 +596,12 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
-	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible
+	recovery_timer += delta
+	if recovery_timer>=25.0:
+		recovery_timer = 0.0
+		if recovery_dirty and not running:
+			write_recovery()
+	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible or recovery_confirm.visible
 	if modal_open and not touch_panel.blocked:
 		touch_panel.release_all()
 	touch_panel.blocked = modal_open
@@ -695,6 +744,11 @@ func restore_world(data) -> void:
 		part.gain = clampf(float(row.get("gain",1)),-20,20)
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
+		part.worm_starts = clampi(int(row.get("worm_starts",1)),1,4)
+		part.linear_travel = clampf(float(row.get("linear_travel",0.8)),0.05,3)
+		part.crank_radius = clampf(float(row.get("crank_radius",0.25)),0.05,0.4)
+		part.damping = clampf(float(row.get("damping",12)),0,100)
+		part.spring_rate = clampf(float(row.get("spring_rate",75)),0,500)
 		part.sun_teeth = clampi(int(row.get("sun_teeth",12)),8,48)
 		part.ring_teeth = clampi(int(row.get("ring_teeth",36)),part.sun_teeth+8,120)
 		part.diff_bias = clampf(float(row.get("diff_bias",0)),-1,1)
@@ -726,6 +780,9 @@ func restore_world(data) -> void:
 		part.voltage = clampf(float(row.get("voltage",12)),1,48)
 		part.thrust = clampf(float(row.get("thrust",30)),0,250)
 		part.apply_scale(float(row.get("scale",1.0)))
+		var dims = row.get("dimensions",[])
+		if dims is Array and dims.size()==3:
+			part.apply_dimensions(Vector3(float(dims[0]),float(dims[1]),float(dims[2])))
 		part.mass = clampf(float(row.get("mass",part.mass)),0.1,1000)
 		part.target_rpm = clampf(float(row.get("rpm",120)),-600,600)
 		part.logic_mode = clampi(int(row.get("logic",0)),0,3)
@@ -741,7 +798,7 @@ func restore_world(data) -> void:
 		if parts.has(a) and parts.has(b):
 			var result: String = network.connect_parts(parts[a],parts[b],str(edge.kind))
 			if result.is_empty():
-				network.links.back().length = clampf(float(edge.get("length",1)),0.25,100)
+				network.links.back().length = clampf(float(edge.get("length",1)),-100 if edge.kind=="linear_drive" else 0.25,100)
 	refresh_ui()
 	message("Oficina restaurada.")
 
@@ -758,7 +815,7 @@ func scroll_row(parent: Control) -> HBoxContainer:
 func rotate_axis(axis: Vector3) -> void:
 	if selected != null and not running:
 		checkpoint()
-		selected.rotate(axis,PI/4.0)
+		rotate_group(axis,PI/4.0)
 
 func duplicate_selected() -> void:
 	if selected == null or running:
@@ -772,7 +829,12 @@ func duplicate_selected() -> void:
 	copy.anchored = source.anchored
 	copy.channel = source.channel
 	copy.target_rpm = source.target_rpm
-	copy.apply_scale(source.scale_factor)
+	copy.apply_dimensions(source.dimensions)
+	copy.worm_starts = source.worm_starts
+	copy.linear_travel = source.linear_travel
+	copy.crank_radius = source.crank_radius
+	copy.damping = source.damping
+	copy.spring_rate = source.spring_rate
 	copy.mass = source.mass
 	copy.thrust = source.thrust
 	copy.part_name = source.part_name
@@ -989,7 +1051,12 @@ func open_properties() -> void:
 	property_number("RPM alvo",-600,600,part.target_rpm,1,func(v): part.target_rpm = v)
 	property_number("Força (N)",0,250,part.thrust,1,func(v): part.thrust = v)
 	if not running:
-		property_number("Escala",0.5,3,part.scale_factor,0.1,func(v): part.apply_scale(v))
+		if part.kind in ["block","beam","plate","weight"]:
+			property_number("Dimensão X (×)",0.5,3,part.dimensions.x,0.05,func(v): part.apply_dimensions(Vector3(v,part.dimensions.y,part.dimensions.z)))
+			property_number("Dimensão Y (×)",0.5,3,part.dimensions.y,0.05,func(v): part.apply_dimensions(Vector3(part.dimensions.x,v,part.dimensions.z)))
+			property_number("Dimensão Z (×)",0.5,3,part.dimensions.z,0.05,func(v): part.apply_dimensions(Vector3(part.dimensions.x,part.dimensions.y,v)))
+		else:
+			property_number("Escala",0.5,3,part.scale_factor,0.1,func(v): part.apply_scale(v))
 		property_number("Massa (kg)",0.1,1000,part.mass,0.1,func(v): part.mass = v)
 		property_number("Atrito",0,1,part.surface_friction,0.05,func(v): part.surface_friction = v; part.apply_surface())
 		property_number("Elasticidade",0,1,part.surface_bounce,0.05,func(v): part.surface_bounce = v; part.apply_surface())
@@ -1044,6 +1111,15 @@ func open_properties() -> void:
 		property_number("Deslocamento",-1,1,part.bias,0.01,func(v): part.bias = v)
 	if part.kind == "speed_sensor":
 		property_number("Velocidade a 100% (m/s)",0.1,20,part.gain,0.1,func(v): part.gain = v)
+	if part.kind=="worm":
+		property_number("Entradas da rosca",1,4,part.worm_starts,1,func(v): part.worm_starts = int(v))
+	if part.kind=="rack":
+		property_number("Curso por lado (m)",0.05,3,part.linear_travel,0.05,func(v): part.linear_travel = v)
+	if part.kind=="crank":
+		property_number("Raio excêntrico (m)",0.05,0.4,part.crank_radius,0.01,func(v): part.crank_radius = v)
+	if part.kind=="damper":
+		property_number("Rigidez (N/m)",0,500,part.spring_rate,5,func(v): part.spring_rate = v)
+		property_number("Amortecimento",0,100,part.damping,1,func(v): part.damping = v)
 	if part.kind == "planetary":
 		property_number("Dentes do sol",8,48,part.sun_teeth,1,func(v): part.sun_teeth = int(v); part.ring_teeth = maxi(part.ring_teeth,part.sun_teeth+8))
 		property_number("Dentes da coroa",16,120,part.ring_teeth,1,func(v): part.ring_teeth = maxi(int(v),part.sun_teeth+8))
@@ -1067,6 +1143,7 @@ func open_properties() -> void:
 func checkpoint() -> void:
 	if running:
 		return
+	recovery_dirty = true
 	undo_stack.append(world_data())
 	if undo_stack.size() > 30:
 		undo_stack.pop_front()
@@ -1087,8 +1164,8 @@ func redo() -> void:
 func assembly_data() -> Dictionary:
 	if selected == null:
 		return {}
-	var ids := {selected.uid:true}
-	var queue := [selected.uid]
+	var ids := selection_ids.duplicate() if multi_mode else {selected.uid:true}
+	var queue := [] if multi_mode else [selected.uid]
 	while not queue.is_empty():
 		var id = queue.pop_front()
 		for edge in network.links:
@@ -1453,7 +1530,10 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(touch_panel):
 		touch_panel.release_all()
 		camera_move = Vector3.ZERO
+		camera_touches.clear()
 		down = false
+		if recovery_dirty and not running:
+			write_recovery()
 
 func fluid_demo() -> void:
 	checkpoint()
@@ -1518,3 +1598,144 @@ func update_servo_joints() -> void:
 			b.apply_torque(axis*torque)
 		if not a.freeze:
 			a.apply_torque(-axis*torque)
+
+func toggle_multi() -> void:
+	if running:
+		return
+	multi_mode = not multi_mode
+	tool = "select"
+	link_start = null
+	if not multi_mode:
+		select_part(selected)
+	refresh_ui()
+	message("Toque nas peças para incluir ou remover." if multi_mode else "Seleção individual.")
+
+func toggle_selected(part) -> void:
+	if selection_ids.has(part.uid):
+		selection_ids.erase(part.uid)
+		part.highlight.visible = false
+		if selected==part:
+			selected = parts[selection_ids.keys().back()] if not selection_ids.is_empty() else null
+	else:
+		selection_ids[part.uid] = true
+		part.highlight.visible = true
+		selected = part
+	refresh_ui()
+
+func rotate_group(axis: Vector3,angle: float) -> void:
+	if selected==null:
+		return
+	var pivot: Vector3 = selected.position
+	var rotation_basis := Basis(axis,angle)
+	for id in selection_ids:
+		if parts.has(id):
+			var part = parts[id]
+			part.position = pivot+rotation_basis*(part.position-pivot)
+			part.basis = rotation_basis*part.basis
+
+func open_group_move() -> void:
+	if running or selection_ids.is_empty():
+		return
+	property_dialog.title = "Transformar seleção"
+	for child in property_box.get_children():
+		property_box.remove_child(child)
+		child.queue_free()
+	var anchor: Vector3 = selected.position
+	property_number("Posição X",-30,30,anchor.x,0.05,func(v): move_selected(Vector3(v-selected.position.x,0,0)))
+	property_number("Posição Y",0,30,anchor.y,0.05,func(v): move_selected(Vector3(0,v-selected.position.y,0)))
+	property_number("Posição Z",-30,30,anchor.z,0.05,func(v): move_selected(Vector3(0,0,v-selected.position.z)))
+	for axis in [Vector3.RIGHT,Vector3.UP,Vector3.BACK]:
+		var label := "X" if axis==Vector3.RIGHT else ("Y" if axis==Vector3.UP else "Z")
+		button(property_box,"Girar "+label+" 15°",func(): checkpoint(); rotate_group(axis,PI/12.0))
+	property_dialog.popup_centered()
+
+func duplicate_group() -> void:
+	if running or selection_ids.is_empty() or parts.size()+selection_ids.size()>MAX_PARTS:
+		return
+	var state := world_data()
+	var mapping := {}
+	for id in selection_ids:
+		var row: Dictionary = parts[id].serialize()
+		var new_id := next_id+mapping.size()
+		mapping[id] = new_id
+		row.id = new_id
+		row.p[0] += 2.0
+		row.p[2] += 2.0
+		state.parts.append(row)
+	for edge in network.links:
+		if mapping.has(edge.a) and mapping.has(edge.b):
+			var copy: Dictionary = edge.duplicate(true)
+			copy.a = mapping[edge.a]
+			copy.b = mapping[edge.b]
+			state.links.append(copy)
+	checkpoint()
+	restore_world(state)
+	multi_mode = true
+	for id in mapping.values():
+		toggle_selected(parts[id])
+	message("Conjunto duplicado com conexões internas.")
+
+func write_recovery() -> void:
+	if Recovery.write(world_data()):
+		recovery_dirty = false
+
+func open_recovery() -> void:
+	if running:
+		message("Pause antes de recuperar.")
+		return
+	if Recovery.newest().is_empty():
+		message("Ainda não existe uma recuperação automática.")
+		return
+	recovery_confirm.popup_centered()
+
+func restore_recovery() -> void:
+	var data := Recovery.newest()
+	if not data.is_empty():
+		checkpoint()
+		restore_world(data.world)
+
+func handle_camera_touch(event: InputEvent) -> void:
+	if camera_mode==3:
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			camera_touches[event.index] = event.position
+			if camera_touches.size()==1:
+				camera_touch_origin = event.position
+				camera_touch_dragged = false
+				camera_pinch = false
+			elif camera_touches.size()==2:
+				var points := camera_touches.values()
+				camera_touch_distance = points[0].distance_to(points[1])
+				camera_touch_center = (points[0]+points[1])*0.5
+				camera_pinch = true
+		elif camera_touches.has(event.index):
+			camera_touches.erase(event.index)
+			if camera_touches.is_empty():
+				if not camera_pinch and not camera_touch_dragged:
+					tap(event.position)
+				camera_pinch = false
+	elif event is InputEventScreenDrag and camera_touches.has(event.index):
+		var old: Vector2 = camera_touches[event.index]
+		camera_touches[event.index] = event.position
+		if camera_touches.size()==2:
+			var points := camera_touches.values()
+			var current: float = points[0].distance_to(points[1])
+			var center: Vector2 = (points[0]+points[1])*0.5
+			if current>1 and camera_touch_distance>1:
+				zoom_by((camera_touch_distance-current)*0.018)
+			if camera_mode==0:
+				var shift: Vector2 = center-camera_touch_center
+				target -= (camera.global_basis.x*shift.x-camera.global_basis.y*shift.y)*distance*0.002
+				update_camera()
+			camera_touch_distance = current
+			camera_touch_center = center
+			camera_pinch = true
+		elif camera_touches.size()==1 and not camera_pinch:
+			if event.position.distance_to(camera_touch_origin)>8:
+				camera_touch_dragged = true
+			if camera_touch_dragged:
+				var change: Vector2 = event.position-old
+				yaw -= change.x*0.008*camera_sensitivity
+				pitch = clampf(pitch+change.y*0.008*camera_sensitivity,-1.45 if camera_mode==1 else 0.15,1.45)
+				update_camera()

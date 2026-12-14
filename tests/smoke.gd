@@ -195,5 +195,43 @@ func run() -> void:
 	var mechanical_state: Dictionary = world.world_data()
 	world.restore_world(mechanical_state)
 	ok = check(world.parts[3].finish_color=="ab83db" and is_equal_approx(world.parts[3].physics_material_override.friction,0.4),"superfície persistente") and ok
+	world.clear_world()
+	var power_source = world.spawn("battery",Vector3(-6,2,0))
+	var prime = world.spawn("motor",Vector3(-4,2,0))
+	var worm = world.spawn("worm",Vector3(-2,2,0))
+	var driven = world.spawn("gear",Vector3(0,2,0),24)
+	var bevel_a = world.spawn("bevel",Vector3(2,2,0),12)
+	var bevel_b = world.spawn("bevel",Vector3(4,2,0),24)
+	var crank = world.spawn("crank",Vector3(6,2,0))
+	world.network.connect_parts(power_source,prime,"wire")
+	world.network.connect_parts(prime,worm,"shaft")
+	world.network.connect_parts(worm,driven,"worm_drive")
+	world.network.connect_parts(prime,bevel_a,"shaft")
+	world.network.connect_parts(bevel_a,bevel_b,"bevel_drive")
+	world.network.connect_parts(prime,crank,"shaft")
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	await physics_frame
+	ok = check(is_equal_approx(driven.rpm,5.0),"redução sem-fim 1:24") and ok
+	ok = check(is_equal_approx(bevel_b.rpm,-60.0),"relação cônica") and ok
+	ok = check(absf(crank.linear_position)>0.001,"curso excêntrico") and ok
+	world.toggle_run()
+	world.clear_world()
+	var block = world.spawn("block",Vector3(0,2,0))
+	var beam = world.spawn("beam",Vector3(2,2,0))
+	block.apply_dimensions(Vector3(2,0.5,1))
+	world.network.connect_parts(block,beam,"weld")
+	world.select_part(block)
+	world.toggle_multi()
+	world.toggle_selected(beam)
+	world.move_selected(Vector3(1,0,0))
+	ok = check(is_equal_approx(block.position.x,1.0) and is_equal_approx(beam.position.x,3.0),"movimento de conjunto") and ok
+	world.duplicate_group()
+	ok = check(world.parts.size()==4 and world.network.links.size()==2,"duplicação preserva conexões internas") and ok
+	ok = check(world.parts[1].dimensions==Vector3(2,0.5,1),"dimensões persistentes") and ok
+	var Recovery = preload("res://src/recovery.gd")
+	ok = check(Recovery.write(world.world_data()),"gravar recuperação") and ok
+	ok = check(Recovery.newest().world.parts.size()==4,"ler recuperação") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

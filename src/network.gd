@@ -3,7 +3,7 @@ extends RefCounted
 ## Cada componente tem no máximo uma entrada de transmissão. Ciclos são rejeitados.
 const Catalog = preload("res://src/catalog.gd")
 const Fluids = preload("res://src/fluid_network.gd")
-const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft", "planet_ring", "diff_left", "diff_right"]
+const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft", "planet_ring", "diff_left", "diff_right", "bevel_drive", "worm_drive"]
 var links: Array[Dictionary] = []
 
 func connect_parts(a, b, kind: String) -> String:
@@ -22,6 +22,10 @@ func connect_parts(a, b, kind: String) -> String:
 			return "Transmissão: motor/engrenagem → engrenagem/hélice."
 		if kind == "gear" and (not a.kind in ["gear","sprocket"] or not b.kind in ["gear","sprocket"]):
 			return "Engrenamento: duas engrenagens."
+		if kind == "bevel_drive" and (a.kind!="bevel" or b.kind!="bevel"):
+			return "Engrenamento cônico: escolha duas engrenagens cônicas."
+		if kind == "worm_drive" and (a.kind!="worm" or not b.kind in ["gear","sprocket"]):
+			return "Sem-fim: parafuso → engrenagem."
 		if kind == "planet_ring" and b.kind != "planetary":
 			return "Entrada de coroa: destino deve ser planetário."
 		if kind in ["diff_left","diff_right"] and a.kind != "differential":
@@ -41,6 +45,12 @@ func connect_parts(a, b, kind: String) -> String:
 		for edge in links:
 			if edge.kind == "signal" and edge.b == b.uid and not b.kind in ["logic","signal_math"]:
 				return "Este componente já tem uma entrada de sinal."
+	elif kind == "linear_drive":
+		if not a.kind in ["rack","crank"]:
+			return "Origem: cremalheira ou manivela."
+		for edge in links:
+			if edge.kind==kind and edge.a==a.uid:
+				return "Mecanismo já possui saída linear."
 	elif kind == "servo_joint":
 		if a.kind != "servo":
 			return "Origem deve ser um servo."
@@ -51,9 +61,14 @@ func connect_parts(a, b, kind: String) -> String:
 		var error := Fluids.validate(a,b,kind,links)
 		if not error.is_empty():
 			return error
-	elif kind not in ["rope","spring","weld","hinge","pin","slider","actuator"]:
+	elif kind not in ["rope","spring","weld","hinge","pin","slider","actuator","damper"]:
 		return "Conexão inválida."
-	links.append({"a":a.uid,"b":b.uid,"kind":kind,"length":maxf(0.25,a.position.distance_to(b.position))})
+	if kind=="damper" and a.kind!="damper":
+		return "Origem deve ser um amortecedor."
+	var length: float = maxf(0.25,a.position.distance_to(b.position))
+	if kind=="linear_drive":
+		length = (b.global_position-a.global_position).dot(a.global_basis.z.normalized())
+	links.append({"a":a.uid,"b":b.uid,"kind":kind,"length":length})
 	return ""
 
 func reaches(start: int, finish: int, seen: Dictionary) -> bool:
@@ -261,6 +276,16 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo, ring_inputs, diff_outputs)
 	for part in parts.values():
+		if part.kind in ["rack","crank"]:
+			part.mechanism_phase = fposmod(part.mechanism_phase+part.rpm*TAU/60.0*delta,TAU)
+			if part.kind=="crank":
+				part.linear_position = sin(part.mechanism_phase)*part.crank_radius
+			else:
+				var pitch: float = 0.04
+				if incoming.has(part.uid):
+					var gear = parts[incoming[part.uid].a]
+					pitch = Catalog.radius(gear.teeth)*gear.scale_factor
+				part.linear_position = clampf(part.linear_position+part.rpm*TAU/60.0*pitch*delta,-part.linear_travel,part.linear_travel)
 		if part.kind == "track":
 			part.track_speed = part.rpm*TAU/60.0*0.31*part.scale_factor
 			if not part.freeze and incoming.has(part.uid):
@@ -304,7 +329,19 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"speed_sensor": label.text = "%.1f m/s" % source.linear_velocity.length()
 				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)
-		elif edge.kind in ["rope","spring","actuator"]:
+		elif edge.kind == "linear_drive":
+			var mechanism = parts[edge.a]
+			var load_part = parts[edge.b]
+			var axis: Vector3 = mechanism.global_basis.z.normalized()
+			var desired: float = float(edge.length)+mechanism.linear_position
+			var relative_position: float = (load_part.global_position-mechanism.global_position).dot(axis)
+			var relative_speed: float = (load_part.linear_velocity-mechanism.linear_velocity).dot(axis)
+			var force := axis*clampf((desired-relative_position)*160.0-relative_speed*10.0,-mechanism.thrust,mechanism.thrust)
+			if not load_part.freeze:
+				load_part.apply_central_force(force)
+			if not mechanism.freeze:
+				mechanism.apply_central_force(-force)
+		elif edge.kind in ["rope","spring","actuator","damper"]:
 			var a = parts[edge.a]
 			var b = parts[edge.b]
 			var direction: Vector3 = b.position - a.position
@@ -315,7 +352,9 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			if distance > 0.001 and (edge.kind != "rope" or distance > rest):
 				var axis := direction / distance
 				var relative_speed: float = (b.linear_velocity - a.linear_velocity).dot(axis)
-				var force := axis * clampf((distance-rest)*100.0 + relative_speed*6.0,0.0 if edge.kind == "rope" else -250.0,250.0)
+				var stiffness: float = a.spring_rate if edge.kind=="damper" else 100.0
+				var damping: float = a.damping if edge.kind=="damper" else 6.0
+				var force := axis * clampf((distance-rest)*stiffness + relative_speed*damping,0.0 if edge.kind == "rope" else -250.0,250.0)
 				if not a.freeze:
 					a.apply_central_force(force)
 				if not b.freeze:
@@ -339,8 +378,12 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 			var source_radius: float = (0.4 if source.kind == "pulley" else Catalog.radius(source.teeth))*source.scale_factor
 			var target_radius: float = (0.4 if part.kind == "pulley" else Catalog.radius(part.teeth))*part.scale_factor
 			value *= source_radius/maxf(target_radius,0.01)
-		if edge.kind in ["gear","cross_belt"]:
+		if edge.kind in ["gear","cross_belt","bevel_drive"]:
 			value *= -1.0
+		if edge.kind=="bevel_drive":
+			value *= float(source.teeth)*source.scale_factor/maxf(1.0,float(part.teeth)*part.scale_factor)
+		if edge.kind=="worm_drive":
+			value *= float(source.worm_starts)/maxf(1.0,float(part.teeth))
 		if part.kind == "gearbox":
 			value *= part.gear_ratio
 		if part.kind == "brake":

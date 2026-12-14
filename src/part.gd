@@ -29,6 +29,14 @@ var current_limit := 5.0
 var amps := 0.0
 var previous_rpm := 0.0
 var gear_ratio := 0.5
+var worm_starts := 1
+var linear_travel := 0.8
+var crank_radius := 0.25
+var mechanism_phase := 0.0
+var linear_position := 0.0
+var damping := 12.0
+var spring_rate := 75.0
+var dimensions := Vector3.ONE
 var sun_teeth := 12
 var ring_teeth := 36
 var diff_bias := 0.0
@@ -89,7 +97,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary","bevel","worm","rack","crank","damper"]
 	if kind in ["air_tank","compressor","pneumatic"]:
 		fluid_medium = "air"
 		pressure_limit = 300.0
@@ -122,6 +130,42 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	match kind:
 		"gear", "sprocket":
 			Catalog.gear_mesh(spin, teeth)
+		"bevel":
+			var radius := Catalog.radius(teeth)
+			var cone := CylinderMesh.new()
+			cone.top_radius = radius*0.48
+			cone.bottom_radius = radius*0.94
+			cone.height = 0.36
+			cone.radial_segments = 24
+			var core := MeshInstance3D.new()
+			core.mesh = cone
+			core.material_override = Catalog.material(data.color)
+			spin.add_child(core)
+			for i in teeth:
+				var angle := TAU*float(i)/float(teeth)
+				var tooth := Catalog.box(spin,Vector3(0.075,0.30,0.13),data.color)
+				tooth.position = Vector3(cos(angle)*radius*0.77,0,sin(angle)*radius*0.77)
+				tooth.rotation.y = -angle
+				tooth.rotate_object_local(Vector3.BACK,-0.38)
+		"worm":
+			Catalog.cylinder(spin,0.16,0.95,data.color)
+			for i in 36:
+				var theta := TAU*3.0*float(i)/36.0
+				var tooth := Catalog.box(spin,Vector3(0.12,0.055,0.1),Color("#c9d3da"))
+				tooth.position = Vector3(cos(theta)*0.20,-0.43+0.86*float(i)/35.0,sin(theta)*0.20)
+				tooth.rotation.y = -theta
+		"rack":
+			Catalog.box(self,Vector3(0.42,0.16,1.8),Color("#52616e"))
+			Catalog.box(spin,Vector3(0.26,0.15,1.6),data.color)
+			for i in 13:
+				Catalog.box(spin,Vector3(0.24,0.09,0.065),data.color,Vector3(0,0.12,-0.72+0.12*i))
+		"crank":
+			Catalog.cylinder(spin,0.40,0.20,data.color)
+			Catalog.cylinder(spin,0.07,0.27,Color("#d6e0e7")).position = Vector3(0.25,0.12,0)
+			Catalog.box(spin,Vector3(0.30,0.04,0.09),Color("#52616e"),Vector3(0.12,0.13,0))
+		"damper":
+			Catalog.cylinder(self,0.17,0.65,data.color)
+			Catalog.cylinder(spin,0.075,0.55,Color("#cbd6df")).position.y = 0.32
 		"pulley":
 			Catalog.cylinder(spin,0.4,0.22,data.color)
 			Catalog.cylinder(spin,0.43,0.04,Color("#596778")).position.y = 0.11
@@ -331,6 +375,10 @@ func set_running(active: bool) -> void:
 func animate(delta: float) -> void:
 	if kind == "servo":
 		spin.rotation.y = servo_angle
+	elif kind == "rack":
+		spin.position.z = linear_position
+	elif kind == "crank":
+		spin.rotation.y = mechanism_phase
 	elif kind == "planetary":
 		planet_sun.rotate_y(sun_rpm*TAU/60.0*delta)
 		planet_ring.rotate_y(ring_rpm*TAU/60.0*delta)
@@ -371,19 +419,27 @@ func output_control() -> float:
 
 func apply_scale(value: float) -> void:
 	scale_factor = clampf(value,0.5,3.0)
+	apply_dimensions(Vector3.ONE*scale_factor)
+
+func apply_dimensions(value: Vector3) -> void:
+	var requested := value.clamp(Vector3.ONE*0.5,Vector3.ONE*3.0)
+	if not kind in ["block","beam","plate","weight"]:
+		requested = Vector3.ONE*requested.x
+	dimensions = requested
+	scale_factor = dimensions.x
 	for node in get_children():
 		if node is Node3D:
-			node.position = base_positions.get(node,Vector3.ZERO)*scale_factor
+			node.position = base_positions.get(node,Vector3.ZERO)*dimensions
 			if node != shape_node:
-				node.scale = Vector3.ONE * scale_factor
+				node.scale = dimensions
 	var shape: Shape3D = base_shape.duplicate()
 	if shape is BoxShape3D:
-		shape.size *= scale_factor
+		shape.size *= dimensions
 	elif shape is CylinderShape3D:
-		shape.radius *= scale_factor
-		shape.height *= scale_factor
+		shape.radius *= dimensions.x
+		shape.height *= dimensions.y
 	shape_node.shape = shape
-	mass = float(Catalog.ITEMS[kind].mass) * pow(scale_factor,3.0)
+	mass = float(Catalog.ITEMS[kind].mass)*dimensions.x*dimensions.y*dimensions.z
 
 func serialize() -> Dictionary:
 	return {"id":uid, "kind":kind, "teeth":teeth, "anchored":anchored,
@@ -393,7 +449,9 @@ func serialize() -> Dictionary:
 		"control_value":control_value if kind != "button" else control_rest, "control_min":control_min,
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
-		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "sun_teeth":sun_teeth, "ring_teeth":ring_teeth,
+		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "worm_starts":worm_starts, "linear_travel":linear_travel,
+		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
+		"dimensions":[dimensions.x,dimensions.y,dimensions.z], "sun_teeth":sun_teeth, "ring_teeth":ring_teeth,
 		"diff_bias":diff_bias, "servo_range":servo_range, "servo_torque":servo_torque,
 		"finish_color":finish_color, "friction":surface_friction, "bounce":surface_bounce, "pressure_limit":pressure_limit, "flow_limit":flow_limit,
 		"fluid_volume":fluid_volume, "fluid_capacity":fluid_capacity, "fluid_medium":fluid_medium,

@@ -58,12 +58,17 @@ const ITEMS = {
 	"filter": {"name":"Filtro RC de sinal", "size":Vector3(0.5,0.25,0.5), "mass":0.2, "color":Color("#8f84ac")},
 	"diode": {"name":"Diodo", "size":Vector3(0.45,0.2,0.25), "mass":0.1, "color":Color("#5a626b")},
 	"differential": {"name":"Diferencial", "size":Vector3(1.0,0.55,0.65), "mass":2.0, "color":Color("#9d927a")},
-	"planetary": {"name":"Redutor planetário", "size":Vector3(0.9,0.4,0.9), "mass":2.0, "color":Color("#9d927a")}
+	"planetary": {"name":"Redutor planetário", "size":Vector3(0.9,0.4,0.9), "mass":2.0, "color":Color("#9d927a")},
+	"bevel": {"name":"Engrenagem cônica", "size":Vector3(1,0.45,1), "mass":1.0, "color":Color("#d9b376")},
+	"worm": {"name":"Parafuso sem-fim", "size":Vector3(0.55,1.0,0.55), "mass":0.8, "color":Color("#a9b7c2")},
+	"rack": {"name":"Cremalheira", "size":Vector3(0.35,0.30,1.8), "mass":0.8, "color":Color("#b8c4ce")},
+	"crank": {"name":"Manivela excêntrica", "size":Vector3(0.9,0.25,0.9), "mass":1.0, "color":Color("#c6a477")},
+	"damper": {"name":"Amortecedor", "size":Vector3(0.35,0.9,0.35), "mass":1.2, "color":Color("#7d9bad")}
 
 }
 
 static func rotor(kind: String) -> bool:
-	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary"]
+	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank"]
 
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04
@@ -118,7 +123,7 @@ static func gear_mesh(parent: Node3D, teeth: int) -> void:
 
 const GROUPS = {
 	"Estrutura": ["block","beam","plate","tube","weight"],
-	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary"],
+	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode"],
 	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter"],

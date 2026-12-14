@@ -2,9 +2,9 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 0.7.0-dev — desenvolvimento interno, não é versão final
+## 0.8.0-dev — desenvolvimento interno, não é versão final
 
-- Oficina 3D, 58 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
+- Oficina 3D, 63 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
 - Controles ao vivo: oito canais analógicos de −100% a +100%, modo automático, alavancas, retorno ao centro, aceleradores, botões momentâneos e interruptores configuráveis (nome, faixa, repouso e inversão), controles locais e propriedades editáveis durante simulação.
 - Biblioteca local com salvamentos nomeados de mundos e montagens conectadas, inserção de montagens com IDs remapeados, reset.
 - Juntas físicas, rodas com torque, propulsores, cordas, molas, atuadores e transmissão ideal por grafo, engrenagens, polias, correntes, freios, embreagens, volantes.
@@ -32,3 +32,8 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Planetária com entrada do sol e entrada opcional da coroa (fixa se ausente); saída pelo porta-planetas conforme razão de dentes. Modelos visuais simplificados, sem contato dente a dente.
 - Articulação de servo com dobradiça e controle proporcional-derivativo limitado em torque, reação no corpo do servo, ângulo configurável.
 - Construção sobre superfícies com passo de grade ajustável, cor, atrito e elasticidade persistentes. Duplicação conserva mais propriedades.
+
+## Construção e mecanismos (0.8)
+- Engrenagem cônica, sem-fim, cremalheira, manivela e amortecedor. Conexões ideais de relação e força limitada, sem colisão entre dentes. Saída linear por mola/força orientada, não junta rígida.
+- Multisseleção, mover/girar em conjunto, duplicar mantendo conexões internas, dimensões X/Y/Z para blocos/vigas/placas/contrapesos.
+- Recuperação automática de edição em dois slots alternados a cada 25 s quando alterada e ao perder foco; recuperação manual confirmada, não sobrescreve oficinas nomeadas. Gestos de câmera de dois dedos.
