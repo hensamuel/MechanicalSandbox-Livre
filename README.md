@@ -2,9 +2,9 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 0.9.0-dev — desenvolvimento interno, não é versão final
+## 1.0.0-dev — desenvolvimento interno, não é versão final
 
-- Oficina 3D, 65 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
+- Oficina 3D, 70 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
 - Controles ao vivo: oito canais analógicos de −100% a +100%, modo automático, alavancas, retorno ao centro, aceleradores, botões momentâneos e interruptores configuráveis (nome, faixa, repouso e inversão), controles locais e propriedades editáveis durante simulação.
 - Biblioteca local com salvamentos nomeados de mundos e montagens conectadas, inserção de montagens com IDs remapeados, reset.
 - Juntas físicas, rodas com torque, propulsores, cordas, molas, atuadores e transmissão ideal por grafo, engrenagens, polias, correntes, freios, embreagens, volantes.
@@ -42,3 +42,8 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Gizmo projetado X/Y/Z para arrastar seleção, movimentar ou girar com grade. Busca global do catálogo. Engrenagem e roda dentada com 8–64 dentes, raio por dente, profundidade e espessura ajustáveis, colisão cilíndrica atualizada.
 - Orçamento de torque do motor, repartido por ramificações, multiplicação pela redução e perdas configuráveis; limita torque de rodas e força de esteiras. Não é solver completo de carga ou RPM realimentado. Voltímetro e medidor de torque disponível. Gerador usa RPM do passo anterior.
 - Perfis 30/60 FPS, atualização visual de conexões a 15/30 Hz, animações limitadas a 30/60 Hz, grade e linhas opcionais. Sem benchmark real em aparelho. Circuito elétrico permanece direcional simplificado.
+
+## Integração 1.0.0-dev
+- Circuito CC nodal opcional (até 32 nós por oficina), terminais +/− ligados a nós/terra, fontes com resistência interna, resistores em série/paralelo, capacitor por Euler implícito, diodo aproximado e transistor comandado por sinal. Cabos simples antigos continuam funcionando, mas não podem misturar-se com terminais no mesmo componente. Não é SPICE; sem AC completo, diodo iterativo aproximado e terra comum.
+- Controlador com quatro entradas ordenadas a–d e tempo t, programa limitado de pilha (64 instruções), sem execução de código externo. Exemplo de circuito RC com acionamento controlado.
+- Realimentação experimental opt-in de carga de rodas para motor (redução de RPM), não um solver de torque dinâmico completo.

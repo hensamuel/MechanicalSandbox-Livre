@@ -37,6 +37,15 @@ var mechanical_efficiency := 1.0
 var available_torque := 0.0
 var delivered_torque := 0.0
 var measured_voltage := 0.0
+var internal_resistance := 0.1
+var capacitance := 0.1
+var cap_voltage := 0.0
+var node_voltage := 0.0
+var program := "a"
+var program_error := ""
+var load_feedback := false
+var load_fraction := 0.0
+var speed_factor := 1.0
 var worm_starts := 1
 var linear_travel := 0.8
 var crank_radius := 0.25
@@ -105,7 +114,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary","bevel","worm","rack","crank","damper","voltmeter","torque_meter"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary","bevel","worm","rack","crank","damper","voltmeter","torque_meter","circuit_node","ground","capacitor","transistor","controller"]
 	if kind in ["air_tank","compressor","pneumatic"]:
 		fluid_medium = "air"
 		pressure_limit = 300.0
@@ -201,6 +210,22 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			Catalog.cylinder(self,0.19,0.08,Color("#343f4a")).position.y = 0.4
 			Catalog.cylinder(spin,0.065,0.65,Color("#cbd6df")).position.y = 0.34
 			Catalog.cylinder(spin,0.12,0.08,Color("#8695a2")).position.y = 0.67
+		"circuit_node","ground":
+			Catalog.box(self,size,data.color)
+			Catalog.cylinder(self,0.09,0.12,Color("#d3bf90")).position.y = 0.12
+		"capacitor":
+			Catalog.cylinder(self,0.17,0.48,data.color)
+			Catalog.cylinder(self,0.16,0.035,Color("#c4cbd1")).position.y = 0.25
+			Catalog.box(self,Vector3(0.04,0.42,0.025),Color("#e6e8ea"),Vector3(0,0,0.17))
+		"transistor":
+			Catalog.box(self,size,data.color)
+			for x in [-0.14,0,0.14]:
+				Catalog.box(self,Vector3(0.055,0.07,0.15),Color("#c6cdd3"),Vector3(x,-0.1,0.23))
+		"controller":
+			Catalog.box(self,size,data.color)
+			Catalog.box(self,Vector3(0.26,0.06,0.22),Color("#27353e"),Vector3(0,0.18,0))
+			for i in 4:
+				Catalog.box(self,Vector3(0.06,0.04,0.09),Color("#d4bc81"),Vector3((i-1.5)*0.15,0.17,0.22))
 		"diode":
 			Catalog.box(self,size,data.color)
 			Catalog.box(self,Vector3(0.06,0.205,0.26),Color("#c4cad0"),Vector3(0.12,0,0))
@@ -458,7 +483,9 @@ func serialize() -> Dictionary:
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
 		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio,"tooth_pitch":tooth_pitch,"gear_thickness":gear_thickness,
-		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency, "worm_starts":worm_starts, "linear_travel":linear_travel,
+		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,
+		"internal_resistance":internal_resistance,"capacitance":capacitance,"cap_voltage":cap_voltage,
+		"program":program,"load_feedback":load_feedback, "worm_starts":worm_starts, "linear_travel":linear_travel,
 		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
 		"dimensions":[dimensions.x,dimensions.y,dimensions.z], "sun_teeth":sun_teeth, "ring_teeth":ring_teeth,
 		"diff_bias":diff_bias, "servo_range":servo_range, "servo_torque":servo_torque,

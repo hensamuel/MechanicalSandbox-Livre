@@ -3,6 +3,8 @@ extends RefCounted
 ## Cada componente tem no máximo uma entrada de transmissão. Ciclos são rejeitados.
 const Catalog = preload("res://src/catalog.gd")
 const Fluids = preload("res://src/fluid_network.gd")
+const Circuit = preload("res://src/circuit.gd")
+const Controller = preload("res://src/controller.gd")
 const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft", "planet_ring", "diff_left", "diff_right", "bevel_drive", "worm_drive"]
 var links: Array[Dictionary] = []
 
@@ -12,7 +14,14 @@ func connect_parts(a, b, kind: String) -> String:
 	for edge in links:
 		if edge.a == a.uid and edge.b == b.uid and edge.kind == kind:
 			return "Conexão já existe."
-	if kind == "wire":
+	if kind in Circuit.PORTS:
+		var result := Circuit.validate(a,b,kind,links)
+		if not result.is_empty():
+			return result
+	elif kind == "wire":
+		for edge in links:
+			if edge.kind in Circuit.PORTS and edge.a in [a.uid,b.uid]:
+				return "Componente com terminais: não misture os dois modelos."
 		if not a.kind in ["battery","switch","generator","resistor","fuse","relay","diode"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay","led","diode","pump","compressor"]:
 			return "Cabo: fonte/interruptor → consumidor."
 		if wire_reaches(b.uid,a.uid,{}):
@@ -38,13 +47,20 @@ func connect_parts(a, b, kind: String) -> String:
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
-		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic"]) or not b.kind in ["display","meter","voltmeter","torque_meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter"]:
+		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor"]) or not b.kind in ["display","meter","voltmeter","torque_meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor"]:
 			return "Sinal: sensor, rotor, bateria ou interruptor → display."
 		if signal_reaches(b.uid,a.uid,{}):
 			return "Ciclo lógico não suportado."
 		for edge in links:
-			if edge.kind == "signal" and edge.b == b.uid and not b.kind in ["logic","signal_math"]:
+			if edge.kind == "signal" and edge.b == b.uid and not b.kind in ["logic","signal_math","controller"]:
 				return "Este componente já tem uma entrada de sinal."
+		if b.kind=="controller":
+			var count := 0
+			for edge in links:
+				if edge.kind=="signal" and edge.b==b.uid:
+					count += 1
+			if count>=4:
+				return "Controlador aceita quatro entradas (a–d)."
 	elif kind == "linear_drive":
 		if not a.kind in ["rack","crank"]:
 			return "Origem: cremalheira ou manivela."
@@ -136,6 +152,16 @@ func logic_value(id: int, parts: Dictionary, inputs: Dictionary, memo: Dictionar
 			value = 1.0 if fmod(part.elapsed,maxf(part.period,0.05)) < part.period*fraction else 0.0
 		"counter": value = float(part.pulse_count)/maxi(1,part.count_limit)
 		"filter": value = part.filter_state
+		"controller":
+			var values := []
+			for source in inputs.get(id,[]):
+				values.append(logic_value(source,parts,inputs,memo))
+			var result := Controller.evaluate(part.program,values,part.elapsed)
+			part.program_error = result.error
+			value = float(result.value) if part.enabled else 0.0
+		"circuit_node","ground": value = clampf(part.node_voltage/12.0,-1,1)
+		"capacitor": value = clampf(part.cap_voltage/12.0,-1,1)
+		"transistor": value = 1.0 if part.signal_in>=part.threshold and part.enabled else 0.0
 		"gauge","hydraulic","pneumatic": value = clampf(part.pressure/maxf(1.0,part.pressure_limit),0,1)
 		"logic":
 			var values: Array = []
@@ -172,6 +198,7 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 	return -1
 
 func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels: Array = [0.0,0.0,0.0,0.0]) -> void:
+	var terminals := Circuit.terminals(links)
 	var incoming := {}
 	var ring_inputs := {}
 	var diff_outputs := {}
@@ -200,8 +227,12 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 		part.amps = 0.0
 		part.previous_rpm = part.rpm
 		part.measured_voltage = 0.0
-		part.delivered_torque = 0.0
-		if part.kind in ["timer","pwm"] and running:
+		if part.kind=="motor" and part.load_feedback:
+			part.speed_factor = move_toward(part.speed_factor,clampf(1.0-part.load_fraction*0.8,0.2,1.0),delta*2.0)
+		else:
+			part.speed_factor = 1.0
+		part.load_fraction = 0.0
+		if part.kind in ["timer","pwm","controller"] and running:
 			part.elapsed += delta
 		if Catalog.manual_control(part.kind) and part.channel > 0:
 			part.set_control(lerpf(part.control_min,part.control_max,(clampf(float(channels[clampi(part.channel-1,0,channels.size()-1)]),-1,1)+1.0)*0.5) if part.kind != "button" else (part.control_max if float(channels[clampi(part.channel-1,0,channels.size()-1)])>0.5 else part.control_rest))
@@ -275,7 +306,10 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			part.screen.text = "0 RPM"
 	if not running:
 		return
+	Circuit.solve(parts,terminals,delta,powered)
 	Fluids.solve(parts,links,delta,running)
+	for part in parts.values():
+		part.delivered_torque = 0.0
 	var memo := {}
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo, ring_inputs, diff_outputs)
@@ -309,6 +343,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				var torque := clampf((wanted-part.angular_velocity.dot(axis))*6.0,-limit,limit)
 				part.delivered_torque = absf(torque)
 				part.apply_torque(axis*torque)
+				reflect_load(part.uid,parts,incoming)
 		if part.kind == "propeller" and not part.freeze:
 			part.apply_central_force(part.global_basis.y.normalized()*clampf(part.rpm/120.0,-5.0,5.0)*part.thrust)
 		if part.kind == "thruster" and not part.freeze:
@@ -342,10 +377,11 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"battery": label.text = "%.0f%%" % (100.0*source.charge/maxf(source.capacity,1.0))
 				"switch": label.text = "ON" if source.enabled else "OFF"
 				"logic","timer","comparator","button": label.text = "ON" if logic_value(source.uid,parts,inputs,logic_memo)>0.5 else "OFF"
-				"lever","pot","signal_math","filter": label.text = "%.2f" % logic_value(source.uid,parts,inputs,logic_memo)
+				"lever","pot","signal_math","filter","controller": label.text = "%.2f" % logic_value(source.uid,parts,inputs,logic_memo)
 				"pwm": label.text = "ON" if logic_value(source.uid,parts,inputs,logic_memo)>0.5 else "OFF"
 				"counter": label.text = "%d" % source.pulse_count
 				"gauge","hydraulic","pneumatic": label.text = "%.0f kPa" % source.pressure
+				"circuit_node","ground","capacitor": label.text = "%.2f V" % source.measured_voltage
 				"speed_sensor": label.text = "%.1f m/s" % source.linear_velocity.length()
 				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)
@@ -386,7 +422,7 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 	var part = parts[id]
 	var value := 0.0
 	if part.kind == "motor" and powered.has(id):
-		value = part.target_rpm * part.live_input * part.power
+		value = part.target_rpm * part.live_input * part.power * part.speed_factor
 	elif incoming.has(id):
 		var edge: Dictionary = incoming[id]
 		var source = parts[edge.a]
@@ -486,3 +522,16 @@ func torque_budget(id: int,parts: Dictionary,incoming: Dictionary,ring_inputs: D
 			value = watts/absf(part.rpm)*part.mechanical_efficiency
 	memo[id] = clampf(value,0,1500)
 	return memo[id]
+
+func reflect_load(id: int,parts: Dictionary,incoming: Dictionary) -> void:
+	var leaf = parts[id]
+	var fraction := clampf(float(leaf.delivered_torque)/maxf(0.001,float(leaf.available_torque)),0,1)
+	var current := id
+	for i in parts.size():
+		var part = parts[current]
+		if part.kind=="motor":
+			part.load_fraction = maxf(part.load_fraction,fraction)
+			return
+		if not incoming.has(current):
+			return
+		current = int(incoming[current].a)

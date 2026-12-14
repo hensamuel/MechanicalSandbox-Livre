@@ -52,3 +52,6 @@ Engrenagens especiais, mecanismos lineares e amortecedor; seleção e transforma
 
 ## Avanço 0.9.0-dev
 Gizmo de arrasto, busca, engrenagens ajustáveis, orçamento de torque, medidores e perfis de desempenho. Pendentes: circuito nodal, torque com carga realimentada, revisão de interface completa, benchmark físico e testes Android interativos.
+
+## Avanço 1.0.0-dev
+Circuitos nodais CC opcionais e controlador programável limitado, exemplo integrado, realimentação experimental de carga. Pendentes: validação interativa Android, interface e ergonomia, robustez de circuitos não lineares, física e benchmarks reais. Não é release estável.

@@ -65,7 +65,12 @@ const ITEMS = {
 	"crank": {"name":"Manivela excêntrica", "size":Vector3(0.9,0.25,0.9), "mass":1.0, "color":Color("#c6a477")},
 	"damper": {"name":"Amortecedor", "size":Vector3(0.35,0.9,0.35), "mass":1.2, "color":Color("#7d9bad")},
 	"voltmeter": {"name":"Voltímetro", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")},
-	"torque_meter": {"name":"Medidor de torque", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")}
+	"torque_meter": {"name":"Medidor de torque", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")},
+	"circuit_node": {"name":"Nó elétrico", "size":Vector3(0.32,0.16,0.32), "mass":0.1, "color":Color("#c5ad74")},
+	"ground": {"name":"Terra elétrico", "size":Vector3(0.32,0.16,0.32), "mass":0.1, "color":Color("#71818d")},
+	"capacitor": {"name":"Capacitor", "size":Vector3(0.35,0.55,0.35), "mass":0.2, "color":Color("#607787")},
+	"transistor": {"name":"Transistor controlado", "size":Vector3(0.48,0.28,0.35), "mass":0.2, "color":Color("#58636c")},
+	"controller": {"name":"Controlador programável", "size":Vector3(0.8,0.3,0.55), "mass":0.4, "color":Color("#66857e")}
 
 }
 
@@ -127,8 +132,8 @@ const GROUPS = {
 	"Estrutura": ["block","beam","plate","tube","weight"],
 	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
-	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode"],
-	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter"],
+	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode","circuit_node","ground","capacitor","transistor"],
+	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter","controller"],
 	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera","voltmeter","torque_meter"],
 	"Fluidos": ["reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge"]
 }

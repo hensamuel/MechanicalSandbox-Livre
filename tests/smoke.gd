@@ -270,5 +270,43 @@ func run() -> void:
 	world.set_performance(0)
 	ok = check(Engine.max_fps==30,"perfil econômico") and ok
 	world.set_performance(1)
+	world.clear_world()
+	var cell10 = world.spawn("battery",Vector3(-4,2,0))
+	var pos10 = world.spawn("circuit_node",Vector3(-2,2,0))
+	var neg10 = world.spawn("ground",Vector3(-2,2,2))
+	var resistor10 = world.spawn("resistor",Vector3(0,2,0))
+	var mid10 = world.spawn("circuit_node",Vector3(2,2,0))
+	var lamp10 = world.spawn("lamp",Vector3(4,2,0))
+	resistor10.resistance = 4
+	lamp10.resistance = 4
+	for entry in [[cell10,pos10,neg10],[resistor10,pos10,mid10],[lamp10,mid10,neg10]]:
+		ok = check(world.network.connect_parts(entry[0],entry[1],"terminal_p").is_empty(),"terminal positivo") and ok
+		ok = check(world.network.connect_parts(entry[0],entry[2],"terminal_n").is_empty(),"terminal negativo") and ok
+	ok = check(not world.network.connect_parts(cell10,lamp10,"wire").is_empty(),"modelos elétricos separados") and ok
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	ok = check(absf(lamp10.amps-12.0/8.1)<0.02 and absf(lamp10.measured_voltage-48.0/8.1)<0.02,"divisor resistivo nodal") and ok
+	world.toggle_run()
+	world.clear_world()
+	world.circuit_demo()
+	world.channels[0] = -1.0
+	world.toggle_run()
+	for i in 8:
+		await physics_frame
+	var cap10 = world.parts[6]
+	var before10: float = cap10.cap_voltage
+	ok = check(before10>0 and before10<12,"capacitor carrega") and ok
+	world.channels[0] = 1.0
+	for i in 15:
+		await physics_frame
+	ok = check(world.parts[8].amps>0.001 and world.parts[11].program_error.is_empty(),"controlador aciona transistor") and ok
+	world.toggle_run()
+	var circuit_state: Dictionary = world.world_data()
+	world.restore_world(circuit_state)
+	ok = check(world.parts[11].program=="a 0.5 >" and world.network.links.size()==13,"persistência circuito") and ok
+	var Controller = preload("res://src/controller.gd")
+	ok = check(Controller.evaluate("a 2 * b +",[0.25,0.1],0).value>0.59,"programa aritmético") and ok
+	ok = check(not Controller.evaluate("a xyz",[0],0).error.is_empty(),"programa inválido isolado") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

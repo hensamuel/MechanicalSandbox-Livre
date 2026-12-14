@@ -9,8 +9,8 @@ const Recovery = preload("res://src/recovery.gd")
 const TransformGizmo = preload("res://src/transform_gizmo.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -236,6 +236,7 @@ func make_ui() -> void:
 	button(top,"Montagens",open_library.bind("assembly_load"))
 	button(top,"Exemplo",demo)
 	button(top,"Exemplo fluidos",fluid_demo)
+	button(top,"Exemplo circuito",circuit_demo)
 	button(top,"Reset",reset_run)
 	button(top,"− Zoom",zoom_by.bind(2.0))
 	button(top,"+ Zoom",zoom_by.bind(-2.0))
@@ -785,6 +786,11 @@ func restore_world(data) -> void:
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
 		part.motor_torque = clampf(float(row.get("motor_torque",80)),1,250)
+		part.internal_resistance = clampf(float(row.get("internal_resistance",0.1)),0.02,20)
+		part.capacitance = clampf(float(row.get("capacitance",0.1)),0.001,10)
+		part.cap_voltage = clampf(float(row.get("cap_voltage",0)),-48,48)
+		part.program = str(row.get("program","a")).left(256)
+		part.load_feedback = bool(row.get("load_feedback",false))
 		part.mechanical_efficiency = clampf(float(row.get("efficiency",1)),0.1,1)
 		if part.kind in ["gear","sprocket"]:
 			part.rebuild_gear(part.teeth,float(row.get("tooth_pitch",0.04)),float(row.get("gear_thickness",0.25)),float(row.get("tooth_depth",0.115)))
@@ -893,6 +899,11 @@ func duplicate_selected() -> void:
 	copy.bias = source.bias
 	copy.gear_ratio = source.gear_ratio
 	copy.motor_torque = source.motor_torque
+	copy.internal_resistance = source.internal_resistance
+	copy.capacitance = source.capacitance
+	copy.cap_voltage = source.cap_voltage
+	copy.program = source.program
+	copy.load_feedback = source.load_feedback
 	copy.mechanical_efficiency = source.mechanical_efficiency
 	if source.kind in ["gear","sprocket"]:
 		copy.rebuild_gear(source.teeth,source.tooth_pitch,source.gear_thickness,source.tooth_depth)
@@ -1124,6 +1135,32 @@ func open_properties() -> void:
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
 	if part.kind=="motor":
 		property_number("Torque máximo (Nm)",1,250,part.motor_torque,1,func(v): part.motor_torque = v)
+		property_toggle("Reduzir RPM sob carga (experimental)",part.load_feedback,func(v): part.load_feedback = v)
+	if part.kind in ["battery","generator"]:
+		property_number("Resistência interna (Ω)",0.02,20,part.internal_resistance,0.02,func(v): part.internal_resistance = v)
+	if part.kind=="capacitor":
+		property_number("Capacitância (F)",0.001,10,part.capacitance,0.01,func(v): part.capacitance = v)
+		if not running:
+			property_number("Tensão inicial (V)",-48,48,part.cap_voltage,0.1,func(v): part.cap_voltage = v)
+	if part.kind=="transistor":
+		property_number("Resistência ligado (Ω)",0.02,20,part.resistance,0.02,func(v): part.resistance = v)
+		property_number("Limiar de comando",-1,1,part.threshold,0.05,func(v): part.threshold = v)
+	if part.kind=="controller":
+		var program_edit := TextEdit.new()
+		program_edit.custom_minimum_size = Vector2(300,100)
+		program_edit.text = part.program
+		program_edit.text_changed.connect(func(): part.program = program_edit.text.left(256))
+		property_box.add_child(program_edit)
+		var help := Label.new()
+		help.text = "Entradas a b c d (ordem dos cabos), tempo t.\nExemplo: a 0.5 > b *\nOperadores: + - * / min max > < and or\nsin cos abs neg not clamp"
+		help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		property_box.add_child(help)
+		var result := Label.new()
+		result.text = part.program_error
+		property_box.add_child(result)
+		button(property_box,"Validar programa",func():
+			var check_result = preload("res://src/controller.gd").evaluate(part.program,[0.0,0.0,0.0,0.0],0.0)
+			result.text = "Programa válido." if check_result.error.is_empty() else check_result.error)
 	if Catalog.rotor(part.kind) and part.kind!="motor":
 		property_number("Eficiência mecânica",0.1,1,part.mechanical_efficiency,0.05,func(v): part.mechanical_efficiency = v)
 	if part.kind == "logic":
@@ -1895,3 +1932,31 @@ func open_performance() -> void:
 	property_toggle("Grade do chão",show_grid,func(v): show_grid = v; set_performance(performance_mode))
 	property_toggle("Linhas de conexões",show_links,func(v): show_links = v; set_performance(performance_mode))
 	property_dialog.popup_centered()
+
+func circuit_demo() -> void:
+	checkpoint()
+	clear_world()
+	var cell = spawn("battery",Vector3(-4,0.3,0))
+	var positive = spawn("circuit_node",Vector3(-2,0.1,-2))
+	var ground = spawn("ground",Vector3(-2,0.1,2))
+	var resistor = spawn("resistor",Vector3(0,0.2,-2))
+	var middle = spawn("circuit_node",Vector3(2,0.1,-2))
+	var capacitor = spawn("capacitor",Vector3(2,0.3,0))
+	var lamp = spawn("lamp",Vector3(4,0.3,0))
+	var transistor = spawn("transistor",Vector3(4,0.2,2))
+	var bottom_node = spawn("circuit_node",Vector3(2,0.1,2))
+	var lever = spawn("lever",Vector3(0,0.2,2))
+	var controller = spawn("controller",Vector3(0,0.2,0))
+	var meter = spawn("voltmeter",Vector3(4,0.3,-2))
+	resistor.resistance = 10
+	transistor.resistance = 0.1
+	capacitor.capacitance = 0.2
+	controller.program = "a 0.5 >"
+	lever.channel = 1
+	for entry in [[cell,positive,ground],[resistor,positive,middle],[capacitor,middle,ground],[lamp,middle,bottom_node],[transistor,bottom_node,ground]]:
+		network.connect_parts(entry[0],entry[1],"terminal_p")
+		network.connect_parts(entry[0],entry[2],"terminal_n")
+	network.connect_parts(lever,controller,"signal")
+	network.connect_parts(controller,transistor,"signal")
+	network.connect_parts(middle,meter,"signal")
+	message("Circuito RC: simule, mova canal 1; observe carga e lâmpada.")
