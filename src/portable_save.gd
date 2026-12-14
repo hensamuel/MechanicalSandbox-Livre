@@ -76,6 +76,20 @@ static func validate(data) -> String:
 		for key in ["mode","hour","day_minutes"]:
 			if data.weather.has(key) and not numeric(data.weather[key]):
 				return "Clima inválido."
+	for key in ["panel","touch_layout"]:
+		for row in data.get(key,[]):
+			if not row is Dictionary:
+				return "Entrada de controle inválida."
+			for field in (["min","max","rest","mode","value"] if key=="panel" else ["x","y","size"]):
+				if row.has(field) and not numeric(row[field]):
+					return "Valor de controle inválido."
+	for key in ["terrain_edits","flood_state","scenery_damage"]:
+		var table: Dictionary = data.get(key,{})
+		if table.size()>37249:
+			return "Dados de ambiente excedem o limite."
+		for field in table:
+			if not field is String or not numeric(table[field]):
+				return "Valor de ambiente inválido."
 	return ""
 
 static func encode(data: Dictionary,kind: String) -> String:

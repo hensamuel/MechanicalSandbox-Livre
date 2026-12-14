@@ -2563,6 +2563,7 @@ func refresh_diagnostics() -> void:
 	if is_instance_valid(valley):
 		lines.append("CPU: %d lógicos | último lote: %d workers, %d setores, %.2f ms de cálculo" % [OS.get_processor_count(),valley.last_batch_workers,valley.last_batch_count,valley.last_batch_usec/1000.0])
 		lines.append("Integração do último lote: %.2f ms" % (valley.last_install_usec/1000.0))
+		lines.append("Pré-cálculo: %d acertos / %d cálculos imediatos | cache %d/32" % [valley.prefetch_hits,valley.prefetch_misses,valley.prefetch_cache.size()])
 		lines.append("Setores carregados: %d/%d | cenário: %d/%d objetos" % [valley.sector_count,valley.total_sectors,valley.scenery.size(),valley.scenery_specs.size()])
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 		if dynamic_water:

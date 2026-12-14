@@ -17,6 +17,14 @@ const LABELS = ["Área de construção","Margem do rio","Entrada da caverna","In
 var scenery := {}
 var scenery_specs := {}
 var last_install_usec := 0
+const PREFETCH_LIMIT = 32
+const PREFETCH_BATCH = 8
+var terrain_revision := 0
+var prefetch_revision := 0
+var prefetch_batch
+var prefetch_cache := {}
+var prefetch_hits := 0
+var prefetch_misses := 0
 var stream_changed := false
 var damage := {}
 var terrain_material: StandardMaterial3D
@@ -121,17 +129,30 @@ func build_sector(sx: int,sz: int) -> void:
 func build_batch(keys: Array) -> void:
 	if keys.is_empty():
 		return
+	collect_prefetch()
 	var started := Time.get_ticks_usec()
 	var workers := TerrainBatch.worker_count(worker_mode,OS.get_processor_count(),OS.has_feature("mobile"))
-	last_batch_workers = mini(workers,keys.size()) if keys.size()>=4 else 1
-	var batch := TerrainBatch.new()
-	var results := batch.calculate(keys,edits,workers)
+	var missing: Array = []
+	var ready := {}
+	for key in keys:
+		if prefetch_cache.has(key):
+			ready[key] = prefetch_cache[key]
+			prefetch_cache.erase(key)
+			prefetch_hits += 1
+		else:
+			missing.append(key)
+			prefetch_misses += 1
+	last_batch_workers = mini(workers,missing.size()) if missing.size()>=4 else (0 if missing.is_empty() else 1)
+	if not missing.is_empty():
+		var batch := TerrainBatch.new()
+		var results := batch.calculate(missing,edits,workers)
+		for i in missing.size():
+			ready[missing[i]] = results[i]
 	last_batch_usec = Time.get_ticks_usec()-started
 	last_batch_count = keys.size()
 	var install_started := Time.get_ticks_usec()
-	for i in keys.size():
-		var key: Vector2i = keys[i]
-		install_sector(key.x,key.y,results[i])
+	for key in keys:
+		install_sector(key.x,key.y,ready[key])
 	last_install_usec = Time.get_ticks_usec()-install_started
 
 func install_sector(sx: int,sz: int,arrays: Array) -> void:
@@ -315,8 +336,11 @@ func sculpt(center: Vector3,radius: float,amount: float) -> bool:
 				edits[key] = next
 				mark_vertex(x,z)
 				changed = true
-	if changed and is_instance_valid(flood):
-		flood.dirty = true
+	if changed:
+		terrain_revision += 1
+		prefetch_cache.clear()
+		if is_instance_valid(flood):
+			flood.dirty = true
 	return changed
 
 func flush_edits(limit: int = 4) -> void:
@@ -420,6 +444,15 @@ func update_stream(points: Array,radius: int = 2,machines: Array = []) -> void:
 		sync_scenery()
 	if changed and flood_enabled and is_instance_valid(flood):
 		flood.rebuild_visual(self)
+	# Speculate only one ring beyond the loaded camera neighbourhood.
+	# Actual terrain required by the player or machines is still installed immediately.
+	if not points.is_empty():
+		var outer := region_keys([points[0]],radius+1)
+		var candidates: Array = []
+		for key in outer:
+			if not sectors.has(key) and not prefetch_cache.has(key):
+				candidates.append(key)
+		start_prefetch(candidates)
 
 func build_outer_scenery() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -472,3 +505,42 @@ func sync_scenery() -> void:
 		if row.tree:
 			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
 		scenery[id] = body
+
+func start_prefetch(candidates: Array) -> void:
+	collect_prefetch()
+	if prefetch_batch!=null or candidates.is_empty():
+		return
+	var workers := TerrainBatch.worker_count(worker_mode,OS.get_processor_count(),OS.has_feature("mobile"))
+	if workers<=1:
+		return
+	var keys: Array = []
+	for key in candidates:
+		if not prefetch_cache.has(key) and not sectors.has(key):
+			keys.append(key)
+			if keys.size()>=PREFETCH_BATCH:
+				break
+	if keys.is_empty():
+		return
+	prefetch_revision = terrain_revision
+	prefetch_batch = TerrainBatch.new()
+	# Leave some worker capacity available for required geometry.
+	prefetch_batch.launch(keys,edits,maxi(1,workers-1))
+
+func collect_prefetch(force: bool = false) -> void:
+	if prefetch_batch==null or (not force and not prefetch_batch.completed()):
+		return
+	var results: Array = prefetch_batch.collect()
+	if prefetch_revision==terrain_revision:
+		for i in results.size():
+			var key: Vector2i = prefetch_batch.keys[i]
+			if sectors.has(key):
+				continue
+			while prefetch_cache.size()>=PREFETCH_LIMIT:
+				prefetch_cache.erase(prefetch_cache.keys()[0])
+			prefetch_cache[key] = results[i]
+	prefetch_batch = null
+
+func _exit_tree() -> void:
+	# Join work before releasing its immutable snapshot; no scene access by workers.
+	collect_prefetch(true)
+	prefetch_cache.clear()

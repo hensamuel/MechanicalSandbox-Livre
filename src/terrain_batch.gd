@@ -11,6 +11,7 @@ var keys: Array = []
 var edits: Dictionary = {}
 var results: Array = []
 var lock := Mutex.new()
+var group := -1
 
 static func river_x(z: float) -> float:
 	return -27.0+sin(z*0.055)*8.0
@@ -98,10 +99,26 @@ func run(index: int) -> void:
 	results[index] = result
 	lock.unlock()
 
-func calculate(input: Array,heights: Dictionary,workers: int) -> Array:
+func prepare(input: Array,heights: Dictionary) -> void:
 	keys = input.duplicate()
 	edits = heights.duplicate()
 	results.resize(keys.size())
+
+func launch(input: Array,heights: Dictionary,workers: int) -> void:
+	prepare(input,heights)
+	group = WorkerThreadPool.add_group_task(run,keys.size(),mini(workers,keys.size()),false,"Pré-cálculo do vale")
+
+func completed() -> bool:
+	return group>=0 and WorkerThreadPool.is_group_task_completed(group)
+
+func collect() -> Array:
+	if group>=0:
+		WorkerThreadPool.wait_for_group_task_completion(group)
+		group = -1
+	return results
+
+func calculate(input: Array,heights: Dictionary,workers: int) -> Array:
+	prepare(input,heights)
 	if workers<=1 or keys.size()<4:
 		for i in keys.size():
 			run(i)

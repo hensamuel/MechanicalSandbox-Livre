@@ -94,3 +94,5 @@ Paralelização de geometria, perfis de CPU locais, diagnóstico, layout adaptat
 
 ## Avanço 2.3.0-dev
 Pacote portátil, validação e escrita protegida, streaming de cenário, reutilização de vértices e métricas. Pendentes: testes em Android físico, compartilhamento nativo, integração incremental de malhas, cordas segmentadas, desmoronamentos e inundação subterrânea.
+
+Pré-cálculo assíncrono especulativo de terreno implementado, com cache limitado e descarte por revisão. Ainda pendente a integração de malhas por orçamento de tempo; não comprometer colisões sob máquinas.

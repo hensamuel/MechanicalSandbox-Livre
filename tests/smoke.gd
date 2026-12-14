@@ -649,5 +649,27 @@ func run() -> void:
 		world.valley.update_stream([Vector3(spec23.x,0,spec23.z)],2)
 		ok = check(not world.valley.scenery.has(prop23),"objeto destruído não reaparece") and ok
 	ok = check(world.frame_p95()>=0 and world.valley.last_install_usec>=0,"métricas de diagnóstico") and ok
+	world.valley.collect_prefetch(true)
+	world.valley.prefetch_cache.clear()
+	world.valley.worker_mode = 3
+	if OS.get_processor_count()>3:
+		var candidates24: Array = []
+		for x24 in range(-192,192,24):
+			for z24 in range(-192,192,24):
+				var key24 := Vector2i(x24,z24)
+				if not world.valley.sectors.has(key24):
+					candidates24.append(key24)
+		ok = check(not candidates24.is_empty(),"setores para pré-cálculo") and ok
+		world.valley.start_prefetch(candidates24)
+		world.valley.collect_prefetch(true)
+		ok = check(world.valley.prefetch_cache.size()>0 and world.valley.prefetch_cache.size()<=32,"pré-cálculo assíncrono limitado") and ok
+		var cached24: Vector2i = world.valley.prefetch_cache.keys()[0]
+		var hits24: int = world.valley.prefetch_hits
+		world.valley.build_batch([cached24])
+		ok = check(world.valley.prefetch_hits==hits24+1 and world.valley.sectors.has(cached24),"uso de setor pré-calculado") and ok
+		world.valley.start_prefetch(candidates24)
+		world.valley.sculpt(Vector3.ZERO,4,-1)
+		world.valley.collect_prefetch(true)
+		ok = check(world.valley.prefetch_cache.is_empty(),"invalidação de pré-cálculo após escavação") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
