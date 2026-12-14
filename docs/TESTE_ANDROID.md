@@ -1,0 +1,26 @@
+# Roteiro de teste Android — MechanicalSandbox Livre
+
+by HS_Artist • 2.10.0-dev • distribuição de teste, não versão estável
+
+## Instalação
+- Usar APK arm64 da execução aprovada da branch dev. O APK debug pode ter assinatura diferente entre runners; antes de desinstalar, exportar mundos/montagens em .msl e copiar para fora do diretório privado do app. Não apagar dados para resolver atualização sem backup.
+- Anotar modelo, SoC, RAM, versão do Android, espaço livre e perfil gráfico/CPU. Não coletar identificadores pessoais.
+- Testar primeira abertura, modo paisagem, navegação por gestos, recorte/câmera, teclado virtual, retorno do segundo plano e bloqueio de tela. Sem internet deve funcionar.
+
+## Construção e persistência
+- Colocar, mover, rotacionar, duplicar, alinhar, selecionar montagem, conectar e desconectar individualmente.
+- Salvar duas oficinas, fechar e abrir, verificar prévia da biblioteca e recuperação. Exportar .msl, importar em outro aparelho, comparar peças/conexões e estado do terreno. Tentar importar arquivo truncado: não deve alterar oficina.
+- Simular e pausar/resetar; garantir que o estado volta ao snapshot. Verificar recuperação após encerramento do app com alterações pendentes.
+
+## Física e ambiente
+- Executar os exemplos de engrenagens, correias, circuito RC, hidráulica, veículo, bombeamento e pêndulo. Verificar duas mãos nos joysticks, botões e retorno ao neutro após perder foco.
+- Vale normal e ampliado: percorrer rio, lago, caverna e mina; escavar, desmoronar, carregar/descarregar setores, retornar ao terreno alterado. Bombear água entre rio, superfície e mina. Verificar colisões perto das máquinas.
+- Guincho ideal, guiado e segmentado: recolher/liberar carga, pausar, resetar e destruir extremidade; verificar ausência de nós órfãos. Ativar colisão de cordas somente após teste básico.
+
+## Benchmark comparável
+- Começar com gráficos equilibrados, CPU automático, limite 60 FPS; mesma cena de 100 corpos, mesma posição de câmera. Executar benchmark de 20 s logo após simular. Repetir três vezes, registrar mediana do FPS e P95. Repetir perfil leve e CPU econômico, mantendo as demais condições.
+- Registrar aquecimento perceptível, travamentos, falhas de toque e tempo de abertura. Não inferir temperatura ou consumo a partir do FPS.
+- Critérios iniciais: nenhuma perda de salvamento, nenhum crash ou travamento persistente, interface utilizável, física funcional. FPS desejável de pelo menos 30 no perfil leve no aparelho-alvo, não uma garantia.
+
+## Relato
+Versão/commit, aparelho, Android, perfil, cena, passos para reproduzir, esperado, ocorrido, relatório de benchmark e captura opcional. Não publicar dados pessoais.

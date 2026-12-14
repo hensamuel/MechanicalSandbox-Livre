@@ -118,3 +118,6 @@ Gerenciamento individual de conexões, ordem de guias, seleção por conectivida
 
 ## Avanço 2.9.0-dev
 Cabo variável experimental com nós de colisão e forças por vão, opção ideal preservada, limites e persistência. Pendentes: contato contínuo dos vãos, guias com contato tangencial, ajuste de estabilidade em hardware e revisão geral de distribuição.
+
+## Avanço 2.10.0-dev
+Validação semântica prévia, restauração sem perda silenciosa, recuperação com integridade e prévia da biblioteca. Checklist Android físico definido; publicação estável depende de execução em hardware, assinatura estável e correções identificadas.

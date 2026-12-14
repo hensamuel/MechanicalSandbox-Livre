@@ -1,5 +1,14 @@
 extends RefCounted
 const Catalog = preload("res://src/catalog.gd")
+const Network = preload("res://src/network.gd")
+
+# Validation uses plain records, never allocates scene nodes or changes the current world.
+class PartRecord:
+	extends RefCounted
+	var uid: int
+	var kind: String
+	var fluid_medium: String
+
 const MAGIC = "MechanicalSandbox-Livre"
 const MAX_BYTES = 4194304
 const MAX_PARTS = 180
@@ -29,6 +38,7 @@ static func validate(data) -> String:
 	var ids := {}
 	var rope_count := 0
 	var guides := {}
+	var graph := Network.new()
 	var unique_links := {}
 	for row in data.parts:
 		if not row is Dictionary or not row.get("kind") is String or not Catalog.ITEMS.has(row.kind) or not identifier(row.get("id")):
@@ -36,7 +46,11 @@ static func validate(data) -> String:
 		var id := int(row.id)
 		if ids.has(id):
 			return "Identificador repetido."
-		ids[id] = true
+		var record := PartRecord.new()
+		record.uid = id
+		record.kind = row.kind
+		record.fluid_medium = "air" if row.kind in ["air_tank","compressor","pneumatic"] or (row.kind in ["valve","gauge"] and row.get("fluid_medium","oil")=="air") else "oil"
+		ids[id] = record
 		if not vec3(row.get("p")) or not vec3(row.get("r")) or (row.has("dimensions") and not vec3(row.dimensions)):
 			return "Coordenadas ou dimensões inválidas."
 		for key in NUMBERS:
@@ -53,6 +67,12 @@ static func validate(data) -> String:
 		if unique_links.has(identity):
 			return "Conexão duplicada."
 		unique_links[identity] = true
+		# Existing physical ropes may have moved while simulating; their creation
+		# distance limit is not a reason to discard a previously valid link.
+		var reason := graph.validate_connection(ids[int(edge.a)],ids[int(edge.b)],edge.kind,false)
+		if not reason.is_empty():
+			return "Conexão #%d → #%d (%s): %s" % [int(edge.a),int(edge.b),edge.kind,reason]
+		graph.links.append({"a":int(edge.a),"b":int(edge.b),"kind":edge.kind})
 		if edge.kind=="physical_rope":
 			rope_count += 1
 			if rope_count>4:
@@ -62,6 +82,8 @@ static func validate(data) -> String:
 			guides[origin] = int(guides.get(origin,0))+1
 			if guides[origin]>3:
 				return "Limite de três polias-guia por guincho excedido."
+		if edge.has("route_pending") and not edge.route_pending is bool:
+			return "Estado da rota inválido."
 		if edge.has("segmented") and not edge.segmented is bool:
 			return "Modo de cabo inválido."
 		if edge.has("cable"):
@@ -113,6 +135,12 @@ static func validate(data) -> String:
 			for field in (["min","max","rest","mode","value"] if key=="panel" else ["x","y","size"]):
 				if row.has(field) and not numeric(row[field]):
 					return "Valor de controle inválido."
+	var voxel_table: Dictionary = data.get("voxel_edits",{})
+	if voxel_table.size()>1008:
+		return "Alterações da mina excedem o limite."
+	for field in voxel_table:
+		if not field is String or not voxel_table[field] is bool:
+			return "Alteração da mina inválida."
 	for key in ["terrain_edits","flood_state","mine_water_state","scenery_damage"]:
 		var table: Dictionary = data.get(key,{})
 		if table.size()>37249:

@@ -217,6 +217,7 @@ var snapshot: Dictionary = {}
 var library_dialog: ConfirmationDialog
 var library_name: LineEdit
 var library_list: OptionButton
+var library_preview: Label
 var library_mode := "save"
 var live_row: HBoxContainer
 var property_dialog: AcceptDialog
@@ -820,6 +821,8 @@ func toggle_run() -> void:
 	touch_edit = false
 	if not running:
 		snapshot = world_data()
+		if recovery_dirty:
+			write_recovery()
 	running = not running
 	link_start = null
 	if running:
@@ -1224,27 +1227,21 @@ func restore_world(data) -> void:
 		part.resistance = clampf(float(row.get("resistance",4)),0.1,1000)
 		part.current_limit = clampf(float(row.get("current_limit",5)),0.1,100)
 		part.gravity_scale = world_gravity/9.8
+	# The entire graph was validated before clearing the old world.
+	# Reconstruct exact saved connections without re-applying creation distance limits.
 	for edge in data.links:
-		if not edge is Dictionary or not edge.has("a") or not edge.has("b") or not edge.has("kind"):
-			continue
 		var a := int(edge.a)
 		var b := int(edge.b)
-		if parts.has(a) and parts.has(b):
-			var result: String = network.connect_parts(parts[a],parts[b],str(edge.kind))
-			if result.is_empty():
-				network.links.back().length = clampf(float(edge.get("length",1)),-100 if edge.kind=="linear_drive" else 0.25,100)
-				if edge.kind in JointSettings.KINDS and edge.has("joint"):
-					network.links.back().joint = JointSettings.sanitize(edge.joint,edge.kind)
-				if edge.kind=="physical_rope" and edge.has("rope"):
-					network.links.back().rope = PhysicalRope.sanitize(edge.rope,parts[a].global_position.distance_to(parts[b].global_position))
-	for restored in network.links:
-		if restored.kind=="winch_cable":
-			for original in data.links:
-				if original.kind==restored.kind and int(original.a)==restored.a and int(original.b)==restored.b:
-					restored.route_pending = bool(original.get("route_pending",false))
-					restored.segmented = bool(original.get("segmented",false))
-					restored.cable = VariableCable.sanitize(original.get("cable",{}))
-					break
+		var restored := {"a":a,"b":b,"kind":str(edge.kind),"length":clampf(float(edge.get("length",1)),-100 if edge.kind=="linear_drive" else 0.25,100)}
+		if edge.kind in JointSettings.KINDS and edge.has("joint"):
+			restored.joint = JointSettings.sanitize(edge.joint,edge.kind)
+		if edge.kind=="physical_rope" and edge.has("rope"):
+			restored.rope = PhysicalRope.sanitize(edge.rope,parts[a].global_position.distance_to(parts[b].global_position))
+		if edge.kind=="winch_cable":
+			restored.route_pending = bool(edge.get("route_pending",false))
+			restored.segmented = bool(edge.get("segmented",false))
+			restored.cable = VariableCable.sanitize(edge.get("cable",{}))
+		network.links.append(restored)
 	update_terrain_collisions()
 	refresh_ui()
 	message("Oficina restaurada.")
@@ -1444,6 +1441,11 @@ func setup_dialogs(root: Control) -> void:
 	content.add_child(library_name)
 	library_list = OptionButton.new()
 	content.add_child(library_list)
+	library_preview = Label.new()
+	library_preview.custom_minimum_size.x = 320
+	library_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(library_preview)
+	library_list.item_selected.connect(func(_index): refresh_library_preview())
 	library_dialog.confirmed.connect(library_action)
 	property_dialog = AcceptDialog.new()
 	property_dialog.title = "Propriedades da peça"
@@ -1469,12 +1471,20 @@ func open_library(mode: String) -> void:
 	library_list.clear()
 	var dir := DirAccess.open(save_directory)
 	if dir != null:
-		for file in dir.get_files():
+		var names := Array(dir.get_files())
+		names.sort_custom(func(a,b): return str(a).naturalnocasecmp_to(str(b))<0)
+		for file in names:
 			if file.ends_with(".json"):
 				library_list.add_item(file.trim_suffix(".json"))
+	library_preview.visible = mode.ends_with("load")
+	library_dialog.title = "Montagens" if mode.begins_with("assembly") else "Oficinas"
 	library_name.visible = mode.ends_with("save")
 	library_list.visible = mode.ends_with("load")
 	library_dialog.get_ok_button().text = "Salvar" if mode.ends_with("save") else "Abrir"
+	if mode.ends_with("load"):
+		refresh_library_preview()
+	else:
+		library_dialog.get_ok_button().disabled = false
 	library_dialog.popup_centered()
 
 func library_action() -> void:
@@ -4153,3 +4163,35 @@ func remove_connection_at(index: int) -> void:
 		link_start = null
 		message("Conexão removida; demais conexões preservadas.")
 	open_connection_manager()
+
+func refresh_library_preview() -> void:
+	library_dialog.get_ok_button().disabled = true
+	if library_list.selected<0:
+		library_preview.text = "Nenhuma criação salva nesta biblioteca."
+		return
+	var path := save_directory.path_join(library_list.get_item_text(library_list.selected)+".json")
+	var result := PortableSave.read_text(path)
+	if not result.error.is_empty():
+		library_preview.text = result.error
+		return
+	var data = JSON.parse_string(result.text)
+	var error := PortableSave.validate(data)
+	if not error.is_empty():
+		library_preview.text = "Não será aberto: "+error
+		return
+	if library_mode=="assembly_load" and data.parts.is_empty():
+		library_preview.text = "Montagem vazia."
+		return
+	var text := "%d peças • %d conexões • %.1f KiB" % [data.parts.size(),data.links.size(),result.text.to_utf8_buffer().size()/1024.0]
+	if library_mode=="load":
+		text += "\nAmbiente: "+TestTerrain.NAMES[clampi(int(data.get("terrain",0)),0,TestTerrain.NAMES.size()-1)]
+		if bool(data.get("wide_valley",false)):
+			text += " (ampliado)"
+		text += "\nAbrir substitui a oficina atual."
+	else:
+		text += "\nInserir adiciona a montagem à oficina atual."
+		if parts.size()+data.parts.size()>MAX_PARTS:
+			library_preview.text = text+"\nLimite de peças excedido."
+			return
+	library_preview.text = text
+	library_dialog.get_ok_button().disabled = false

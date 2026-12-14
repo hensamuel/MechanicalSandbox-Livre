@@ -58,7 +58,7 @@ func topology() -> Dictionary:
 	return topology_cache
 
 
-func connect_parts(a, b, kind: String) -> String:
+func validate_connection(a,b,kind: String,check_geometry: bool = true) -> String:
 	if a == b:
 		return "Escolha duas peças diferentes."
 	for edge in links:
@@ -118,7 +118,7 @@ func connect_parts(a, b, kind: String) -> String:
 				count += 1
 		if count>=4:
 			return "Limite: quatro cordas físicas por mundo."
-		if a.global_position.distance_to(b.global_position)>12.0 or a.global_position.distance_to(b.global_position)<0.5:
+		if check_geometry and (a.global_position.distance_to(b.global_position)>12.0 or a.global_position.distance_to(b.global_position)<0.5):
 			return "Corda física: distância de 0,5 a 12 m."
 	elif kind in ["water_intake","water_outlet"]:
 		if a.kind!="water_pump" or b.kind!="water_port":
@@ -161,6 +161,12 @@ func connect_parts(a, b, kind: String) -> String:
 		return "Conexão inválida."
 	if kind=="damper" and a.kind!="damper":
 		return "Origem deve ser um amortecedor."
+	return ""
+
+func connect_parts(a,b,kind: String) -> String:
+	var error := validate_connection(a,b,kind)
+	if not error.is_empty():
+		return error
 	var length: float = maxf(0.25,a.position.distance_to(b.position))
 	if kind=="physical_rope":
 		length *= 1.12

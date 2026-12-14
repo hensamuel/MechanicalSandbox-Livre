@@ -936,5 +936,44 @@ func run() -> void:
 	world.toggle_run()
 	ok = check(is_equal_approx(float(world.network.links.back().length),4.0) and not world.network.links.back().route_pending,"rota pendente recalculada no cabo segmentado") and ok
 	world.toggle_run()
+	world.clear_world()
+	world.set_terrain(0)
+	var Portable32 = preload("res://src/portable_save.gd")
+	var Recovery32 = preload("res://src/recovery.gd")
+	var a32 = world.spawn("motor",Vector3(0,2,0))
+	var b32 = world.spawn("gear",Vector3(2,2,0))
+	var c32 = world.spawn("gear",Vector3(3,2,0))
+	world.network.connect_parts(a32,b32,"shaft")
+	world.network.connect_parts(b32,c32,"gear")
+	var valid32: Dictionary = world.world_data()
+	var invalid32: Dictionary = valid32.duplicate(true)
+	invalid32.links.append({"a":c32.uid,"b":b32.uid,"kind":"shaft","length":1})
+	ok = check(not Portable32.validate(invalid32).is_empty(),"rejeitar segunda entrada mecânica") and ok
+	world.restore_world(invalid32)
+	ok = check(world.parts.size()==3 and world.network.links.size()==2,"importação sem perda silenciosa") and ok
+	var invalid_port32: Dictionary = valid32.duplicate(true)
+	invalid_port32.links.append({"a":a32.uid,"b":c32.uid,"kind":"water_intake","length":1})
+	ok = check(not Portable32.validate(invalid_port32).is_empty(),"rejeitar porta de componente incompatível") and ok
+	world.clear_world()
+	var end_a32 = world.spawn("block",Vector3(0,3,0))
+	var end_b32 = world.spawn("block",Vector3(3,3,0))
+	world.network.connect_parts(end_a32,end_b32,"physical_rope")
+	end_b32.position.x = 15
+	var rope32: Dictionary = world.world_data()
+	world.restore_world(rope32)
+	ok = check(world.network.links.size()==1,"restaurar corda deslocada sem perder ligação") and ok
+	var slot32 := "user://teste-recuperacao-32.json"
+	var file32 := FileAccess.open(slot32,FileAccess.WRITE)
+	file32.store_string(JSON.stringify({"sequence":12,"world":valid32}))
+	file32.close()
+	ok = check(Recovery32.read_slot(slot32).get("sequence",0)==12,"recuperação legada legível") and ok
+	file32 = FileAccess.open(slot32,FileAccess.WRITE)
+	file32.store_string(JSON.stringify({"sequence":13,"payload":JSON.stringify(valid32),"sha256":"inválido"}))
+	file32.close()
+	ok = check(Recovery32.read_slot(slot32).is_empty(),"recuperação adulterada rejeitada") and ok
+	DirAccess.remove_absolute(slot32)
+	world.open_library("load")
+	ok = check(is_instance_valid(world.library_preview),"prévia da biblioteca") and ok
+	world.library_dialog.hide()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
