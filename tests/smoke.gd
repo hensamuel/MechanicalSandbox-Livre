@@ -1,5 +1,6 @@
 extends SceneTree
 const Workshop = preload("res://src/workshop.gd")
+const Catalog = preload("res://src/catalog.gd")
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -32,9 +33,9 @@ func run() -> void:
 	var state: Dictionary = world.world_data()
 	world.restore_world(state)
 	ok = check(world.parts.size()==7 and world.network.links.size()==4,"serialização") and ok
-	for kind in world.Catalog.ITEMS:
+	for kind in Catalog.ITEMS:
 		world.spawn(kind,Vector3(10,2,10))
 	await process_frame
-	ok = check(world.parts.size()==7+world.Catalog.ITEMS.size(),"catálogo completo") and ok
+	ok = check(world.parts.size()==7+Catalog.ITEMS.size(),"catálogo completo") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

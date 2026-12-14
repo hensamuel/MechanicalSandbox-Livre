@@ -174,7 +174,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				var tripped := false
 				for route_id in route:
 					var component = parts[route_id]
-					if component.kind != "battery":
+					if component.kind != "battery" and route_id != id:
 						component.amps += amps
 					if component.kind == "fuse" and component.amps > component.current_limit:
 						component.enabled = false
@@ -196,8 +196,6 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var memo := {}
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo)
-		if parts[id].kind == "flywheel":
-			parts[id].rpm = move_toward(parts[id].previous_rpm,parts[id].rpm,delta*100.0)
 	for part in parts.values():
 		if part.kind == "wheel" and not part.freeze:
 			var axis: Vector3 = part.global_basis.z.normalized()
@@ -260,13 +258,17 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 		var source = parts[edge.a]
 		value = speed(edge.a,parts,incoming,powered,memo)
 		if edge.kind in ["gear","belt","chain"] and source.kind in ["gear","sprocket","pulley"] and part.kind in ["gear","sprocket","pulley"]:
-			value *= float(source.teeth) / float(part.teeth)
+			var source_radius: float = (0.4 if source.kind == "pulley" else Catalog.radius(source.teeth))*source.scale_factor
+			var target_radius: float = (0.4 if part.kind == "pulley" else Catalog.radius(part.teeth))*part.scale_factor
+			value *= source_radius/maxf(target_radius,0.01)
 		if edge.kind == "gear":
 			value *= -1.0
 		if part.kind == "brake":
 			value *= 1.0-clampf(absf(part.live_input),0,1)
 		if part.kind == "clutch" and (not part.enabled or absf(part.live_input)<0.1):
 			value = 0.0
+	if part.kind == "flywheel":
+		value = move_toward(part.previous_rpm,value,1.67)
 	memo[id] = value
 	return value
 

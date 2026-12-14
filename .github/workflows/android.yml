@@ -39,11 +39,17 @@ jobs:
           timeout 60 godot --headless --path . --script tests/smoke.gd 2>&1 | tee /tmp/tests.log
           ! grep -E 'SCRIPT ERROR|Parse Error|TEST FAILURE' /tmp/tests.log
           grep -q 'TEST RESULT: PASS' /tmp/tests.log
-      - uses: android-actions/setup-android@v3
       - name: Configurar Android SDK
         run: |
           set -euxo pipefail
-          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n1)"
+          fi
+          test -x "$sdkmanager"
+          (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
+          "$sdkmanager" "platform-tools" "build-tools;34.0.0" "platforms;android-34"
           mkdir -p "$HOME/.config/godot" "$HOME/.android" build
           test -f "$HOME/.android/debug.keystore" || keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-4.4.tres"
