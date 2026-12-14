@@ -1,0 +1,55 @@
+name: Validar e gerar APK
+on:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    env:
+      GODOT_VERSION: 4.4.1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Instalar Godot e templates
+        run: |
+          set -euxo pipefail
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fL --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          curl -fL --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o /tmp/templates.zip
+          unzip -q /tmp/templates.zip -d /tmp/godot-templates
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+      - name: Validar projeto
+        run: |
+          set -euxo pipefail
+          godot --headless --editor --path . --import 2>&1 | tee /tmp/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log
+          godot --headless --path . --quit-after 20 2>&1 | tee /tmp/smoke.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/smoke.log
+      - name: Configurar Android SDK
+        run: |
+          set -euxo pipefail
+          sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34"
+          mkdir -p "$HOME/.config/godot" "$HOME/.android" build
+          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-4.4.tres"
+      - name: Exportar APK
+        run: |
+          set -euxo pipefail
+          godot --headless --path . --export-debug Android build/MechanicalSandbox-Livre.apk
+          test -s build/MechanicalSandbox-Livre.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MechanicalSandbox-Livre-0.1.0-dev-arm64
+          path: build/MechanicalSandbox-Livre.apk
+          if-no-files-found: error

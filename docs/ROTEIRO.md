@@ -1,0 +1,39 @@
+# Roteiro técnico e de mecânicas
+
+Prioridade: diversão livre, uso offline, toque e estabilidade no Galaxy A15 4G (Helio G99/Mali-G57). Metas, não resultados medidos: 60 FPS em oficinas pequenas; modo econômico de 30 FPS; orçamento de CPU física separado do gráfico. Compatibilidade OpenGL ES 3; evitar sombras dinâmicas, materiais complexos e muitas chamadas de desenho. Não exigir internet ou conta.
+
+## Sistemas e peças
+| Família | Itens e propriedades |
+|---|---|
+| Estrutura | placas, vigas, cantoneiras, tubos, armações, blocos, contrapesos, materiais, massa, atrito, rigidez, escala, cor |
+| Junções | solda removível, parafuso, dobradiça, rolamento, pivô, junta universal, slider, molas, amortecedores, batentes |
+| Rotação | eixos, engrenagens retas/cônicas/helicoidais, cremalheira, sem-fim, planetária, embreagem, freio, diferencial, catraca, manivela, polias |
+| Transmissão | correntes, correias abertas/cruzadas, cabos, roldanas, guincho, tensionador, esteira, relação e perdas |
+| Atuação | motores DC/AC simplificados, servo, motor de passo, atuador linear, pistão hidráulico/pneumático, volante de inércia |
+| Eletricidade | bateria com carga e tensão, gerador/dínamo, fonte, fios, interruptores, fusíveis, relés, diodos, resistores, capacitores, conversores |
+| Lógica | portas, temporizador, contador, PWM, multiplexador, memória, controlador programável opcional, comando manual |
+| Sensores | distância, contato, RPM, torque, corrente, tensão, temperatura, giroscópio, aceleração, posição, pressão |
+| Visualização | LEDs, lâmpadas, displays numéricos, indicadores, medidores analógicos, gráfico de sinais |
+| Veículos | rodas configuráveis, pneus, direção, suspensão, transmissão, esteiras, hélice, rotor, ventilador, leme, asa simplificada, flutuadores |
+| Fluidos (posterior) | reservatório, bomba, tubulação, válvula, pressão e fluxo aproximados, pistão |
+| Ambiente | gravidade variável, vento, água simplificada, piso com atrito, obstáculos, massas de teste |
+
+## Arquitetura
+- Peças data-driven com ID estável, dimensões, portas mecânicas/elétricas e propriedades. Renderização separada da simulação. Malhas simples cacheadas e MultiMesh.
+- Solver de transmissão por componentes conectados, com razão, sentido, torque, inércia, perdas e detecção de redes conflitantes. Dentes detalhados visuais; evitar colisão dente a dente por padrão. Juntas físicas para transmitir reação aos chassis; validação de alinhamento dos eixos.
+- Circuitos DC por nós, tensão/corrente/resistência, energia em joules e limites; não confundir portas de sinal com alimentação. Solver por componentes sujos, frequência inferior à física se necessário.
+- Cordas e correntes: restrições de distância ou segmentos limitados, correias por razão/escorregamento e representação visual.
+- Montagens rígidas compostas e sleeping; evitar um corpo físico independente por parafuso. Restrições e motores no passo fixo.
+- Armazenamento local versionado: mundos múltiplos, modelos de engenhocas, exportação local, undo/redo, cópia, agrupamento, autosave e recuperação.
+- Interface paisagem, barra de ferramentas por categoria, busca, inspeção de propriedades, encaixe, arrastar, manipulação 3 eixos, gizmos, multisseleção, duplicação, zoom/pinça, câmera livre, modo construção/execução, botão de reset da simulação, perfis de desempenho.
+- Testes unitários de razão, sentido, ciclos, energia e serialização; cenas de benchmark com 25/100/250 peças, monitor de FPS e frame time.
+
+## Etapas
+1. 0.1.0-dev: oficina, catálogo inicial, grafo ideal, física básica e persistência (protótipo).
+2. 0.2: editor com encaixes 3D, juntas, histórico, propriedades e chassis compostos.
+3. 0.3: transmissão de torque física, rodas acionadas, motores com curva, frenagem, suspensão.
+4. 0.4: circuito elétrico, sensores, lógica, displays, energia e controle.
+5. 0.5: correias/correntes/cordas físicas otimizadas, hélices/veículos.
+6. Expansões: pneumática, hidráulica, ambiente, personalização de peças e ferramentas avançadas.
+
+Não implementar todos os sistemas de uma vez: cada etapa deve ter uma cena de teste e ser jogável.
