@@ -15,4 +15,4 @@ Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlice
 **Limitações:** ainda em construção. Não há circuito nodal completo, torque reativo entre engrenagens, servo físico, malha animada de correias/correntes, mecanismos planetários/diferencial, esteiras, hidráulica/pneumática, programação arbitrária, editor completo de materiais, importação externa ou perfil medido em celular. As aproximações não são física de engenharia. Leia docs/ROTEIRO.md. Não considerar esta versão uma entrega completa.
 
 ## Rodar
-Godot 4.4.1, abrir project.godot e F5. Android arm64-v8a via preset Android. GitHub Actions valida e exporta APK experimental.
+Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android. GitHub Actions valida e tenta exportar APK experimental com templates 4.8, JDK 17 e Android SDK 36. A migração ainda precisa passar pelo CI.

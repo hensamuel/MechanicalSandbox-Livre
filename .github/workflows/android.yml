@@ -11,7 +11,7 @@ jobs:
   android:
     runs-on: ubuntu-24.04
     env:
-      GODOT_VERSION: 4.4.1
+      GODOT_VERSION: '4.8'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -21,10 +21,11 @@ jobs:
       - name: Instalar Godot e templates
         run: |
           set -euxo pipefail
-          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
           curl -fL --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
           sudo install /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version | grep -F "${GODOT_VERSION}.stable"
           curl -fL --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o /tmp/templates.zip
           unzip -q /tmp/templates.zip -d /tmp/godot-templates
           mkdir -p "$HOME/.local/share/godot/export_templates"
@@ -49,15 +50,19 @@ jobs:
           fi
           test -x "$sdkmanager"
           (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
-          "$sdkmanager" "platform-tools" "build-tools;34.0.0" "platforms;android-34"
+          "$sdkmanager" "platform-tools" "build-tools;36.1.0" "platforms;android-36"
           mkdir -p "$HOME/.config/godot" "$HOME/.android" build
           test -f "$HOME/.android/debug.keystore" || keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-4.4.tres"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
       - name: Exportar APK
         run: |
           set -euxo pipefail
-          godot --headless --path . --export-debug Android build/MechanicalSandbox-Livre.apk
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          godot --headless --verbose --path . --export-debug Android build/MechanicalSandbox-Livre.apk
           test -s build/MechanicalSandbox-Livre.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/MechanicalSandbox-Livre.apk
       - uses: actions/upload-artifact@v4
         with:
           name: MechanicalSandbox-Livre-0.3.0-dev-arm64
