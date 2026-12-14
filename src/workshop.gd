@@ -3,10 +3,12 @@ const Catalog = preload("res://src/catalog.gd")
 const Part = preload("res://src/part.gd")
 const Network = preload("res://src/network.gd")
 const ControlPanel = preload("res://src/control_panel.gd")
+const TouchControls = preload("res://src/touch_controls.gd")
+const LinkVisual = preload("res://src/link_visual.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -40,6 +42,12 @@ var play_button: Button
 var pan := false
 var channels := [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 var panel_config := ControlPanel.defaults()
+var touch_panel
+var touch_layout := TouchControls.defaults()
+var touch_panel_enabled := false
+var touch_edit := false
+var touch_tools: HBoxContainer
+var link_timer := 0.0
 var panel_widgets: Array[Control] = []
 var panel_dialog: AcceptDialog
 var panel_channel: OptionButton
@@ -166,6 +174,16 @@ func make_ui() -> void:
 		theme.set_stylebox(state,"Button",style)
 	root.theme = theme
 	layer.add_child(root)
+	touch_panel = TouchControls.new()
+	root.add_child(touch_panel)
+	touch_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	touch_panel.offset_top = 74
+	touch_panel.offset_bottom = -170
+	touch_panel.offset_left = 12
+	touch_panel.offset_right = -12
+	touch_panel.channel_changed.connect(overlay_channel)
+	touch_panel.layout_changed.connect(func(): touch_layout = touch_panel.layout.duplicate(true))
+	touch_panel.hide()
 	var top_scroll := ScrollContainer.new()
 	top_scroll.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	top_scroll.offset_left = 12
@@ -189,6 +207,8 @@ func make_ui() -> void:
 	button(top,"Ajustar câmera",open_camera_settings)
 	button(top,"Ver câmera da peça",view_selected_camera)
 	button(top,"Focar",focus_selected)
+	button(top,"Painel toque",toggle_touch_panel)
+	button(top,"Editar painel",toggle_touch_edit)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)
@@ -247,6 +267,12 @@ func make_ui() -> void:
 		b.toggle_mode = true
 		active_buttons[key] = b
 	live_row = scroll_row(bottom)
+	touch_tools = scroll_row(bottom)
+	button(touch_tools,"Concluir",toggle_touch_edit)
+	button(touch_tools,"Tamanho −",func(): touch_panel.resize_selected(-0.03))
+	button(touch_tools,"Tamanho +",func(): touch_panel.resize_selected(0.03))
+	button(touch_tools,"Restaurar layout",reset_touch_layout)
+	button(touch_tools,"Canais",open_panel_settings)
 	camera_row = scroll_row(bottom)
 	for entry in [["←",Vector3.LEFT],["→",Vector3.RIGHT],["Avançar",Vector3.FORWARD],["Recuar",Vector3.BACK],["Subir",Vector3.UP],["Descer",Vector3.DOWN]]:
 		var move_button := button(camera_row,entry[0],func(): pass)
@@ -277,7 +303,9 @@ func refresh_ui() -> void:
 			description += "  •  alvo %.0f RPM" % selected.target_rpm
 	selected_label.text = description
 	inspector.get_parent().visible = selected != null and not running
-	live_row.get_parent().visible = running
+	live_row.get_parent().visible = running and not touch_panel_enabled
+	touch_tools.get_parent().visible = touch_edit
+	touch_panel.set_active(touch_edit or (running and touch_panel_enabled),touch_edit)
 	catalog_bar.get_parent().visible = not running
 	mode_bar.get_parent().visible = not running
 	group_picker.visible = not running
@@ -330,6 +358,10 @@ func update_camera() -> void:
 		camera.look_at(target)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouse and touch_panel.visible:
+		if touch_panel.contains_screen(event.position) or not touch_panel.owners.is_empty():
+			down = false
+			return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			zoom_by(-1.0)
@@ -465,6 +497,8 @@ func delete_selected() -> void:
 	refresh_ui()
 
 func toggle_run() -> void:
+	touch_panel.release_all()
+	touch_edit = false
 	if not running:
 		snapshot = world_data()
 	running = not running
@@ -500,6 +534,10 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
+	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible
+	if modal_open and not touch_panel.blocked:
+		touch_panel.release_all()
+	touch_panel.blocked = modal_open
 	if camera_mode == 1:
 		var movement := camera_move
 		if not property_dialog.visible and not panel_dialog.visible and not library_dialog.visible and not manual_dialog.visible:
@@ -519,17 +557,19 @@ func _process(delta: float) -> void:
 	if fps_timer > 0.5:
 		fps_timer = 0.0
 		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
-	line_mesh.clear_surfaces()
-	if not network.links.is_empty():
-		line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
-		for edge in network.links:
-			line_mesh.surface_set_color(LINK_COLORS[edge.kind])
-			line_mesh.surface_add_vertex(parts[edge.a].position+Vector3(0,0.35,0))
-			line_mesh.surface_set_color(LINK_COLORS[edge.kind])
-			line_mesh.surface_add_vertex(parts[edge.b].position+Vector3(0,0.35,0))
-		line_mesh.surface_end()
+	link_timer += delta
+	if link_timer >= 1.0/30.0:
+		link_timer = 0.0
+		line_mesh.clear_surfaces()
+		if not network.links.is_empty():
+			line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
+			for edge in network.links:
+				LinkVisual.draw_link(line_mesh,parts[edge.a],parts[edge.b],edge,LINK_COLORS[edge.kind])
+			line_mesh.surface_end()
 
 func clear_world() -> void:
+	touch_panel.release_all()
+	touch_edit = false
 	set_camera_mode(0)
 	clear_joints()
 	if running:
@@ -564,7 +604,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -605,6 +645,9 @@ func restore_world(data) -> void:
 		ids[int(row.id)] = true
 	clear_world()
 	panel_config = ControlPanel.sanitize(data.get("panel",[]))
+	touch_layout = TouchControls.sanitize(data.get("touch_layout",[]))
+	touch_panel_enabled = bool(data.get("touch_enabled",false))
+	touch_edit = false
 	rebuild_panel()
 	var view: Dictionary = data.get("view",{}) if data.get("view") is Dictionary else {}
 	camera_fov = clampf(float(view.get("fov",58)),35,100)
@@ -631,6 +674,7 @@ func restore_world(data) -> void:
 		part.threshold = clampf(float(row.get("threshold",0.5)),-1,1)
 		part.gain = clampf(float(row.get("gain",1)),-20,20)
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
+		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
 		part.camera_fov = clampf(float(row.get("camera_fov",65)),35,110)
 		part.camera_tilt = clampf(float(row.get("camera_tilt",0)),-80,80)
 		part.animate(0)
@@ -699,6 +743,7 @@ func duplicate_selected() -> void:
 	copy.threshold = source.threshold
 	copy.gain = source.gain
 	copy.bias = source.bias
+	copy.gear_ratio = source.gear_ratio
 	copy.camera_fov = source.camera_fov
 	copy.camera_tilt = source.camera_tilt
 	copy.animate(0)
@@ -898,6 +943,8 @@ func open_properties() -> void:
 		property_number("Deslocamento",-1,1,part.bias,0.01,func(v): part.bias = v)
 	if part.kind == "speed_sensor":
 		property_number("Velocidade a 100% (m/s)",0.1,20,part.gain,0.1,func(v): part.gain = v)
+	if part.kind == "gearbox":
+		property_number("Relação saída/entrada",-4,4,part.gear_ratio,0.05,func(v): part.gear_ratio = v)
 	if part.kind == "camera":
 		property_number("Campo de visão",35,110,part.camera_fov,1,func(v): part.camera_fov = v; part.animate(0))
 		property_number("Inclinação da lente",-80,80,part.camera_tilt,1,func(v): part.camera_tilt = v; part.animate(0))
@@ -951,7 +998,7 @@ func assembly_data() -> Dictionary:
 	for edge in network.links:
 		if ids.has(edge.a) and ids.has(edge.b):
 			edges.append(edge.duplicate(true))
-	return {"version":1,"parts":rows,"links":edges,"panel":ControlPanel.reset_transient(panel_config)}
+	return {"version":1,"parts":rows,"links":edges,"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled}
 
 func save_assembly(path: String) -> void:
 	var data := assembly_data()
@@ -983,6 +1030,8 @@ func insert_assembly(path: String) -> void:
 	var merged := before.duplicate(true)
 	if parts.is_empty():
 		merged.panel = ControlPanel.sanitize(data.get("panel",[]))
+		merged.touch_layout = TouchControls.sanitize(data.get("touch_layout",[]))
+		merged.touch_enabled = bool(data.get("touch_enabled",false))
 	var id_map := {}
 	var offset := Vector3(target.x,0,target.z)
 	for row in data.parts:
@@ -1117,6 +1166,7 @@ func rebuild_panel() -> void:
 	button(live_row,"Ligar/desligar",live_switch)
 	button(live_row,"Ajustes",open_properties)
 	button(live_row,"Controle local",open_manual_control)
+	touch_panel.configure(panel_config,touch_layout)
 
 func open_panel_settings() -> void:
 	edit_panel_channel(panel_channel.selected)
@@ -1263,3 +1313,35 @@ func open_camera_settings() -> void:
 	button(property_box,"Livre",set_camera_mode.bind(1))
 	button(property_box,"Seguir peça",set_camera_mode.bind(2))
 	property_dialog.popup_centered()
+
+func overlay_channel(index: int,value: float) -> void:
+	channel_value(index,value)
+	if index < panel_widgets.size():
+		var widget = panel_widgets[index]
+		if widget is HSlider:
+			widget.set_value_no_signal(value)
+		elif widget is Button and widget.toggle_mode:
+			widget.set_pressed_no_signal(is_equal_approx(value,float(panel_config[index].max)))
+
+func toggle_touch_panel() -> void:
+	touch_panel_enabled = not touch_panel_enabled
+	touch_edit = false
+	refresh_ui()
+	message("Painel multitoque ativo durante a simulação." if touch_panel_enabled else "Painel em barra.")
+
+func toggle_touch_edit() -> void:
+	touch_edit = not touch_edit
+	if touch_edit:
+		touch_panel_enabled = true
+	refresh_ui()
+	message("Arraste os controles; selecione para redimensionar." if touch_edit else "Layout salvo junto ao mundo.")
+
+func reset_touch_layout() -> void:
+	touch_layout = TouchControls.defaults()
+	touch_panel.configure(panel_config,touch_layout)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(touch_panel):
+		touch_panel.release_all()
+		camera_move = Vector3.ZERO
+		down = false

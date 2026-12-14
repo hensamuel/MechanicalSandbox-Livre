@@ -2,7 +2,7 @@ extends RefCounted
 ## Modelo inicial de transmissão ideal, sem contato entre dentes ou torque sob carga.
 ## Cada componente tem no máximo uma entrada de transmissão. Ciclos são rejeitados.
 const Catalog = preload("res://src/catalog.gd")
-const DRIVE = ["gear", "belt", "chain", "shaft"]
+const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft"]
 var links: Array[Dictionary] = []
 
 func connect_parts(a, b, kind: String) -> String:
@@ -217,6 +217,10 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo)
 	for part in parts.values():
+		if part.kind == "track":
+			part.track_speed = part.rpm*TAU/60.0*0.31*part.scale_factor
+			if not part.freeze and incoming.has(part.uid):
+				apply_track_force(part)
 		if part.kind == "wheel" and not part.freeze:
 			var axis: Vector3 = part.global_basis.z.normalized()
 			var wanted: float = part.rpm * TAU / 60.0
@@ -280,12 +284,14 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 		var edge: Dictionary = incoming[id]
 		var source = parts[edge.a]
 		value = speed(edge.a,parts,incoming,powered,memo)
-		if edge.kind in ["gear","belt","chain"] and source.kind in ["gear","sprocket","pulley"] and part.kind in ["gear","sprocket","pulley"]:
+		if edge.kind in ["gear","belt","cross_belt","chain"] and source.kind in ["gear","sprocket","pulley"] and part.kind in ["gear","sprocket","pulley"]:
 			var source_radius: float = (0.4 if source.kind == "pulley" else Catalog.radius(source.teeth))*source.scale_factor
 			var target_radius: float = (0.4 if part.kind == "pulley" else Catalog.radius(part.teeth))*part.scale_factor
 			value *= source_radius/maxf(target_radius,0.01)
-		if edge.kind == "gear":
+		if edge.kind in ["gear","cross_belt"]:
 			value *= -1.0
+		if part.kind == "gearbox":
+			value *= part.gear_ratio
 		if part.kind == "brake":
 			value *= 1.0-clampf(absf(part.live_input),0,1)
 		if part.kind == "clutch" and (not part.enabled or absf(part.live_input)<0.1):
@@ -307,3 +313,22 @@ func wire_path(id: int, source: int, wires: Dictionary, seen: Dictionary) -> Arr
 			path.append(id)
 			return path
 	return []
+
+func apply_track_force(part) -> void:
+	var up: Vector3 = part.global_basis.y.normalized()
+	var forward: Vector3 = -part.global_basis.z.normalized()
+	var origin: Vector3 = part.global_position
+	var ray := PhysicsRayQueryParameters3D.create(origin,origin-up*0.48*part.scale_factor)
+	ray.exclude = [part.get_rid()]
+	var hit: Dictionary = part.get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty():
+		return
+	var normal: Vector3 = hit.normal
+	forward = (forward-normal*forward.dot(normal)).normalized()
+	if forward.length_squared()<0.01:
+		return
+	var relative: float = part.linear_velocity.dot(forward)
+	var force := forward*clampf((part.track_speed-relative)*part.mass*8.0,-part.thrust,part.thrust)
+	part.apply_force(force,hit.position-origin)
+	if hit.collider is RigidBody3D and not hit.collider.freeze:
+		hit.collider.apply_force(-force,hit.position-hit.collider.global_position)

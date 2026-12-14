@@ -70,5 +70,45 @@ func run() -> void:
 	var saved: Dictionary = world.world_data()
 	world.restore_world(saved)
 	ok = check(world.panel_config[0].name=="Tração" and is_zero_approx(world.channels[0]),"painel persistente e retorno") and ok
+	world.clear_world()
+	var source = world.spawn("battery",Vector3(-4,2,0))
+	var drive = world.spawn("motor",Vector3(-2,2,0))
+	var p1 = world.spawn("pulley",Vector3(0,2,0))
+	var p2 = world.spawn("pulley",Vector3(2,2,0))
+	var reducer = world.spawn("gearbox",Vector3(4,2,0))
+	world.network.connect_parts(source,drive,"wire")
+	world.network.connect_parts(drive,p1,"shaft")
+	world.network.connect_parts(p1,p2,"cross_belt")
+	world.network.connect_parts(p2,reducer,"shaft")
+	reducer.gear_ratio = 0.25
+	world.panel_config[0].mode = 0
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	ok = check(is_equal_approx(reducer.rpm,-30.0),"correia cruzada e redução") and ok
+	world.touch_panel_enabled = true
+	world.refresh_ui()
+	await process_frame
+	var overlay = world.touch_panel
+	var left: Vector2 = overlay.center_at(0)
+	var right: Vector2 = overlay.center_at(1)
+	ok = check(overlay.begin_touch(10,left) and overlay.begin_touch(11,right),"dois dedos independentes") and ok
+	overlay.move_touch(10,left+Vector2(overlay.radius_at(0),0))
+	overlay.move_touch(11,right+Vector2(0,-overlay.radius_at(1)))
+	ok = check(world.channels[0]>0.99 and world.channels[3]>0.99,"joysticks simultâneos") and ok
+	overlay.end_touch(10)
+	ok = check(is_zero_approx(world.channels[0]) and world.channels[3]>0.99,"soltar apenas um dedo") and ok
+	overlay.end_touch(11)
+	world.toggle_run()
+	world.toggle_touch_edit()
+	await process_frame
+	var old_x: float = overlay.layout[0].x
+	overlay.begin_touch(12,overlay.center_at(0))
+	overlay.move_touch(12,overlay.center_at(0)+Vector2(35,0))
+	overlay.end_touch(12)
+	ok = check(overlay.layout[0].x>old_x,"mover controle") and ok
+	var layout_state: Dictionary = world.world_data()
+	world.restore_world(layout_state)
+	ok = check(is_equal_approx(float(world.touch_layout[0].x),float(layout_state.touch_layout[0].x)),"persistência do layout") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

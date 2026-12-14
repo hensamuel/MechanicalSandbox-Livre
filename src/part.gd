@@ -28,6 +28,10 @@ var resistance := 4.0
 var current_limit := 5.0
 var amps := 0.0
 var previous_rpm := 0.0
+var gear_ratio := 0.5
+var track_speed := 0.0
+var track_phase := 0.0
+var track_treads: MultiMeshInstance3D
 var control_value := 0.0
 var control_min := -1.0
 var control_max := 1.0
@@ -54,7 +58,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox"]
 	if kind in ["button","pot"]:
 		control_min = 0.0
 	if kind == "button":
@@ -89,6 +93,28 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 		"brake", "clutch", "flywheel":
 			Catalog.cylinder(spin,0.48 if kind == "flywheel" else 0.35,0.24,data.color)
 			Catalog.box(spin,Vector3(0.6,0.05,0.08),Color("#555e6b"),Vector3(0,0.15,0))
+		"gearbox":
+			Catalog.box(self,size,data.color)
+			Catalog.box(self,Vector3(0.63,0.08,0.63),Color("#4c555f"),Vector3(0,0.3,0))
+			Catalog.cylinder(spin,0.12,0.32,Color("#c7d1d8")).position.y = 0.41
+			Catalog.box(spin,Vector3(0.26,0.04,0.06),Color("#e9bc70"),Vector3(0,0.59,0))
+		"track":
+			Catalog.box(self,Vector3(0.44,0.22,1.3),data.color)
+			for z in [-0.60,0.0,0.60]:
+				var roller := Catalog.cylinder(self,0.27,0.44,Color("#8c99a4"))
+				roller.rotation.z = PI/2
+				roller.position.z = z
+			var tread := BoxMesh.new()
+			tread.size = Vector3(0.5,0.075,0.13)
+			var multi := MultiMesh.new()
+			multi.transform_format = MultiMesh.TRANSFORM_3D
+			multi.mesh = tread
+			multi.instance_count = 28
+			track_treads = MultiMeshInstance3D.new()
+			track_treads.multimesh = multi
+			track_treads.material_override = Catalog.material(Color("#2b333b"))
+			spin.add_child(track_treads)
+			update_track_mesh()
 		"tube":
 			Catalog.cylinder(self,0.15,1.8,data.color)
 		"axle":
@@ -205,6 +231,9 @@ func set_running(active: bool) -> void:
 func animate(delta: float) -> void:
 	if kind == "servo":
 		spin.rotation.y = servo_angle
+	elif kind == "track":
+		track_phase = fposmod(track_phase+track_speed*delta/maxf(scale_factor,0.1),2.4+TAU*0.31)
+		update_track_mesh()
 	elif Catalog.rotor(kind) and kind != "wheel":
 		spin.rotate_y(rpm * TAU / 60.0 * delta)
 	elif kind == "switch":
@@ -253,5 +282,31 @@ func serialize() -> Dictionary:
 		"control_value":control_value if kind != "button" else control_rest, "control_min":control_min,
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
-		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
+		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
 		"r":[rotation.x,rotation.y,rotation.z]}
+
+func update_track_mesh() -> void:
+	if track_treads == null:
+		return
+	var straight := 1.2
+	var radius := 0.31
+	var arc := PI*radius
+	var length := straight*2+arc*2
+	for i in 28:
+		var d := fposmod(float(i)/28.0*length+track_phase,length)
+		var pos := Vector3.ZERO
+		var angle := 0.0
+		if d<straight:
+			pos = Vector3(0,radius,-0.6+d)
+		elif d<straight+arc:
+			var theta := (d-straight)/radius
+			pos = Vector3(0,cos(theta)*radius,0.6+sin(theta)*radius)
+			angle = theta
+		elif d<straight*2+arc:
+			pos = Vector3(0,-radius,0.6-(d-straight-arc))
+			angle = PI
+		else:
+			var theta := (d-2*straight-arc)/radius
+			pos = Vector3(0,-cos(theta)*radius,-0.6-sin(theta)*radius)
+			angle = PI+theta
+		track_treads.multimesh.set_instance_transform(i,Transform3D(Basis(Vector3.RIGHT,angle),pos))

@@ -37,3 +37,6 @@ Prioridade: diversão livre, uso offline, toque e estabilidade no Galaxy A15 4G 
 6. Expansões: pneumática, hidráulica, ambiente, personalização de peças e ferramentas avançadas.
 
 Não implementar todos os sistemas de uma vez: cada etapa deve ter uma cena de teste e ser jogável.
+
+## Avanço 0.5.0-dev
+Painel multitoque com dois joysticks e quatro controles, posição e tamanho persistentes, caixa de redução, correia cruzada e esteira de tração aproximada. Não simula dentes ou elos de esteira individualmente; usa força limitada em contato com superfície. Próximos: pressão e fluxo, diferencial, servo físico, encaixes, circuitos nodais e usabilidade Android.

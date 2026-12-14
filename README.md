@@ -2,9 +2,9 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 0.4.0-dev — desenvolvimento interno, não é versão final
+## 0.5.0-dev — desenvolvimento interno, não é versão final
 
-- Oficina 3D, 42 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
+- Oficina 3D, 44 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
 - Controles ao vivo: oito canais analógicos de −100% a +100%, modo automático, alavancas, retorno ao centro, aceleradores, botões momentâneos e interruptores configuráveis (nome, faixa, repouso e inversão), controles locais e propriedades editáveis durante simulação.
 - Biblioteca local com salvamentos nomeados de mundos e montagens conectadas, inserção de montagens com IDs remapeados, reset.
 - Juntas físicas, rodas com torque, propulsores, cordas, molas, atuadores e transmissão ideal por grafo, engrenagens, polias, correntes, freios, embreagens, volantes.
@@ -12,10 +12,12 @@ Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlice
 - Gravidade, vento, sustentação e flutuação aproximadas.
 - Catálogo por categoria, câmera orbital/ortográfica/livre/seguimento, câmera embarcada com FOV e inclinação. Apenas uma câmera renderizada por vez.
 - Comparador, operações analógicas, sensor de velocidade e inclinação, LED, potenciômetro e sinais bipolares.
+- Painel multitoque opcional: dois joysticks de dois eixos, quatro controles independentes, edição de posição e tamanho, retorno ao repouso e persistência. A barra original continua disponível.
+- Correias cruzadas com sentido invertido, redução configurável, contorno de correias/correntes e cordas com folga; esteira com malha animada e contato por raio.
 - Painel salvo no mundo; montagens inseridas em mundo vazio recuperam seu painel. Em mundo ocupado, os canais são compartilhados com o painel existente, sem sobrescrevê-lo.
 - CI com teste de integração para catálogo, transmissão, controles, seleção de montagem e serialização.
 
-**Limitações:** ainda em construção. Não há circuito nodal completo, torque reativo entre engrenagens, servo físico, malha animada de correias/correntes, mecanismos planetários/diferencial, esteiras, hidráulica/pneumática, programação arbitrária, editor completo de materiais, importação externa ou perfil medido em celular. As aproximações não são física de engenharia. Leia docs/ROTEIRO.md. Não considerar esta versão uma entrega completa.
+**Limitações:** ainda em construção. Não há circuito nodal completo, torque reativo entre engrenagens, servo físico, malha animada de correias/correntes (contornos são estáticos), mecanismos planetários/diferencial, esteiras físicas segmentadas, hidráulica/pneumática, programação arbitrária, editor completo de materiais, importação externa ou perfil medido em celular. As aproximações não são física de engenharia. Leia docs/ROTEIRO.md. Não considerar esta versão uma entrega completa.
 
 ## Rodar
 Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android. GitHub Actions valida e tenta exportar APK experimental com templates 4.8, JDK 17 e Android SDK 36. A exportação da versão anterior foi validada; a versão atual exige novo CI.
