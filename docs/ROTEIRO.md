@@ -67,3 +67,6 @@ Tela inicial, catálogo visual com prévia rotativa única, favoritos/recentes, 
 
 ## Avanço 1.4.0-dev
 Vale aberto finito, rio com correnteza e empuxo, caverna atravessável, elementos de cenário destrutíveis, resistência e danos a peças com detritos limitados, persistência e exploração por câmera. Pendentes: terreno escavável/voxel, streaming de setores, cavernas ramificadas, água avançada, avatar opcional e benchmark físico Android.
+
+## Avanço 1.5.0-dev
+Terreno editável por altura, reconstrução localizada de malha/colisão, escavação/aterro manual, broca acionada por transmissão e persistência/reset. Pendentes: terreno volumétrico com túneis, setores sob demanda, avatar, clima, juntas quebráveis e avaliação no aparelho.

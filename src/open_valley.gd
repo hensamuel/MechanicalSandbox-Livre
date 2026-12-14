@@ -13,6 +13,10 @@ var terrain_material: StandardMaterial3D
 var water_material: StandardMaterial3D
 var sector_count := 0
 var seed_value := 2026
+var edits := {}
+var sectors := {}
+var dirty := {}
+const MAX_EDITS = 9409
 
 static func river_x(z: float) -> float:
 	return -27.0+sin(z*0.055)*8.0
@@ -38,7 +42,8 @@ static func water_at(position: Vector3) -> Dictionary:
 static func cave_open(x: float,z: float) -> bool:
 	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
 
-func build(seed_number: int,removed: Dictionary) -> void:
+func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {}) -> void:
+	edits = sanitize_edits(terrain_edits)
 	seed_value = seed_number
 	damage = removed.duplicate(true)
 	terrain_material = Catalog.material(Color.WHITE)
@@ -56,7 +61,7 @@ func build(seed_number: int,removed: Dictionary) -> void:
 	build_scenery()
 
 func terrain_vertex(surface: SurfaceTool,x: float,z: float) -> void:
-	var y := height_at(x,z)
+	var y := vertex_height(x,z)
 	var color := Color("#778e58")
 	if absf(x-river_x(z))<10:
 		color = Color("#a49a73") if y>WATER else Color("#667b73")
@@ -84,7 +89,15 @@ func build_sector(sx: int,sz: int) -> void:
 			terrain_vertex(surface,x,z+STEP)
 	surface.generate_normals()
 	var mesh := surface.commit()
+	var key := Vector2i(sx,sz)
+	if sectors.has(key):
+		var previous: StaticBody3D = sectors[key]
+		remove_child(previous)
+		previous.queue_free()
+	else:
+		sector_count += 1
 	var body := StaticBody3D.new()
+	body.set_meta("editable_terrain",true)
 	body.name = "Setor_%d_%d" % [sx,sz]
 	add_child(body)
 	var visual := MeshInstance3D.new()
@@ -95,7 +108,7 @@ func build_sector(sx: int,sz: int) -> void:
 	shape.backface_collision = true
 	collision.shape = shape
 	body.add_child(collision)
-	sector_count += 1
+	sectors[key] = body
 
 func build_river() -> void:
 	var surface := SurfaceTool.new()
@@ -151,7 +164,7 @@ func build_scenery() -> void:
 		var scale_value := rng.randf_range(0.7,1.5)
 		if float(damage.get(key,0))>=1:
 			continue
-		var y := height_at(x,z)
+		var y := surface_height(x,z)
 		var tree := i%3!=0
 		var size := Vector3(0.48,3.0,0.48)*scale_value if tree else Vector3(1.7,1.1,1.4)*scale_value
 		var body := solid(Vector3(x,y+size.y*0.5,z),size,Color("#796348") if tree else Color("#8e9188"))
@@ -174,3 +187,84 @@ func damage_prop(key: String,amount: float) -> Dictionary:
 	remove_child(body)
 	body.queue_free()
 	return result
+
+static func edit_key(x: int,z: int) -> String:
+	return "%d:%d" % [x,z]
+
+static func sanitize_edits(raw: Dictionary) -> Dictionary:
+	var clean := {}
+	for key in raw:
+		if clean.size()>=MAX_EDITS:
+			break
+		if not key is String:
+			continue
+		var coords: PackedStringArray = key.split(":")
+		if coords.size()!=2 or not coords[0].is_valid_int() or not coords[1].is_valid_int():
+			continue
+		var x := int(coords[0])
+		var z := int(coords[1])
+		if absi(x)>HALF or absi(z)>HALF or x%STEP!=0 or z%STEP!=0:
+			continue
+		if raw[key] is float or raw[key] is int:
+			clean[edit_key(x,z)] = clampf(float(raw[key]),-12,6)
+	return clean
+
+func vertex_height(x: float,z: float) -> float:
+	return height_at(x,z)+float(edits.get(edit_key(roundi(x),roundi(z)),0))
+
+func surface_height(x: float,z: float) -> float:
+	var x0 := floori(x/STEP)*STEP
+	var z0 := floori(z/STEP)*STEP
+	var u := (x-x0)/STEP
+	var v := (z-z0)/STEP
+	var a := vertex_height(x0,z0)
+	var b := vertex_height(x0+STEP,z0)
+	var c := vertex_height(x0,z0+STEP)
+	var d := vertex_height(x0+STEP,z0+STEP)
+	return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
+
+func river_sample(position: Vector3) -> Dictionary:
+	if absf(position.z)>HALF or absf(position.x-river_x(position.z))>5.8 or surface_height(position.x,position.z)>=WATER:
+		return {}
+	return {"level":WATER,"velocity":Vector3(cos(position.z*0.055)*0.44,0,1).normalized()*2.2}
+
+func mark_vertex(x: int,z: int) -> void:
+	# A vertex at a sector boundary belongs to both adjacent meshes.
+	var sx := floori(float(x)/SECTOR)*SECTOR
+	var sz := floori(float(z)/SECTOR)*SECTOR
+	for dx in [0,-SECTOR] if x%SECTOR==0 else [0]:
+		for dz in [0,-SECTOR] if z%SECTOR==0 else [0]:
+			var key := Vector2i(sx+int(dx),sz+int(dz))
+			if sectors.has(key):
+				dirty[key] = true
+
+func sculpt(center: Vector3,radius: float,amount: float) -> bool:
+	var changed := false
+	for x in range(maxi(-HALF,ceili((center.x-radius)/STEP)*STEP),mini(HALF,floori((center.x+radius)/STEP)*STEP)+1,STEP):
+		for z in range(maxi(-HALF,ceili((center.z-radius)/STEP)*STEP),mini(HALF,floori((center.z+radius)/STEP)*STEP)+1,STEP):
+			# Protect the separate cave structure and its portals.
+			if x>=16 and x<=64 and absf(z)<9:
+				continue
+			var dist := Vector2(x-center.x,z-center.z).length()
+			if dist>=radius:
+				continue
+			var key := edit_key(x,z)
+			var old := float(edits.get(key,0))
+			var next := clampf(old+amount*(1.0-dist/radius),-12,6)
+			if not is_equal_approx(old,next):
+				edits[key] = next
+				mark_vertex(x,z)
+				changed = true
+	return changed
+
+func flush_edits(limit: int = 4) -> void:
+	var keys := dirty.keys()
+	for i in mini(limit,keys.size()):
+		var key: Vector2i = keys[i]
+		dirty.erase(key)
+		build_sector(key.x,key.y)
+	# Re-seat props on the updated terrain; no extra simulated rigid bodies.
+	if not keys.is_empty():
+		for body in scenery.values():
+			var shape: BoxShape3D = body.get_child(0).shape
+			body.position.y = surface_height(body.position.x,body.position.z)+shape.size.y*0.5

@@ -70,12 +70,13 @@ const ITEMS = {
 	"ground": {"name":"Terra elétrico", "size":Vector3(0.32,0.16,0.32), "mass":0.1, "color":Color("#71818d")},
 	"capacitor": {"name":"Capacitor", "size":Vector3(0.35,0.55,0.35), "mass":0.2, "color":Color("#607787")},
 	"transistor": {"name":"Transistor controlado", "size":Vector3(0.48,0.28,0.35), "mass":0.2, "color":Color("#58636c")},
-	"controller": {"name":"Controlador programável", "size":Vector3(0.8,0.3,0.55), "mass":0.4, "color":Color("#66857e")}
+	"controller": {"name":"Controlador programável", "size":Vector3(0.8,0.3,0.55), "mass":0.4, "color":Color("#66857e")},
+	"drill": {"name":"Broca de escavação", "size":Vector3(0.8,1.3,0.8), "mass":2.5, "color":Color("#b2a17e")}
 
 }
 
 static func rotor(kind: String) -> bool:
-	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank"]
+	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank", "drill"]
 
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04
@@ -146,7 +147,7 @@ static func gear_mesh(parent: Node3D, teeth: int, pitch: float = 0.04, thickness
 
 const GROUPS = {
 	"Estrutura": ["block","beam","plate","tube","weight"],
-	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper"],
+	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper","drill"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode","circuit_node","ground","capacitor","transistor"],
 	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter","controller"],

@@ -70,3 +70,7 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Rio localizado com nível, corrente, empuxo e arrasto aproximados. Não é simulação volumétrica de água.
 - Destruição opcional por impactos reportados pelo motor físico, resistência ajustável, remoção de conexões e juntas da peça quebrada, detritos limitados a 24 com duração de 6 s, cenário destrutível e ferramenta Demolir. Reset restaura o estado anterior à simulação; dano de cenário salvo. Terreno e caverna estáticos ainda não escaváveis. Regeração de vegetação/rochas por semente.
 - Testes de setores, rio, abertura de caverna, destruição e restauração. Desempenho, navegabilidade e impactos reais exigem teste no aparelho.
+
+## Escavação 1.5.0-dev
+- Pincel de escavação/aterro no vale, raio 2–8 m e profundidade por toque configurável. Alturas em grade de 2 m, desnível máximo de −12/+6 m; reconstrói somente setores afetados, incluindo fronteiras, malhas e colisões. A caverna original é protegida. Não permite túneis arbitrários nem overhangs (heightfield, não voxels).
+- Broca rotativa conectável a transmissões, raio/taxa configuráveis, exige RPM e torque e contato com terreno por raio; até duas brocas processadas a cada 250 ms. Alterações persistem, reset da simulação restaura terreno anterior. Rio considera altura editada; sem propagação volumétrica da água. 71 tipos de peças.

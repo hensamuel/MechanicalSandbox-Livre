@@ -125,6 +125,11 @@ var terrain_root: Node3D
 var floor_body: StaticBody3D
 var valley
 var valley_seed := 2026
+var terrain_brush_radius := 4.0
+var terrain_brush_depth := 1.0
+var terrain_brush_raise := false
+var terrain_update_timer := 0.0
+var drill_cursor := 0
 var destruction_enabled := false
 var destruction := Destruction.new()
 var impacts: Array[Dictionary] = []
@@ -349,7 +354,7 @@ func make_ui() -> void:
 	button(mode_bar,"Desfazer",undo)
 	button(mode_bar,"Refazer",redo)
 	build_menu = add_menu(mode_bar,"Construção",[
-		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],["Pintura",open_paint],["Prévia de colocação",toggle_placement_preview],["Demolir",choose_tool.bind("demolish")],
+		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],["Pintura",open_paint],["Prévia de colocação",toggle_placement_preview],["Demolir",choose_tool.bind("demolish")],["Escavar / aterrar",open_sculpt],
 		["Orbitar/mover",func(): pan = not pan; message("Arrasto: mover" if pan else "Arrasto: orbitar")]])
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
@@ -413,7 +418,7 @@ func refresh_ui() -> void:
 		build_menu.disabled = running
 	for key in active_buttons:
 		active_buttons[key].set_pressed_no_signal(key == item and tool == "place")
-	var modes := {"place":"construir","select":"selecionar","link":"conectar","paint":"pintar","demolish":"demolir"}
+	var modes := {"place":"construir","select":"selecionar","link":"conectar","paint":"pintar","demolish":"demolir","sculpt":"terreno"}
 	mode_button.text = "Modo: " + modes[tool]
 	link_button.text = LINK_NAMES[link_kind]
 	teeth_button.text = "%d dentes" % tooth_count
@@ -548,6 +553,15 @@ func tap(pos: Vector2) -> void:
 		return
 	var body = hit.collider
 	var part = body if body is Part else null
+	if tool=="sculpt" and not running:
+		if is_instance_valid(valley) and body.has_meta("editable_terrain"):
+			checkpoint()
+			if valley.sculpt(hit.position,terrain_brush_radius,terrain_brush_depth*(1 if terrain_brush_raise else -1)):
+				valley.flush_edits(16)
+				recovery_dirty = true
+			else:
+				message("Área protegida ou limite de escavação.")
+		return
 	if tool=="demolish" and not running:
 		if part!=null:
 			checkpoint()
@@ -712,6 +726,12 @@ func _physics_process(delta: float) -> void:
 		consume_impacts()
 		destruction.tick(self,delta)
 	network.solve(parts,running,delta,channels)
+	if running and terrain_mode==4 and is_instance_valid(valley):
+		terrain_update_timer += delta
+		if terrain_update_timer>=0.25:
+			update_drills(terrain_update_timer)
+			terrain_update_timer = 0.0
+			valley.flush_edits(4)
 	if running:
 		update_servo_joints()
 		for part in parts.values():
@@ -829,7 +849,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"destruction":destruction_enabled,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"destruction":destruction_enabled,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -889,7 +909,7 @@ func restore_world(data) -> void:
 	world_gravity = clampf(float(data.get("gravity",9.8)),0,30)
 	valley_seed = clampi(int(data.get("valley_seed",2026)),0,2147483647)
 	destruction_enabled = bool(data.get("destruction",false))
-	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}))
+	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
 		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
@@ -918,6 +938,8 @@ func restore_world(data) -> void:
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
 		part.motor_torque = clampf(float(row.get("motor_torque",80)),1,250)
 		part.durability = clampf(float(row.get("durability",100)),10,1000)
+		part.drill_radius = clampf(float(row.get("drill_radius",2.4)),2.0,5.0)
+		part.drill_rate = clampf(float(row.get("drill_rate",0.6)),0.1,2.0)
 		part.health = clampf(float(row.get("health",part.durability)),0.01,part.durability)
 		part.internal_resistance = clampf(float(row.get("internal_resistance",0.1)),0.02,20)
 		part.capacitance = clampf(float(row.get("capacitance",0.1)),0.001,10)
@@ -1037,6 +1059,8 @@ func duplicate_selected() -> void:
 	copy.gear_ratio = source.gear_ratio
 	copy.motor_torque = source.motor_torque
 	copy.durability = source.durability
+	copy.drill_radius = source.drill_radius
+	copy.drill_rate = source.drill_rate
 	copy.health = source.health
 	copy.internal_resistance = source.internal_resistance
 	copy.capacitance = source.capacitance
@@ -1283,6 +1307,9 @@ func open_properties() -> void:
 			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
 			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
+	if part.kind=="drill":
+		property_number("Raio de escavação (m)",2,5,part.drill_radius,0.25,func(v): part.drill_radius = v)
+		property_number("Taxa de escavação (m/s)",0.1,2,part.drill_rate,0.1,func(v): part.drill_rate = v)
 	if part.kind=="motor":
 		property_number("Torque máximo (Nm)",1,250,part.motor_torque,1,func(v): part.motor_torque = v)
 		property_toggle("Reduzir RPM sob carga (experimental)",part.load_feedback,func(v): part.load_feedback = v)
@@ -2157,7 +2184,7 @@ func open_tool_picker() -> void:
 		return
 	property_dialog.title = "Ferramenta"
 	clear_property_box()
-	for entry in [["Construir","place"],["Selecionar","select"],["Conectar","link"],["Pintar","paint"],["Demolir","demolish"]]:
+	for entry in [["Construir","place"],["Selecionar","select"],["Conectar","link"],["Pintar","paint"],["Demolir","demolish"],["Escavar / aterrar","sculpt"]]:
 		button(property_box,entry[0],choose_tool.bind(entry[1]))
 	property_dialog.popup_centered()
 
@@ -2169,6 +2196,9 @@ func choose_tool(value: String) -> void:
 	property_dialog.hide()
 	if value=="paint":
 		open_paint()
+		return
+	if value=="sculpt":
+		open_sculpt()
 		return
 	refresh_ui()
 	message("Escolha origem e destino." if tool=="link" else "Toque em uma peça." if tool=="select" else "Toque no chão.")
@@ -2334,7 +2364,8 @@ func refresh_diagnostics() -> void:
 		lines.append("Nenhum aviso estrutural detectado.")
 	diagnostics_label.text = "\n".join(lines)
 
-func set_terrain(value: int,removed = {}) -> void:
+func set_terrain(value: int,removed = {},terrain_edits = {}) -> void:
+	terrain_update_timer = 0
 	terrain_mode = clampi(value,0,TestTerrain.NAMES.size()-1)
 	if is_instance_valid(valley):
 		terrain_root.remove_child(valley)
@@ -2349,7 +2380,7 @@ func set_terrain(value: int,removed = {}) -> void:
 	if terrain_mode==4:
 		valley = OpenValley.new()
 		terrain_root.add_child(valley)
-		valley.build(valley_seed,removed if removed is Dictionary else {})
+		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {})
 	else:
 		distance = minf(distance,60)
 
@@ -2793,7 +2824,7 @@ func remove_damaged_part(id: int,make_debris: bool) -> void:
 	refresh_ui()
 
 func apply_river_force(part) -> void:
-	var water := OpenValley.water_at(part.global_position)
+	var water: Dictionary = valley.river_sample(part.global_position) if is_instance_valid(valley) else {}
 	if water.is_empty():
 		return
 	var half: float = maxf(0.1,part.placement_half(Vector3.UP))
@@ -2812,8 +2843,9 @@ func regenerate_valley() -> void:
 		message("Pause no vale aberto para regerar os elementos.")
 		return
 	checkpoint()
+	var terrain_edits: Dictionary = valley.edits.duplicate(true)
 	valley_seed = (valley_seed+1)%2147483647
-	set_terrain(4)
+	set_terrain(4,{},terrain_edits)
 	recovery_dirty = true
 
 func open_landmarks() -> void:
@@ -2836,3 +2868,50 @@ func visit_landmark(index: int) -> void:
 	update_camera()
 	property_dialog.hide()
 	message("Câmera livre: "+OpenValley.LABELS[index])
+
+func open_sculpt() -> void:
+	if running or terrain_mode!=4:
+		message("Escavação disponível no vale aberto, em edição.")
+		return
+	property_dialog.title = "Escavar / aterrar terreno"
+	clear_property_box()
+	property_number("Raio do pincel (m)",2,8,terrain_brush_radius,0.5,func(v): terrain_brush_radius = v)
+	property_number("Profundidade por toque (m)",0.25,3,terrain_brush_depth,0.25,func(v): terrain_brush_depth = v)
+	property_toggle("Aterrar em vez de escavar",terrain_brush_raise,func(v): terrain_brush_raise = v)
+	var help := Label.new()
+	help.text = "Altera a malha e a colisão. Profundidade máxima: 12 m abaixo do terreno original; aterro máximo: 6 m. A caverna existente é protegida."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(help)
+	button(property_box,"Usar pincel",func():
+		tool = "sculpt"
+		link_start = null
+		multi_mode = false
+		property_dialog.hide()
+		refresh_ui()
+		message("Toque no terreno para alterar a altura."))
+	property_dialog.popup_centered()
+
+func update_drills(delta: float) -> void:
+	var drills := []
+	for part in parts.values():
+		if part.kind=="drill" and part.enabled and absf(part.rpm)>5 and part.available_torque>0.5:
+			drills.append(part)
+	if drills.is_empty():
+		return
+	# At most two drills per update, round robin to bound the cost.
+	for i in mini(2,drills.size()):
+		var part = drills[(drill_cursor+i)%drills.size()]
+		var axis: Vector3 = -part.global_basis.y.normalized()
+		var origin: Vector3 = part.global_position+axis*0.4*part.scale_factor
+		var ray := PhysicsRayQueryParameters3D.create(origin,origin+axis*1.2*part.scale_factor)
+		ray.exclude = [part.get_rid()]
+		ray.collision_mask = 1
+		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty() or not hit.collider.has_meta("editable_terrain"):
+			continue
+		var amount: float = part.drill_rate*delta*clampf(absf(part.rpm)/120.0,0.1,2.0)*clampf(part.available_torque/20.0,0.1,1.0)
+		if valley.sculpt(hit.position,part.drill_radius,-amount):
+			recovery_dirty = true
+			if not part.freeze:
+				part.apply_central_force(-axis*minf(part.available_torque,50.0))
+	drill_cursor = (drill_cursor+2)%drills.size()

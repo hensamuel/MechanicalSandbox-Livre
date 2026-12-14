@@ -38,6 +38,8 @@ var available_torque := 0.0
 var delivered_torque := 0.0
 signal impact_report(part_id: int,other: Object,impulse: float)
 var durability := 100.0
+var drill_radius := 2.4
+var drill_rate := 0.6
 var health := 100.0
 var impact_enabled := false
 var impact_cooldown := 0.0
@@ -152,6 +154,24 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
+		"drill":
+			Catalog.box(self,Vector3(0.68,0.35,0.68),Color("#59636e"),Vector3(0,0.48,0))
+			Catalog.cylinder(spin,0.15,1.0,data.color)
+			var cone := CylinderMesh.new()
+			cone.top_radius = 0.28
+			cone.bottom_radius = 0.025
+			cone.height = 0.45
+			cone.radial_segments = 16
+			var tip := MeshInstance3D.new()
+			tip.mesh = cone
+			tip.material_override = Catalog.material(data.color)
+			tip.position.y = -0.52
+			spin.add_child(tip)
+			for i in 24:
+				var angle := TAU*2.0*float(i)/24.0
+				var tooth := Catalog.box(spin,Vector3(0.23,0.055,0.12),Color("#c5cbd1"))
+				tooth.position = Vector3(cos(angle)*0.24,-0.32+float(i)/24.0*0.85,sin(angle)*0.24)
+				tooth.rotation.y = -angle
 		"gear", "sprocket":
 			Catalog.gear_mesh(spin, teeth)
 		"bevel":
@@ -490,7 +510,7 @@ func serialize() -> Dictionary:
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
 		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio,"tooth_pitch":tooth_pitch,"gear_thickness":gear_thickness,
-		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,
+		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,"drill_radius":drill_radius,"drill_rate":drill_rate,
 		"internal_resistance":internal_resistance,"capacitance":capacitance,"cap_voltage":cap_voltage,
 		"program":program,"load_feedback":load_feedback, "worm_starts":worm_starts, "linear_travel":linear_travel,
 		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,

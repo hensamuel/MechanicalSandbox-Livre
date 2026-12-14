@@ -416,5 +416,33 @@ func run() -> void:
 	ok = check(world.terrain_mode==4 and not world.valley.scenery.has(key14) and float(world.valley.damage[key14])==1.0,"destruição de cenário persistente") and ok
 	world.visit_landmark(3)
 	ok = check(world.camera_mode==1 and world.free_position.x==40,"exploração de caverna") and ok
+	world.clear_world()
+	world.set_terrain(4)
+	var ground_before: float = world.valley.surface_height(0,0)
+	ok = check(world.valley.sculpt(Vector3.ZERO,4,-2),"escavação modifica dados") and ok
+	ok = check(world.valley.dirty.size()==4,"vértice compartilhado invalida quatro setores") and ok
+	world.valley.flush_edits(16)
+	ok = check(world.valley.sector_count==64 and is_equal_approx(world.valley.surface_height(0,0),ground_before-2),"reconstrução de setores") and ok
+	await physics_frame
+	await physics_frame
+	var ray15 := PhysicsRayQueryParameters3D.create(Vector3(0,10,0),Vector3(0,-15,0),1)
+	var hit15 := world.get_world_3d().direct_space_state.intersect_ray(ray15)
+	ok = check(not hit15.is_empty() and absf(float(hit15.get("position",Vector3.ZERO).y)-(ground_before-2))<0.1,"colisão acompanha escavação") and ok
+	var saved15: Dictionary = world.world_data()
+	world.restore_world(saved15)
+	ok = check(is_equal_approx(world.valley.surface_height(0,0),ground_before-2),"escavação persistente") and ok
+	ok = check(not world.valley.sculpt(Vector3(40,0,0),2,-2),"caverna protegida") and ok
+	var cell15 = world.spawn("battery",Vector3(5,2,0))
+	var motor15 = world.spawn("motor",Vector3(3,2,0))
+	var drill15 = world.spawn("drill",Vector3(0,ground_before-1.25,0))
+	drill15.anchored = true
+	world.network.connect_parts(cell15,motor15,"wire")
+	ok = check(world.network.connect_parts(motor15,drill15,"shaft").is_empty(),"broca recebe transmissão") and ok
+	world.toggle_run()
+	for i in 20:
+		await physics_frame
+	ok = check(drill15.rpm>5 and drill15.available_torque>0 and world.valley.surface_height(0,0)<ground_before-2,"broca escava por rotação") and ok
+	world.reset_run()
+	ok = check(is_equal_approx(world.valley.surface_height(0,0),ground_before-2),"reset desfaz escavação da simulação") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
