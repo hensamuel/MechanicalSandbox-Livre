@@ -497,5 +497,39 @@ func run() -> void:
 	world.excavate_voxel(Quarry.cell_center(c17+Vector3i.RIGHT)+Vector3.UP,Vector3.UP,true)
 	world.reset_run()
 	ok = check(world.valley.quarry.occupied(c17+Vector3i.RIGHT) and world.parts.size()==1,"reset da mineração") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var battery18 = world.spawn("battery",Vector3(-3,1,0))
+	var grip18 = world.spawn("gripper",Vector3(0,1.6,0))
+	grip18.anchored = true
+	grip18.channel = 1
+	var cargo18 = world.spawn("rubble",Vector3(0,0.8,0))
+	var bucket18 = world.spawn("bucket",Vector3(6,1,0))
+	ok = check(bucket18.cargo_shapes.size()==4,"caçamba com colisões separadas") and ok
+	bucket18.apply_scale(2)
+	ok = check(is_equal_approx(bucket18.cargo_shapes[0].shape.size.y,1.34),"escala da caçamba") and ok
+	ok = check(world.network.connect_parts(battery18,grip18,"wire").is_empty(),"alimentação da garra") and ok
+	world.channels[0] = 1.0
+	world.toggle_run()
+	grip18.grip_closed = 1
+	world.network.solve(world.parts,true,0.016,world.channels)
+	world.handling.tick(world.parts,world.network.links,0.016,world.world_gravity)
+	ok = check(world.handling.grips.get(grip18.uid,-1)==cargo18.uid,"garra captura carga livre") and ok
+	world.channels[0] = 0
+	world.network.solve(world.parts,true,0.016,world.channels)
+	world.handling.tick(world.parts,world.network.links,0.016,world.world_gravity)
+	ok = check(world.handling.grips.is_empty(),"garra solta ao desligar") and ok
+	world.toggle_run()
+	var motor18 = world.spawn("motor",Vector3(-4,2,4))
+	var belt18 = world.spawn("conveyor",Vector3(0,1,4))
+	ok = check(world.network.connect_parts(battery18,motor18,"wire").is_empty() and world.network.connect_parts(motor18,belt18,"shaft").is_empty(),"transmissão da esteira") and ok
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	ok = check(belt18.rpm>0 and belt18.available_torque>0,"esteira recebe torque") and ok
+	world.toggle_run()
+	world.set_terrain(4)
+	var lake18: Dictionary = world.valley.river_sample(Vector3(62,-1,-42))
+	ok = check(not lake18.is_empty() and lake18.velocity==Vector3.ZERO and world.valley.surface_height(62,-42)<float(lake18.level),"lago com leito e água parada") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

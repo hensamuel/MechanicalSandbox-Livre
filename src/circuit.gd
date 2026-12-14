@@ -1,8 +1,8 @@
 extends RefCounted
 ## Circuito CC com dois terminais, condutâncias nodais e referência comum.
 ## Capacitores por Euler implícito; diodos por aproximação linear iterativa.
-const COMPONENTS = ["battery","generator","resistor","switch","fuse","relay","diode","capacitor","transistor","motor","servo","lamp","led","thruster","piston","pump","compressor"]
-const LOADS = ["motor","servo","lamp","led","thruster","piston","pump","compressor"]
+const COMPONENTS = ["battery","generator","resistor","switch","fuse","relay","diode","capacitor","transistor","motor","servo","lamp","led","thruster","piston","pump","compressor","gripper"]
+const LOADS = ["motor","servo","lamp","led","thruster","piston","pump","compressor","gripper"]
 const NODE_KINDS = ["circuit_node","ground"]
 const PORTS = ["terminal_p","terminal_n"]
 const MAX_NODES = 32

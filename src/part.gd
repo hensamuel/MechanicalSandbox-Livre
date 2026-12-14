@@ -40,6 +40,15 @@ signal impact_report(part_id: int,other: Object,impulse: float)
 var durability := 100.0
 var drill_radius := 2.4
 var drill_rate := 0.6
+var grip_reach := 0.9
+var grip_force := 180.0
+var cargo_limit := 12.0
+var grip_closed := 0.0
+var grip_jaws: Array[Node3D] = []
+var conveyor_slats: Array[Node3D] = []
+var conveyor_phase := 0.0
+var cargo_shapes: Array[CollisionShape3D] = []
+var cargo_base_sizes: Array[Vector3] = []
 var health := 100.0
 var impact_enabled := false
 var impact_cooldown := 0.0
@@ -154,6 +163,32 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
+		"gripper":
+			Catalog.box(self,size,data.color)
+			for side in [-1,1]:
+				var jaw := Node3D.new()
+				spin.add_child(jaw)
+				jaw.position = Vector3(side*0.32,-0.18,0)
+				Catalog.box(jaw,Vector3(0.13,0.65,0.18),Color("#9cabb5"),Vector3(0,-0.30,0))
+				Catalog.box(jaw,Vector3(0.24,0.12,0.18),Color("#c1c9cf"),Vector3(-side*0.08,-0.59,0))
+				grip_jaws.append(jaw)
+		"bucket":
+			shape_node.position = Vector3(0,-0.33,0)
+			var base := BoxShape3D.new()
+			base.size = Vector3(1.4,0.19,1.5)
+			shape_node.shape = base
+			base_shape = base.duplicate()
+			Catalog.box(self,base.size,data.color,shape_node.position)
+			for side in [-1,1]:
+				add_cargo_wall(Vector3(0.12,0.67,1.5),Vector3(side*0.64,0.08,0),data.color)
+			add_cargo_wall(Vector3(1.16,0.67,0.12),Vector3(0,0.08,0.69),data.color)
+			add_cargo_wall(Vector3(1.16,0.20,0.12),Vector3(0,-0.18,-0.69),Color("#c1ad80"))
+		"conveyor":
+			Catalog.box(self,Vector3(1.2,0.42,2.5),data.color)
+			Catalog.box(self,Vector3(1.04,0.12,2.42),Color("#343c43"),Vector3(0,0.20,0))
+			for i in 12:
+				var slat := Catalog.box(spin,Vector3(1.0,0.035,0.07),Color("#89969d"),Vector3(0,0.278,-1.1+i*0.2))
+				conveyor_slats.append(slat)
 		"rubble":
 			var rock := BoxMesh.new()
 			rock.size = size
@@ -440,7 +475,15 @@ func set_running(active: bool) -> void:
 		angular_velocity = Vector3.ZERO
 
 func animate(delta: float) -> void:
-	if kind == "servo":
+	if kind == "gripper":
+		for i in grip_jaws.size():
+			var side := -1.0 if i==0 else 1.0
+			grip_jaws[i].rotation.z = side*lerpf(0.65,-0.24,grip_closed)
+	elif kind == "conveyor":
+		conveyor_phase = fposmod(conveyor_phase+rpm*TAU/60.0*0.18*delta,2.4)
+		for i in conveyor_slats.size():
+			conveyor_slats[i].position.z = 1.2-fposmod(i*0.2+conveyor_phase,2.4)
+	elif kind == "servo":
 		spin.rotation.y = servo_angle
 	elif kind == "rack":
 		spin.position.z = linear_position
@@ -497,8 +540,12 @@ func apply_dimensions(value: Vector3) -> void:
 	for node in get_children():
 		if node is Node3D:
 			node.position = base_positions.get(node,Vector3.ZERO)*dimensions
-			if node != shape_node:
+			if node != shape_node and not node in cargo_shapes:
 				node.scale = dimensions
+	for i in cargo_shapes.size():
+		var wall := BoxShape3D.new()
+		wall.size = cargo_base_sizes[i]*dimensions
+		cargo_shapes[i].shape = wall
 	var shape: Shape3D = base_shape.duplicate()
 	if shape is BoxShape3D:
 		shape.size *= dimensions
@@ -517,7 +564,7 @@ func serialize() -> Dictionary:
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
 		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio,"tooth_pitch":tooth_pitch,"gear_thickness":gear_thickness,
-		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,"drill_radius":drill_radius,"drill_rate":drill_rate,
+		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,"drill_radius":drill_radius,"drill_rate":drill_rate,"grip_reach":grip_reach,"grip_force":grip_force,"cargo_limit":cargo_limit,
 		"internal_resistance":internal_resistance,"capacitance":capacitance,"cap_voltage":cap_voltage,
 		"program":program,"load_feedback":load_feedback, "worm_starts":worm_starts, "linear_travel":linear_travel,
 		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
@@ -584,6 +631,8 @@ func paint_meshes(node: Node,color: Color) -> void:
 		paint_meshes(child,color)
 
 func placement_half(normal: Vector3) -> float:
+	if kind=="bucket":
+		return (global_basis.transposed()*normal).abs().dot(Vector3(0.7,0.425,0.75)*dimensions)
 	var shape: Shape3D = shape_node.shape
 	var axis := (global_basis*shape_node.basis).transposed()*normal
 	if shape is BoxShape3D:
@@ -647,3 +696,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if strongest>maxf(8.0,mass*2.5):
 		impact_cooldown = 0.22
 		impact_report.emit(uid,other,strongest)
+
+func add_cargo_wall(size: Vector3,offset: Vector3,color: Color) -> void:
+	var node := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	node.shape = box
+	node.position = offset
+	add_child(node)
+	cargo_shapes.append(node)
+	cargo_base_sizes.append(size)
+	Catalog.box(self,size,color,offset)

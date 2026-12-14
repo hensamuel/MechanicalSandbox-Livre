@@ -14,6 +14,7 @@ const CatalogPreview = preload("res://src/catalog_preview.gd")
 const CatalogPreferences = preload("res://src/catalog_preferences.gd")
 const OpenValley = preload("res://src/open_valley.gd")
 const Destruction = preload("res://src/destruction.gd")
+const Handling = preload("res://src/material_handling.gd")
 const Explorer = preload("res://src/explorer.gd")
 const Weather = preload("res://src/weather.gd")
 const SAVE_PATH = "user://workshop.json"
@@ -137,6 +138,7 @@ var grab_id := -1
 var grab_range := 2.5
 var grab_button: Button
 var mining_drop := true
+var handling := Handling.new()
 var destruction_enabled := false
 var destruction := Destruction.new()
 var impacts: Array[Dictionary] = []
@@ -731,6 +733,7 @@ func delete_selected() -> void:
 	refresh_ui()
 
 func toggle_run() -> void:
+	handling.clear()
 	release_grab()
 	voxel_progress.clear()
 	hide_ghost()
@@ -769,6 +772,8 @@ func _physics_process(delta: float) -> void:
 		check_joint_strain()
 		destruction.tick(self,delta)
 	network.solve(parts,running,delta,channels)
+	if running:
+		handling.tick(parts,network.links,delta,world_gravity)
 	if running and terrain_mode==4 and is_instance_valid(valley):
 		terrain_update_timer += delta
 		if terrain_update_timer>=0.25:
@@ -857,6 +862,7 @@ func _process(delta: float) -> void:
 			line_mesh.surface_end()
 
 func clear_world() -> void:
+	handling.clear()
 	release_grab()
 	voxel_progress.clear()
 	impacts.clear()
@@ -992,6 +998,9 @@ func restore_world(data) -> void:
 		part.durability = clampf(float(row.get("durability",100)),10,1000)
 		part.drill_radius = clampf(float(row.get("drill_radius",2.4)),2.0,5.0)
 		part.drill_rate = clampf(float(row.get("drill_rate",0.6)),0.1,2.0)
+		part.grip_reach = clampf(float(row.get("grip_reach",0.9)),0.3,2.0)
+		part.grip_force = clampf(float(row.get("grip_force",180)),10,500)
+		part.cargo_limit = clampf(float(row.get("cargo_limit",12)),1,30)
 		part.health = clampf(float(row.get("health",part.durability)),0.01,part.durability)
 		part.internal_resistance = clampf(float(row.get("internal_resistance",0.1)),0.02,20)
 		part.capacitance = clampf(float(row.get("capacitance",0.1)),0.001,10)
@@ -1113,6 +1122,9 @@ func duplicate_selected() -> void:
 	copy.durability = source.durability
 	copy.drill_radius = source.drill_radius
 	copy.drill_rate = source.drill_rate
+	copy.grip_reach = source.grip_reach
+	copy.grip_force = source.grip_force
+	copy.cargo_limit = source.cargo_limit
 	copy.health = source.health
 	copy.internal_resistance = source.internal_resistance
 	copy.capacitance = source.capacitance
@@ -1366,6 +1378,10 @@ func open_properties() -> void:
 			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
 			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
+	if part.kind=="gripper":
+		property_number("Alcance da garra (m)",0.3,2,part.grip_reach,0.05,func(v): part.grip_reach = v)
+		property_number("Força de retenção (N)",10,500,part.grip_force,5,func(v): part.grip_force = v)
+		property_number("Carga máxima (kg)",1,30,part.cargo_limit,1,func(v): part.cargo_limit = v)
 	if part.kind=="drill":
 		property_number("Raio de escavação (m)",2,5,part.drill_radius,0.25,func(v): part.drill_radius = v)
 		property_number("Taxa de escavação (m/s)",0.1,2,part.drill_rate,0.1,func(v): part.drill_rate = v)

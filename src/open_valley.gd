@@ -6,8 +6,11 @@ const HALF = 96
 const SECTOR = 24
 const STEP = 2
 const WATER = -0.35
-const LANDMARKS = [Vector3(0,1,0),Vector3(-19,1,0),Vector3(18,1,0),Vector3(40,1,0),Vector3(64,1,25),Vector3(21,2,35)]
-const LABELS = ["Área de construção","Margem do rio","Entrada da caverna","Interior da caverna","Colinas","Mina volumétrica"]
+const LAKE_CENTER = Vector2(62,-42)
+const LAKE_RADIUS = Vector2(16,12)
+const LAKE_LEVEL = -0.1
+const LANDMARKS = [Vector3(0,1,0),Vector3(-19,1,0),Vector3(18,1,0),Vector3(40,1,0),Vector3(64,1,25),Vector3(21,2,35),Vector3(62,1,-28)]
+const LABELS = ["Área de construção","Margem do rio","Entrada da caverna","Interior da caverna","Colinas","Mina volumétrica","Lago"]
 var scenery := {}
 var damage := {}
 var terrain_material: StandardMaterial3D
@@ -32,9 +35,17 @@ static func height_at(x: float,z: float) -> float:
 	var bank := absf(x-river_x(z))
 	if bank<11:
 		return lerpf(-2.5,hills,smoothstep(4.8,11.0,bank))
+	var lake := lake_ratio(x,z)
+	if lake<1.3:
+		return lerpf(-3.0,hills+hill,smoothstep(0.62,1.3,lake))
 	return hills+hill
 
+static func lake_ratio(x: float,z: float) -> float:
+	return ((Vector2(x,z)-LAKE_CENTER)/LAKE_RADIUS).length()
+
 static func water_at(position: Vector3) -> Dictionary:
+	if lake_ratio(position.x,position.z)<1.0 and height_at(position.x,position.z)<LAKE_LEVEL:
+		return {"level":LAKE_LEVEL,"velocity":Vector3.ZERO}
 	if absf(position.z)>HALF or absf(position.x-river_x(position.z))>5.8:
 		return {}
 	if height_at(position.x,position.z)>=WATER:
@@ -59,6 +70,7 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 		for z in range(-HALF,HALF,SECTOR):
 			build_sector(x,z)
 	build_river()
+	build_lake()
 	build_cave()
 	quarry = Quarry.new()
 	add_child(quarry)
@@ -68,7 +80,9 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 func terrain_vertex(surface: SurfaceTool,x: float,z: float) -> void:
 	var y := vertex_height(x,z)
 	var color := Color("#778e58")
-	if absf(x-river_x(z))<10:
+	if lake_ratio(x,z)<1.2:
+		color = Color("#a49a73") if y>LAKE_LEVEL else Color("#667b73")
+	elif absf(x-river_x(z))<10:
 		color = Color("#a49a73") if y>WATER else Color("#667b73")
 	elif x>23 and x<57 and absf(z)<15:
 		color = Color("#7f8075")
@@ -163,7 +177,7 @@ func build_scenery() -> void:
 	for i in 84:
 		var x := rng.randf_range(-88,88)
 		var z := rng.randf_range(-88,88)
-		if Vector2(x,z).length()<16 or absf(x-river_x(z))<12 or (x>15 and x<65 and absf(z)<13) or (x>=22 and x<=50 and z>=22 and z<=50):
+		if Vector2(x,z).length()<16 or absf(x-river_x(z))<12 or (x>15 and x<65 and absf(z)<13) or (x>=22 and x<=50 and z>=22 and z<=50) or lake_ratio(x,z)<1.25:
 			continue
 		var key := str(i)
 		var scale_value := rng.randf_range(0.7,1.5)
@@ -229,6 +243,8 @@ func surface_height(x: float,z: float) -> float:
 	return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
 
 func river_sample(position: Vector3) -> Dictionary:
+	if lake_ratio(position.x,position.z)<1.0 and surface_height(position.x,position.z)<LAKE_LEVEL:
+		return {"level":LAKE_LEVEL,"velocity":Vector3.ZERO}
 	if absf(position.z)>HALF or absf(position.x-river_x(position.z))>5.8 or surface_height(position.x,position.z)>=WATER:
 		return {}
 	return {"level":WATER,"velocity":Vector3(cos(position.z*0.055)*0.44,0,1).normalized()*2.2}
@@ -276,3 +292,20 @@ func flush_edits(limit: int = 4) -> void:
 
 static func quarry_area(x: float,z: float) -> bool:
 	return x>=24 and x<48 and z>=24 and z<48
+
+func build_lake() -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(water_material)
+	var center := Vector3(LAKE_CENTER.x,LAKE_LEVEL,LAKE_CENTER.y)
+	for i in 64:
+		var a := TAU*float(i)/64.0
+		var b := TAU*float(i+1)/64.0
+		surface.add_vertex(center)
+		surface.add_vertex(center+Vector3(cos(a)*LAKE_RADIUS.x,0,sin(a)*LAKE_RADIUS.y))
+		surface.add_vertex(center+Vector3(cos(b)*LAKE_RADIUS.x,0,sin(b)*LAKE_RADIUS.y))
+	surface.generate_normals()
+	var visual := MeshInstance3D.new()
+	visual.name = "Lago"
+	visual.mesh = surface.commit()
+	add_child(visual)

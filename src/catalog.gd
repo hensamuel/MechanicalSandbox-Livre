@@ -72,12 +72,15 @@ const ITEMS = {
 	"transistor": {"name":"Transistor controlado", "size":Vector3(0.48,0.28,0.35), "mass":0.2, "color":Color("#58636c")},
 	"controller": {"name":"Controlador programável", "size":Vector3(0.8,0.3,0.55), "mass":0.4, "color":Color("#66857e")},
 	"drill": {"name":"Broca de escavação", "size":Vector3(0.8,1.3,0.8), "mass":2.5, "color":Color("#b2a17e")},
-	"rubble": {"name":"Fragmento de rocha", "size":Vector3(0.55,0.48,0.60), "mass":3.0, "color":Color("#969187")}
+	"rubble": {"name":"Fragmento de rocha", "size":Vector3(0.55,0.48,0.60), "mass":3.0, "color":Color("#969187")},
+	"gripper": {"name":"Garra elétrica", "size":Vector3(0.9,0.35,0.65), "mass":2.0, "color":Color("#bca16e")},
+	"bucket": {"name":"Caçamba aberta", "size":Vector3(1.4,0.85,1.5), "mass":3.0, "color":Color("#b69b66")},
+	"conveyor": {"name":"Esteira transportadora", "size":Vector3(1.2,0.55,2.5), "mass":4.0, "color":Color("#697a85")}
 
 }
 
 static func rotor(kind: String) -> bool:
-	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank", "drill"]
+	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank", "drill", "conveyor"]
 
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04
@@ -148,7 +151,7 @@ static func gear_mesh(parent: Node3D, teeth: int, pitch: float = 0.04, thickness
 
 const GROUPS = {
 	"Estrutura": ["block","beam","plate","tube","weight","rubble"],
-	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper","drill"],
+	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper","drill","gripper","bucket","conveyor"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode","circuit_node","ground","capacitor","transistor"],
 	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter","controller"],

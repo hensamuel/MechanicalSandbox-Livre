@@ -76,3 +76,6 @@ Personagem explorável, ciclo de dia/noite, clima e juntas quebráveis. Terreno 
 
 ## Avanço 1.7.0-dev
 Mina volumétrica localizada, túneis e fragmentos físicos, ferramenta de interação manual, persistência e reset. Pendentes: garras/caçambas, lagos, streaming, estabilidade/deformação geológica, ergonomia e benchmark Android.
+
+## Avanço 1.8.0-dev
+Garra, caçamba, esteira transportadora e lago. Pendentes: streaming, estabilidade geológica, contato articulado real da garra, água dinâmica, benchmark Android.

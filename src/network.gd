@@ -22,7 +22,7 @@ func connect_parts(a, b, kind: String) -> String:
 		for edge in links:
 			if edge.kind in Circuit.PORTS and edge.a in [a.uid,b.uid]:
 				return "Componente com terminais: não misture os dois modelos."
-		if not a.kind in ["battery","switch","generator","resistor","fuse","relay","diode"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay","led","diode","pump","compressor"]:
+		if not a.kind in ["battery","switch","generator","resistor","fuse","relay","diode"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay","led","diode","pump","compressor","gripper"]:
 			return "Cabo: fonte/interruptor → consumidor."
 		if wire_reaches(b.uid,a.uid,{}):
 			return "Ciclo elétrico não suportado neste modelo."
@@ -47,7 +47,7 @@ func connect_parts(a, b, kind: String) -> String:
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
-		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor"]) or not b.kind in ["display","meter","voltmeter","torque_meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor"]:
+		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor"]) or not b.kind in ["display","meter","voltmeter","torque_meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","gripper"]:
 			return "Sinal: sensor, rotor, bateria ou interruptor → display."
 		if signal_reaches(b.uid,a.uid,{}):
 			return "Ciclo lógico não suportado."
@@ -263,9 +263,9 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			part.live_input = float(channels[clampi(part.channel-1,0,channels.size()-1)])
 		else:
 			part.live_input = 1.0
-		if inputs.has(id) and part.kind in ["motor","servo","thruster","piston","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic"]:
+		if inputs.has(id) and part.kind in ["motor","servo","thruster","piston","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","gripper"]:
 			part.live_input *= part.signal_in
-		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston","led","pump","compressor"] and part.enabled:
+		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston","led","pump","compressor","gripper"] and part.enabled:
 			powered[id] = true
 			var battery = parts[source]
 			if battery.kind in ["battery","generator"]:
