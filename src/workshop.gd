@@ -542,6 +542,7 @@ func tap(pos: Vector2) -> void:
 	var origin := camera.project_ray_origin(pos)
 	var direction := camera.project_ray_normal(pos)
 	var query := PhysicsRayQueryParameters3D.create(origin, origin+direction*(300.0 if terrain_mode==4 else 120.0))
+	query.collision_mask = 1
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
 		return
@@ -2654,6 +2655,7 @@ func update_ghost(pos: Vector2) -> void:
 		return
 	var origin := camera.project_ray_origin(pos)
 	var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(pos)*(300.0 if terrain_mode==4 else 120.0))
+	query.collision_mask = 1
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or (hit.collider is Part and not surface_place) or parts.size()>=MAX_PARTS:
 		hide_ghost()

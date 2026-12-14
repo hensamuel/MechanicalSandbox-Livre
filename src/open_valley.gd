@@ -148,10 +148,10 @@ func build_scenery() -> void:
 		if Vector2(x,z).length()<16 or absf(x-river_x(z))<12 or (x>15 and x<65 and absf(z)<13):
 			continue
 		var key := str(i)
+		var scale_value := rng.randf_range(0.7,1.5)
 		if float(damage.get(key,0))>=1:
 			continue
 		var y := height_at(x,z)
-		var scale_value := rng.randf_range(0.7,1.5)
 		var tree := i%3!=0
 		var size := Vector3(0.48,3.0,0.48)*scale_value if tree else Vector3(1.7,1.1,1.4)*scale_value
 		var body := solid(Vector3(x,y+size.y*0.5,z),size,Color("#796348") if tree else Color("#8e9188"))
