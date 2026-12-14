@@ -12,6 +12,8 @@ const TestTerrain = preload("res://src/test_terrain.gd")
 const JointSettings = preload("res://src/joint_settings.gd")
 const CatalogPreview = preload("res://src/catalog_preview.gd")
 const CatalogPreferences = preload("res://src/catalog_preferences.gd")
+const OpenValley = preload("res://src/open_valley.gd")
+const Destruction = preload("res://src/destruction.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
 const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −"}
@@ -120,6 +122,12 @@ var visual_time := 0.0
 var show_flow := true
 var terrain_mode := 0
 var terrain_root: Node3D
+var floor_body: StaticBody3D
+var valley
+var valley_seed := 2026
+var destruction_enabled := false
+var destruction := Destruction.new()
+var impacts: Array[Dictionary] = []
 var paint_color := Color("#9b86ce")
 var paint_material := 0
 var editing_joint_index := -1
@@ -186,6 +194,7 @@ func make_world() -> void:
 	light.shadow_enabled = false
 	add_child(light)
 	var floor := StaticBody3D.new()
+	floor_body = floor
 	add_child(floor)
 	floor.position.y = -0.25
 	Catalog.box(floor, Vector3(60,0.5,60), Color("#384251"))
@@ -292,7 +301,7 @@ func make_ui() -> void:
 	button(top,"Reset",reset_run)
 	add_menu(top,"Vista",[
 		["Alternar câmera",cycle_camera],["Configurar câmera",open_camera_settings],
-		["Câmera da peça",view_selected_camera],["Focar seleção",focus_selected],
+		["Câmera da peça",view_selected_camera],["Focar seleção",focus_selected],["Locais do vale",open_landmarks],
 		["Aproximar",zoom_by.bind(-2.0)],["Afastar",zoom_by.bind(2.0)]])
 	camera_mode_button = button(top,"Câmera: órbita",cycle_camera)
 	add_menu(top,"Controle",[
@@ -340,7 +349,7 @@ func make_ui() -> void:
 	button(mode_bar,"Desfazer",undo)
 	button(mode_bar,"Refazer",redo)
 	build_menu = add_menu(mode_bar,"Construção",[
-		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],["Pintura",open_paint],["Prévia de colocação",toggle_placement_preview],
+		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],["Pintura",open_paint],["Prévia de colocação",toggle_placement_preview],["Demolir",choose_tool.bind("demolish")],
 		["Orbitar/mover",func(): pan = not pan; message("Arrasto: mover" if pan else "Arrasto: orbitar")]])
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
@@ -404,7 +413,7 @@ func refresh_ui() -> void:
 		build_menu.disabled = running
 	for key in active_buttons:
 		active_buttons[key].set_pressed_no_signal(key == item and tool == "place")
-	var modes := {"place":"construir","select":"selecionar","link":"conectar","paint":"pintar"}
+	var modes := {"place":"construir","select":"selecionar","link":"conectar","paint":"pintar","demolish":"demolir"}
 	mode_button.text = "Modo: " + modes[tool]
 	link_button.text = LINK_NAMES[link_kind]
 	teeth_button.text = "%d dentes" % tooth_count
@@ -532,12 +541,21 @@ func tap(pos: Vector2) -> void:
 		return
 	var origin := camera.project_ray_origin(pos)
 	var direction := camera.project_ray_normal(pos)
-	var query := PhysicsRayQueryParameters3D.create(origin, origin+direction*120.0)
+	var query := PhysicsRayQueryParameters3D.create(origin, origin+direction*(300.0 if terrain_mode==4 else 120.0))
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
 		return
 	var body = hit.collider
 	var part = body if body is Part else null
+	if tool=="demolish" and not running:
+		if part!=null:
+			checkpoint()
+			remove_damaged_part(part.uid,false)
+		elif is_instance_valid(valley) and body.has_meta("scenery_id"):
+			checkpoint()
+			valley.damage_prop(str(body.get_meta("scenery_id")),1.0)
+			recovery_dirty = true
+		return
 	if tool=="paint" and not running:
 		if part!=null:
 			checkpoint()
@@ -595,6 +613,7 @@ func spawn(kind: String, p: Vector3, teeth: int = 12, id: int = -1):
 	part.position = p
 	add_child(part)
 	parts[id] = part
+	part.impact_report.connect(queue_impact)
 	refresh_ui()
 	return part
 
@@ -680,10 +699,17 @@ func toggle_run() -> void:
 				part.set_control(part.control_rest)
 	for part in parts.values():
 		part.set_running(running)
+		part.set_impact_reporting(running and destruction_enabled)
+	if not running:
+		impacts.clear()
+		destruction.clear(self)
 	refresh_ui()
 	message("Simulação ativa." if running else "Simulação pausada.")
 
 func _physics_process(delta: float) -> void:
+	if running:
+		consume_impacts()
+		destruction.tick(self,delta)
 	network.solve(parts,running,delta,channels)
 	if running:
 		update_servo_joints()
@@ -695,7 +721,9 @@ func _physics_process(delta: float) -> void:
 				var velocity: Vector3 = part.linear_velocity-wind
 				var forward: float = velocity.dot(part.global_basis.z)
 				part.apply_central_force(part.global_basis.y*minf(forward*forward*0.15,100.0))
-			if water_enabled and part.position.y < 1.0:
+			if terrain_mode==4:
+				apply_river_force(part)
+			elif water_enabled and part.position.y < 1.0:
 				var depth := clampf(1.0-float(part.position.y),0,1)
 				var buoyancy: float = 20.0 if part.kind == "float" else 3.0
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
@@ -760,6 +788,8 @@ func _process(delta: float) -> void:
 			line_mesh.surface_end()
 
 func clear_world() -> void:
+	impacts.clear()
+	destruction.clear(self)
 	hide_ghost()
 	end_gizmo()
 	touch_panel.release_all()
@@ -798,8 +828,8 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
-		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"destruction":destruction_enabled,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
@@ -856,7 +886,16 @@ func restore_world(data) -> void:
 	camera_orthographic = bool(view.get("ortho",false))
 	update_camera()
 	world_gravity = clampf(float(data.get("gravity",9.8)),0,30)
-	set_terrain(clampi(int(data.get("terrain",0)),0,3))
+	valley_seed = clampi(int(data.get("valley_seed",2026)),0,2147483647)
+	destruction_enabled = bool(data.get("destruction",false))
+	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}))
+	var view_target = view.get("target",[])
+	if view_target is Array and view_target.size()==3:
+		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
+	yaw = float(view.get("yaw",0.65))
+	pitch = clampf(float(view.get("pitch",0.72)),-1.45,1.45)
+	distance = clampf(float(view.get("distance",13)),1.5,140 if terrain_mode==4 else 60)
+	update_camera()
 	water_enabled = bool(data.get("water",false))
 	var w: Array = data.get("wind",[0,0,0])
 	wind = Vector3(w[0],w[1],w[2]) if w.size() == 3 else Vector3.ZERO
@@ -877,6 +916,8 @@ func restore_world(data) -> void:
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
 		part.motor_torque = clampf(float(row.get("motor_torque",80)),1,250)
+		part.durability = clampf(float(row.get("durability",100)),10,1000)
+		part.health = clampf(float(row.get("health",part.durability)),0.01,part.durability)
 		part.internal_resistance = clampf(float(row.get("internal_resistance",0.1)),0.02,20)
 		part.capacitance = clampf(float(row.get("capacitance",0.1)),0.001,10)
 		part.cap_voltage = clampf(float(row.get("cap_voltage",0)),-48,48)
@@ -994,6 +1035,8 @@ func duplicate_selected() -> void:
 	copy.bias = source.bias
 	copy.gear_ratio = source.gear_ratio
 	copy.motor_torque = source.motor_torque
+	copy.durability = source.durability
+	copy.health = source.health
 	copy.internal_resistance = source.internal_resistance
 	copy.capacitance = source.capacitance
 	copy.cap_voltage = source.cap_voltage
@@ -1225,6 +1268,7 @@ func open_properties() -> void:
 		else:
 			property_number("Escala",0.5,3,part.scale_factor,0.1,func(v): part.apply_scale(v))
 		property_number("Massa (kg)",0.1,1000,part.mass,0.1,func(v): part.mass = v)
+		property_number("Resistência a impactos",10,1000,part.durability,10,func(v): part.durability = v; part.health = v)
 		property_number("Atrito",0,1,part.surface_friction,0.05,func(v): part.surface_friction = v; part.apply_surface())
 		property_number("Elasticidade",0,1,part.surface_bounce,0.05,func(v): part.surface_bounce = v; part.apply_surface())
 		property_number("Rugosidade visual",0,1,0.8 if part.surface_roughness<0 else part.surface_roughness,0.05,func(v): part.surface_roughness = v; part.apply_surface())
@@ -1458,6 +1502,9 @@ func open_environment() -> void:
 			recovery_dirty = true)
 	terrain_picker.disabled = running
 	property_box.add_child(terrain_picker)
+	property_toggle("Destruição por impacto",destruction_enabled,set_destruction)
+	button(property_box,"Locais do vale",open_landmarks)
+	button(property_box,"Regerar vegetação e rochas",regenerate_valley)
 	property_number("Gravidade (m/s²)",0,30,world_gravity,0.1,func(v):
 		world_gravity = v
 		for part in parts.values():
@@ -1465,7 +1512,7 @@ func open_environment() -> void:
 	property_number("Vento X",-20,20,wind.x,0.5,func(v): wind.x = v)
 	property_number("Vento Z",-20,20,wind.z,0.5,func(v): wind.z = v)
 	var check := CheckButton.new()
-	check.text = "Água (modelo simplificado)"
+	check.text = "Água da oficina (vale possui rio próprio)"
 	check.button_pressed = water_enabled
 	check.toggled.connect(func(v): water_enabled = v)
 	property_box.add_child(check)
@@ -1653,7 +1700,7 @@ func zoom_by(amount: float) -> void:
 	elif camera_mode == 3:
 		return
 	else:
-		distance = clampf(distance+amount,1.5,60)
+		distance = clampf(distance+amount,1.5,140 if terrain_mode==4 else 60)
 	update_camera()
 
 func cycle_camera() -> void:
@@ -2043,7 +2090,7 @@ func handle_gizmo_input(event: InputEvent) -> bool:
 func set_performance(mode: int) -> void:
 	performance_mode = clampi(mode,0,1)
 	Engine.max_fps = 30 if performance_mode==0 else 60
-	grid_visual.visible = show_grid
+	grid_visual.visible = show_grid and terrain_mode!=4
 	links_visual.visible = show_links
 	if not show_links:
 		line_mesh.clear_surfaces()
@@ -2109,7 +2156,7 @@ func open_tool_picker() -> void:
 		return
 	property_dialog.title = "Ferramenta"
 	clear_property_box()
-	for entry in [["Construir","place"],["Selecionar","select"],["Conectar","link"],["Pintar","paint"]]:
+	for entry in [["Construir","place"],["Selecionar","select"],["Conectar","link"],["Pintar","paint"],["Demolir","demolish"]]:
 		button(property_box,entry[0],choose_tool.bind(entry[1]))
 	property_dialog.popup_centered()
 
@@ -2286,9 +2333,24 @@ func refresh_diagnostics() -> void:
 		lines.append("Nenhum aviso estrutural detectado.")
 	diagnostics_label.text = "\n".join(lines)
 
-func set_terrain(value: int) -> void:
+func set_terrain(value: int,removed = {}) -> void:
 	terrain_mode = clampi(value,0,TestTerrain.NAMES.size()-1)
+	if is_instance_valid(valley):
+		terrain_root.remove_child(valley)
+		valley.queue_free()
+		valley = null
 	TestTerrain.build(terrain_root,terrain_mode)
+	floor_body.visible = terrain_mode!=4
+	floor_body.collision_layer = 0 if terrain_mode==4 else 1
+	floor_body.collision_mask = 0 if terrain_mode==4 else 1
+	grid_visual.visible = show_grid and terrain_mode!=4
+	camera.far = 300 if terrain_mode==4 else 120
+	if terrain_mode==4:
+		valley = OpenValley.new()
+		terrain_root.add_child(valley)
+		valley.build(valley_seed,removed if removed is Dictionary else {})
+	else:
+		distance = minf(distance,60)
 
 func open_paint() -> void:
 	if running:
@@ -2591,7 +2653,7 @@ func update_ghost(pos: Vector2) -> void:
 		hide_ghost()
 		return
 	var origin := camera.project_ray_origin(pos)
-	var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(pos)*120)
+	var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(pos)*(300.0 if terrain_mode==4 else 120.0))
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or (hit.collider is Part and not surface_place) or parts.size()>=MAX_PARTS:
 		hide_ghost()
@@ -2642,6 +2704,133 @@ func open_live_properties() -> void:
 	property_dialog.title = "Inspeção da peça"
 	clear_property_box()
 	var info := Label.new()
-	info.text = "%s\nRPM: %.1f\nTensão: %.2f V\nCorrente: %.2f A\nTorque disponível: %.1f Nm\nPressão: %.1f kPa\nSinal: %.3f\nVelocidade linear: %.2f m/s" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure,selected.signal_in,selected.linear_velocity.length()]
+	info.text = "Integridade: %.0f / %.0f\n" % [selected.health,selected.durability] + "%s\nRPM: %.1f\nTensão: %.2f V\nCorrente: %.2f A\nTorque disponível: %.1f Nm\nPressão: %.1f kPa\nSinal: %.3f\nVelocidade linear: %.2f m/s" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure,selected.signal_in,selected.linear_velocity.length()]
 	property_box.add_child(info)
 	property_dialog.popup_centered()
+
+func set_destruction(value: bool) -> void:
+	destruction_enabled = value
+	impacts.clear()
+	for part in parts.values():
+		part.set_impact_reporting(running and value)
+	recovery_dirty = true
+
+func queue_impact(id: int,other: Object,impulse: float) -> void:
+	# Emissão durante integração: apenas acumula dados, sem alterar a cena física.
+	var other_id := -1
+	var scenery_id := ""
+	if is_instance_valid(other):
+		if other is Part:
+			other_id = other.uid
+		elif other.has_meta("scenery_id"):
+			scenery_id = str(other.get_meta("scenery_id"))
+	impacts.append({"id":id,"other":other_id,"scenery":scenery_id,"impulse":impulse})
+
+func consume_impacts() -> void:
+	if not destruction_enabled:
+		impacts.clear()
+		return
+	var damage_by_id := {}
+	var scenery_hits := {}
+	for hit in impacts:
+		var force: float = hit.impulse
+		for id in [hit.id,hit.other]:
+			if parts.has(id):
+				var amount := maxf(0,force-maxf(8.0,parts[id].mass*2.5))*0.65
+				damage_by_id[id] = maxf(float(damage_by_id.get(id,0)),amount)
+		if not str(hit.scenery).is_empty():
+			scenery_hits[hit.scenery] = maxf(float(scenery_hits.get(hit.scenery,0)),force/90.0)
+	impacts.clear()
+	for id in damage_by_id:
+		damage_part(id,float(damage_by_id[id]))
+	if is_instance_valid(valley):
+		for key in scenery_hits:
+			var result: Dictionary = valley.damage_prop(key,float(scenery_hits[key]))
+			if not result.is_empty():
+				destruction.burst(self,result.position,result.color,Vector3.ZERO)
+
+func damage_part(id: int,amount: float) -> void:
+	if not parts.has(id):
+		return
+	var part = parts[id]
+	part.health = maxf(0,part.health-amount)
+	if part.health<=0:
+		remove_damaged_part(id,running)
+
+func remove_damaged_part(id: int,make_debris: bool) -> void:
+	if not parts.has(id):
+		return
+	var part = parts[id]
+	var position: Vector3 = part.global_position
+	var velocity: Vector3 = part.linear_velocity
+	var color: Color = Color.html(part.finish_color) if Color.html_is_valid(part.finish_color) else Catalog.ITEMS[part.kind].color
+	if id==mounted_id or id==follow_id:
+		set_camera_mode(0)
+	if selected==part:
+		select_part(null)
+	selection_ids.erase(id)
+	if link_start==part:
+		link_start = null
+	# Remove somente as juntas que referenciam o corpo destruído.
+	for i in range(joints.size()-1,-1,-1):
+		var joint = joints[i]
+		if joint.get_node_or_null(joint.node_a)==part or joint.get_node_or_null(joint.node_b)==part:
+			remove_child(joint)
+			joint.queue_free()
+			joints.remove_at(i)
+	for i in range(servo_joints.size()-1,-1,-1):
+		if id in [servo_joints[i].a,servo_joints[i].b]:
+			servo_joints.remove_at(i)
+	network.remove(id)
+	parts.erase(id)
+	remove_child(part)
+	part.queue_free()
+	if make_debris:
+		destruction.burst(self,position,color,velocity)
+	recovery_dirty = true
+	refresh_ui()
+
+func apply_river_force(part) -> void:
+	var water := OpenValley.water_at(part.global_position)
+	if water.is_empty():
+		return
+	var half: float = maxf(0.1,part.placement_half(Vector3.UP))
+	var submerged := clampf((float(water.level)-part.global_position.y+half)/(2*half),0,1)
+	if submerged<=0:
+		return
+	var dimensions: Vector3 = Catalog.ITEMS[part.kind].size*part.dimensions
+	var volume := maxf(0.02,dimensions.x*dimensions.y*dimensions.z)
+	var lift := volume*(45.0 if part.kind=="float" else 8.0)*world_gravity
+	var current: Vector3 = water.velocity
+	var drag := (current-part.linear_velocity)*submerged*minf(12,volume*4)
+	part.apply_central_force(Vector3.UP*submerged*lift+drag)
+
+func regenerate_valley() -> void:
+	if running or terrain_mode!=4:
+		message("Pause no vale aberto para regerar os elementos.")
+		return
+	checkpoint()
+	valley_seed = (valley_seed+1)%2147483647
+	set_terrain(4)
+	recovery_dirty = true
+
+func open_landmarks() -> void:
+	if terrain_mode!=4:
+		message("Selecione Vale aberto em Ajustes → Ambiente.")
+		return
+	property_dialog.title = "Explorar vale"
+	clear_property_box()
+	for i in OpenValley.LABELS.size():
+		button(property_box,OpenValley.LABELS[i],visit_landmark.bind(i))
+	property_dialog.popup_centered()
+
+func visit_landmark(index: int) -> void:
+	if terrain_mode!=4:
+		return
+	set_camera_mode(1)
+	free_position = OpenValley.LANDMARKS[index]+Vector3(0,1,0)
+	yaw = -PI/2
+	pitch = 0
+	update_camera()
+	property_dialog.hide()
+	message("Câmera livre: "+OpenValley.LABELS[index])

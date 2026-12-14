@@ -393,5 +393,28 @@ func run() -> void:
 	world.open_home()
 	ok = check(world.home_panel.visible,"tela inicial") and ok
 	world.home_panel.hide()
+	world.clear_world()
+	world.set_terrain(4)
+	ok = check(world.valley.sector_count==64 and world.floor_body.collision_layer==0,"vale por setores e piso antigo desativado") and ok
+	var Valley = preload("res://src/open_valley.gd")
+	ok = check(Valley.height_at(Valley.river_x(0),0)<Valley.WATER and not Valley.water_at(Vector3(Valley.river_x(0),-1,0)).is_empty(),"rio com leito e corrente") and ok
+	ok = check(Valley.water_at(Vector3.ZERO).is_empty() and Valley.cave_open(22,0),"água localizada e entrada da caverna") and ok
+	var piece14 = world.spawn("block",Vector3(0,3,0))
+	var piece14b = world.spawn("beam",Vector3(2,3,0))
+	world.network.connect_parts(piece14,piece14b,"weld")
+	world.set_destruction(true)
+	world.toggle_run()
+	world.queue_impact(piece14.uid,null,250)
+	world.consume_impacts()
+	ok = check(world.parts.size()==1 and world.network.links.is_empty() and world.joints.is_empty() and world.destruction.debris.size()==4,"impacto destrói peça e remove junta") and ok
+	world.reset_run()
+	ok = check(world.parts.size()==2 and world.network.links.size()==1 and world.destruction.debris.is_empty(),"reset recupera montagem destruída") and ok
+	var key14: String = world.valley.scenery.keys()[0]
+	world.valley.damage_prop(key14,1.0)
+	var state14: Dictionary = world.world_data()
+	world.restore_world(state14)
+	ok = check(world.terrain_mode==4 and not world.valley.scenery.has(key14) and float(world.valley.damage[key14])==1.0,"destruição de cenário persistente") and ok
+	world.visit_landmark(3)
+	ok = check(world.camera_mode==1 and world.free_position.x==40,"exploração de caverna") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

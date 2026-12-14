@@ -64,3 +64,6 @@ Terrenos estáticos, pintura/material, juntas configuráveis e exemplo de veícu
 
 ## Avanço 1.3.0-dev
 Tela inicial, catálogo visual com prévia rotativa única, favoritos/recentes, colocação com fantasma e inspeção em execução. Próximos: testes de toque no aparelho, robustez de salvamentos, perfis de cenário e otimização medida.
+
+## Avanço 1.4.0-dev
+Vale aberto finito, rio com correnteza e empuxo, caverna atravessável, elementos de cenário destrutíveis, resistência e danos a peças com detritos limitados, persistência e exploração por câmera. Pendentes: terreno escavável/voxel, streaming de setores, cavernas ramificadas, água avançada, avatar opcional e benchmark físico Android.

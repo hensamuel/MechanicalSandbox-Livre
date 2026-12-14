@@ -1,0 +1,176 @@
+extends Node3D
+const Catalog = preload("res://src/catalog.gd")
+const SIZE = 192
+const HALF = 96
+const SECTOR = 24
+const STEP = 2
+const WATER = -0.35
+const LANDMARKS = [Vector3(0,1,0),Vector3(-19,1,0),Vector3(18,1,0),Vector3(40,1,0),Vector3(64,1,25)]
+const LABELS = ["Área de construção","Margem do rio","Entrada da caverna","Interior da caverna","Colinas"]
+var scenery := {}
+var damage := {}
+var terrain_material: StandardMaterial3D
+var water_material: StandardMaterial3D
+var sector_count := 0
+var seed_value := 2026
+
+static func river_x(z: float) -> float:
+	return -27.0+sin(z*0.055)*8.0
+
+static func height_at(x: float,z: float) -> float:
+	var dist := Vector2(x,z).length()
+	var hills := (sin(x*0.08)*cos(z*0.07)*2.7+sin(z*0.14+x*0.025)*1.3+2.0)*smoothstep(12,40,dist)
+	var hill := 8.0*maxf(0,1.0-absf(x-40)/20.0)*maxf(0,1.0-absf(z)/16.0)
+	if x>=16 and x<=64 and absf(z)<7:
+		hills = 0.0
+	var bank := absf(x-river_x(z))
+	if bank<11:
+		return lerpf(-2.5,hills,smoothstep(4.8,11.0,bank))
+	return hills+hill
+
+static func water_at(position: Vector3) -> Dictionary:
+	if absf(position.z)>HALF or absf(position.x-river_x(position.z))>5.8:
+		return {}
+	if height_at(position.x,position.z)>=WATER:
+		return {}
+	return {"level":WATER,"velocity":Vector3(cos(position.z*0.055)*0.44,0,1).normalized()*2.2}
+
+static func cave_open(x: float,z: float) -> bool:
+	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
+
+func build(seed_number: int,removed: Dictionary) -> void:
+	seed_value = seed_number
+	damage = removed.duplicate(true)
+	terrain_material = Catalog.material(Color.WHITE)
+	terrain_material.vertex_color_use_as_albedo = true
+	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	water_material = Catalog.material(Color(0.18,0.48,0.66,0.73))
+	water_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	water_material.roughness = 0.25
+	for x in range(-HALF,HALF,SECTOR):
+		for z in range(-HALF,HALF,SECTOR):
+			build_sector(x,z)
+	build_river()
+	build_cave()
+	build_scenery()
+
+func terrain_vertex(surface: SurfaceTool,x: float,z: float) -> void:
+	var y := height_at(x,z)
+	var color := Color("#778e58")
+	if absf(x-river_x(z))<10:
+		color = Color("#a49a73") if y>WATER else Color("#667b73")
+	elif x>23 and x<57 and absf(z)<15:
+		color = Color("#7f8075")
+	elif y>3.5:
+		color = Color("#879078")
+	var variation := sin(x*0.18+z*0.27)*0.035
+	surface.set_color(color.lightened(maxf(0,variation)).darkened(maxf(0,-variation)))
+	surface.add_vertex(Vector3(x,y,z))
+
+func build_sector(sx: int,sz: int) -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(terrain_material)
+	for x in range(sx,sx+SECTOR,STEP):
+		for z in range(sz,sz+SECTOR,STEP):
+			if cave_open(x+STEP*0.5,z+STEP*0.5):
+				continue
+			terrain_vertex(surface,x,z)
+			terrain_vertex(surface,x+STEP,z)
+			terrain_vertex(surface,x,z+STEP)
+			terrain_vertex(surface,x+STEP,z)
+			terrain_vertex(surface,x+STEP,z+STEP)
+			terrain_vertex(surface,x,z+STEP)
+	surface.generate_normals()
+	var mesh := surface.commit()
+	var body := StaticBody3D.new()
+	body.name = "Setor_%d_%d" % [sx,sz]
+	add_child(body)
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	body.add_child(visual)
+	var collision := CollisionShape3D.new()
+	var shape := mesh.create_trimesh_shape()
+	shape.backface_collision = true
+	collision.shape = shape
+	body.add_child(collision)
+	sector_count += 1
+
+func build_river() -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_material(water_material)
+	for z in range(-HALF,HALF,STEP):
+		var a := river_x(z)
+		var b := river_x(z+STEP)
+		for point in [Vector3(a-5.8,WATER,z),Vector3(a+5.8,WATER,z),Vector3(b-5.8,WATER,z+STEP),
+			Vector3(a+5.8,WATER,z),Vector3(b+5.8,WATER,z+STEP),Vector3(b-5.8,WATER,z+STEP)]:
+			surface.add_vertex(point)
+	surface.generate_normals()
+	var mesh := MeshInstance3D.new()
+	mesh.name = "Rio"
+	mesh.mesh = surface.commit()
+	add_child(mesh)
+
+func solid(position: Vector3,size: Vector3,color: Color) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	add_child(body)
+	body.position = position
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	Catalog.box(body,size,color)
+	return body
+
+func build_cave() -> void:
+	# A passagem possui solo, paredes e teto com colisões próprias.
+	# As aberturas no terreno evitam uma camada invisível na entrada.
+	var rock := Color("#77776f")
+	var floor := solid(Vector3(40,-0.3,0),Vector3(44,0.6,8),Color("#686c64"))
+	floor.name = "Piso_caverna"
+	for side in [-1,1]:
+		solid(Vector3(40,1.8,4.2*side),Vector3(33,3.6,0.8),rock)
+	solid(Vector3(40,3.9,0),Vector3(29,0.6,8.8),rock)
+	# Marcadores discretos nas entradas, sem bloquear a passagem.
+	for x in [20,60]:
+		for z in [-5,5]:
+			solid(Vector3(x,0.65,z),Vector3(0.6,1.3,0.6),Color("#a09a83"))
+
+func build_scenery() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	for i in 84:
+		var x := rng.randf_range(-88,88)
+		var z := rng.randf_range(-88,88)
+		if Vector2(x,z).length()<16 or absf(x-river_x(z))<12 or (x>15 and x<65 and absf(z)<13):
+			continue
+		var key := str(i)
+		if float(damage.get(key,0))>=1:
+			continue
+		var y := height_at(x,z)
+		var scale_value := rng.randf_range(0.7,1.5)
+		var tree := i%3!=0
+		var size := Vector3(0.48,3.0,0.48)*scale_value if tree else Vector3(1.7,1.1,1.4)*scale_value
+		var body := solid(Vector3(x,y+size.y*0.5,z),size,Color("#796348") if tree else Color("#8e9188"))
+		body.set_meta("scenery_id",key)
+		body.set_meta("scenery_color",Color("#796348") if tree else Color("#8e9188"))
+		if tree:
+			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
+		scenery[key] = body
+
+func damage_prop(key: String,amount: float) -> Dictionary:
+	if not scenery.has(key):
+		return {}
+	var value := clampf(float(damage.get(key,0))+amount,0,1)
+	damage[key] = value
+	if value<1:
+		return {}
+	var body: StaticBody3D = scenery[key]
+	var result := {"position":body.global_position,"color":body.get_meta("scenery_color")}
+	scenery.erase(key)
+	remove_child(body)
+	body.queue_free()
+	return result

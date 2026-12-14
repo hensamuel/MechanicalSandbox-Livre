@@ -1,6 +1,6 @@
 extends RefCounted
 const Catalog = preload("res://src/catalog.gd")
-const NAMES = ["Oficina plana","Pista de obstáculos","Rampa de testes","Piso de baixa aderência"]
+const NAMES = ["Oficina plana","Pista de obstáculos","Rampa de testes","Piso de baixa aderência","Vale aberto (rio e caverna)"]
 
 static func obstacle(parent: Node3D,position: Vector3,size: Vector3,rotation: float,color: Color,friction: float = 0.8) -> StaticBody3D:
 	var body := StaticBody3D.new()

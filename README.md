@@ -64,3 +64,9 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Tela inicial local com acesso à oficina, mundos, exemplos e recuperação. Catálogo com uma prévia 3D rotativa do modelo selecionado (um único SubViewport, atualizado quando visível), favoritos e recentes persistentes. Não renderiza 70 miniaturas simultaneamente.
 - Prévia de colocação opcional: um dedo posiciona a peça fantasma, solte para construir; dois dedos cancelam a prévia e controlam a câmera. Colisão desativada na prévia e limite de peças respeitado.
 - Inspeção de peça em execução, com atualização de RPM, tensão, corrente, torque e pressão. Ainda pendem teste de ergonomia e benchmark físico no Android.
+
+## Vale aberto e destruição 1.4.0-dev
+- Novo cenário finito de 192 × 192 m, 64 setores estáticos gerados proceduralmente, colinas, área de construção, rio sinuoso, passagem de caverna com piso/paredes/teto e vegetação/rochas. Todos os setores permanecem carregados nesta versão; não é mapa infinito nem streaming. Câmera livre e atalhos para locais; não há avatar caminhável.
+- Rio localizado com nível, corrente, empuxo e arrasto aproximados. Não é simulação volumétrica de água.
+- Destruição opcional por impactos reportados pelo motor físico, resistência ajustável, remoção de conexões e juntas da peça quebrada, detritos limitados a 24 com duração de 6 s, cenário destrutível e ferramenta Demolir. Reset restaura o estado anterior à simulação; dano de cenário salvo. Terreno e caverna estáticos ainda não escaváveis. Regeração de vegetação/rochas por semente.
+- Testes de setores, rio, abertura de caverna, destruição e restauração. Desempenho, navegabilidade e impactos reais exigem teste no aparelho.

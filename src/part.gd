@@ -36,6 +36,11 @@ var motor_torque := 80.0
 var mechanical_efficiency := 1.0
 var available_torque := 0.0
 var delivered_torque := 0.0
+signal impact_report(part_id: int,other: Object,impulse: float)
+var durability := 100.0
+var health := 100.0
+var impact_enabled := false
+var impact_cooldown := 0.0
 var measured_voltage := 0.0
 var internal_resistance := 0.1
 var capacitance := 0.1
@@ -485,7 +490,7 @@ func serialize() -> Dictionary:
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
 		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio,"tooth_pitch":tooth_pitch,"gear_thickness":gear_thickness,
-		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,
+		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,
 		"internal_resistance":internal_resistance,"capacitance":capacitance,"cap_voltage":cap_voltage,
 		"program":program,"load_feedback":load_feedback, "worm_starts":worm_starts, "linear_travel":linear_travel,
 		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
@@ -592,3 +597,26 @@ func rebuild_gear(count: int,pitch: float,thickness: float,depth: float) -> void
 	highlight.mesh = ring
 	base_positions[highlight] = Vector3(0,-shape.height*0.5,0)
 	highlight.position = base_positions[highlight]*scale_factor
+
+func set_impact_reporting(active: bool) -> void:
+	impact_enabled = active
+	contact_monitor = active
+	max_contacts_reported = 4 if active else 0
+	impact_cooldown = 0
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if not impact_enabled or freeze:
+		return
+	impact_cooldown = maxf(0,impact_cooldown-state.step)
+	if impact_cooldown>0:
+		return
+	var strongest := 0.0
+	var other: Object = null
+	for i in state.get_contact_count():
+		var impulse: float = state.get_contact_impulse(i).length()
+		if impulse>strongest:
+			strongest = impulse
+			other = state.get_contact_collider_object(i)
+	if strongest>maxf(8.0,mass*2.5):
+		impact_cooldown = 0.22
+		impact_report.emit(uid,other,strongest)
