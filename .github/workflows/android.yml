@@ -34,11 +34,11 @@ jobs:
         run: |
           set -euxo pipefail
           godot --headless --editor --path . --import 2>&1 | tee /tmp/import.log
-          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log; then exit 1; fi
           godot --headless --path . --quit-after 20 2>&1 | tee /tmp/smoke.log
-          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/smoke.log
+          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/smoke.log; then exit 1; fi
           timeout 60 godot --headless --path . --script tests/smoke.gd 2>&1 | tee /tmp/tests.log
-          ! grep -E 'SCRIPT ERROR|Parse Error|TEST FAILURE' /tmp/tests.log
+          if grep -E 'SCRIPT ERROR|Parse Error|TEST FAILURE' /tmp/tests.log; then exit 1; fi
           grep -q 'TEST RESULT: PASS' /tmp/tests.log
       - name: Configurar Android SDK
         run: |

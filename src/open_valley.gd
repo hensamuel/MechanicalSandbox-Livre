@@ -110,8 +110,11 @@ func build_sector(sx: int,sz: int) -> void:
 			terrain_vertex(surface,x+STEP,z)
 			terrain_vertex(surface,x+STEP,z+STEP)
 			terrain_vertex(surface,x,z+STEP)
-	surface.generate_normals()
-	var mesh := surface.commit()
+	var mesh: ArrayMesh = null
+	# The quarry occupies one complete heightfield sector.
+	if not quarry_area(sx+SECTOR*0.5,sz+SECTOR*0.5):
+		surface.generate_normals()
+		mesh = surface.commit()
 	var key := Vector2i(sx,sz)
 	if sectors.has(key):
 		var previous: StaticBody3D = sectors[key]
@@ -123,14 +126,16 @@ func build_sector(sx: int,sz: int) -> void:
 	body.set_meta("editable_terrain",true)
 	body.name = "Setor_%d_%d" % [sx,sz]
 	add_child(body)
-	var visual := MeshInstance3D.new()
-	visual.mesh = mesh
-	body.add_child(visual)
-	var collision := CollisionShape3D.new()
-	var shape := mesh.create_trimesh_shape()
-	shape.backface_collision = true
-	collision.shape = shape
-	body.add_child(collision)
+	if mesh!=null and mesh.get_surface_count()>0:
+		var visual := MeshInstance3D.new()
+		visual.mesh = mesh
+		body.add_child(visual)
+		var shape := mesh.create_trimesh_shape()
+		if shape!=null:
+			shape.backface_collision = true
+			var collision := CollisionShape3D.new()
+			collision.shape = shape
+			body.add_child(collision)
 	sectors[key] = body
 	if selective_collision and not collision_set.has(key):
 		body.collision_layer = 0
