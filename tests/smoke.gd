@@ -531,5 +531,30 @@ func run() -> void:
 	world.set_terrain(4)
 	var lake18: Dictionary = world.valley.river_sample(Vector3(62,-1,-42))
 	ok = check(not lake18.is_empty() and lake18.velocity==Vector3.ZERO and world.valley.surface_height(62,-42)<float(lake18.level),"lago com leito e água parada") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var cell19 = world.spawn("battery",Vector3(-4,4,0))
+	var motor19 = world.spawn("motor",Vector3(-2,4,0))
+	var winch19 = world.spawn("winch",Vector3(0,5,0))
+	var hook19 = world.spawn("hook",Vector3(0,2,0))
+	winch19.anchored = true
+	world.network.connect_parts(cell19,motor19,"wire")
+	world.network.connect_parts(motor19,winch19,"shaft")
+	ok = check(world.network.connect_parts(winch19,hook19,"winch_cable").is_empty(),"cabo do guincho") and ok
+	var length19: float = world.network.links.back().length
+	world.toggle_run()
+	for i in 8:
+		await physics_frame
+	ok = check(world.network.links.back().length<length19 and winch19.available_torque>0,"guincho recolhe cabo") and ok
+	world.reset_run()
+	ok = check(is_equal_approx(world.network.links.back().length,length19),"reset restaura comprimento do cabo") and ok
+	world.clear_world()
+	world.set_terrain(4)
+	world.valley.update_collision_regions([Vector3.ZERO],true)
+	ok = check(world.valley.active_sectors==9 and world.valley.sectors[Vector2i(-96,-96)].collision_layer==0,"colisão seletiva próxima") and ok
+	world.valley.update_collision_regions([Vector3.ZERO,Vector3(-80,0,-80)],true)
+	ok = check(world.valley.active_sectors>9 and world.valley.sectors[Vector2i(-96,-96)].collision_layer==1,"setor distante protegido por máquina") and ok
+	world.valley.update_collision_regions([],false)
+	ok = check(world.valley.active_sectors==64,"restaurar colisões completas") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

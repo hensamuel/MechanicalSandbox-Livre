@@ -16,6 +16,9 @@ var damage := {}
 var terrain_material: StandardMaterial3D
 var water_material: StandardMaterial3D
 var sector_count := 0
+var active_sectors := 0
+var selective_collision := false
+var collision_set := {}
 var seed_value := 2026
 var edits := {}
 var quarry
@@ -76,6 +79,7 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 	add_child(quarry)
 	quarry.build(voxel_edits)
 	build_scenery()
+	update_collision_regions([],false)
 
 func terrain_vertex(surface: SurfaceTool,x: float,z: float) -> void:
 	var y := vertex_height(x,z)
@@ -128,6 +132,9 @@ func build_sector(sx: int,sz: int) -> void:
 	collision.shape = shape
 	body.add_child(collision)
 	sectors[key] = body
+	if selective_collision and not collision_set.has(key):
+		body.collision_layer = 0
+		body.collision_mask = 0
 
 func build_river() -> void:
 	var surface := SurfaceTool.new()
@@ -309,3 +316,29 @@ func build_lake() -> void:
 	visual.name = "Lago"
 	visual.mesh = surface.commit()
 	add_child(visual)
+
+func update_collision_regions(points: Array,enabled: bool) -> void:
+	selective_collision = enabled
+	var wanted := {}
+	if enabled:
+		# Keep a 3x3 neighbourhood around every machine, character and camera focus.
+		# Meshes remain visible; only distant heightfield collisions are disabled.
+		for point in points:
+			var sx := floori(float(point.x)/SECTOR)*SECTOR
+			var sz := floori(float(point.z)/SECTOR)*SECTOR
+			for dx in [-SECTOR,0,SECTOR]:
+				for dz in [-SECTOR,0,SECTOR]:
+					var key := Vector2i(sx+dx,sz+dz)
+					if sectors.has(key):
+						wanted[key] = true
+	else:
+		for key in sectors:
+			wanted[key] = true
+	collision_set = wanted
+	active_sectors = wanted.size()
+	for key in sectors:
+		var body: StaticBody3D = sectors[key]
+		var layer := 1 if wanted.has(key) else 0
+		if body.collision_layer!=layer:
+			body.collision_layer = layer
+			body.collision_mask = layer

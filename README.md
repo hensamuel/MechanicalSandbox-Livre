@@ -88,3 +88,7 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 ## Transporte de materiais e lago 1.8.0-dev
 - Garra elétrica por canal/sinal, alimentação por cabo ou circuito, retenção por força limitada e reação no corpo da garra. Captura apenas peças livres de estrutura/rocha sem articulação; mandíbulas visuais, não contato mecânico articulado. Alcance, força e carga máxima configuráveis.
 - Caçamba aberta com fundo, laterais, traseira e borda frontal de colisão independentes. Carga permanece física, sem inventário. Esteira transportadora acionada por transmissão, com força limitada por torque e repartida entre cargas próximas à superfície. 75 tipos de peças. Lago elíptico com leito e água parada, empuxo e arrasto existentes; sem simulação de inundação.
+
+## Içamento e setores 1.9.0-dev
+- Guincho mecânico e gancho (77 tipos). Cabo de comprimento variável por RPM e raio do tambor, força limitada, freio de retenção opcional, retorno de força nos corpos e medição de tensão. Motor positivo recolhe, negativo solta. Cabo é restrição elástica entre pontos, não corda segmentada com colisão ou polias reais.
+- Modo experimental opcional de colisões seletivas do terreno durante simulação: vizinhança de câmera, foco, personagem e todas as peças, inclusive previsão curta de deslocamento. Colisões completas em edição; visuais, caverna, mina e elementos do cenário permanecem carregados. Não é streaming integral nem aumento das dimensões do mapa. Diagnóstico de setores ativos.

@@ -79,3 +79,6 @@ Mina volumétrica localizada, túneis e fragmentos físicos, ferramenta de inter
 
 ## Avanço 1.8.0-dev
 Garra, caçamba, esteira transportadora e lago. Pendentes: streaming, estabilidade geológica, contato articulado real da garra, água dinâmica, benchmark Android.
+
+## Avanço 1.9.0-dev
+Guincho, gancho, cabo de içamento e colisões seletivas opcionais. Pendentes: streaming integral, mapa ampliado, desmoronamentos, água dinâmica, corda segmentada, benchmark no Android.

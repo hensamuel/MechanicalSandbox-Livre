@@ -19,8 +19,8 @@ const Explorer = preload("res://src/explorer.gd")
 const Weather = preload("res://src/weather.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −","winch_cable":"Cabo de içamento"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9"),"winch_cable":Color("#c8bca5")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -138,6 +138,8 @@ var grab_id := -1
 var grab_range := 2.5
 var grab_button: Button
 var mining_drop := true
+var selective_terrain := false
+var collision_timer := 0.0
 var handling := Handling.new()
 var destruction_enabled := false
 var destruction := Destruction.new()
@@ -759,10 +761,16 @@ func toggle_run() -> void:
 	if not running:
 		impacts.clear()
 		destruction.clear(self)
+	update_terrain_collisions()
 	refresh_ui()
 	message("Simulação ativa." if running else "Simulação pausada.")
 
 func _physics_process(delta: float) -> void:
+	if terrain_mode==4 and is_instance_valid(valley):
+		collision_timer += delta
+		if collision_timer>=0.2:
+			collision_timer = 0
+			update_terrain_collisions()
 	if running:
 		update_grab()
 	if camera_mode==4 and is_instance_valid(explorer):
@@ -905,7 +913,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -967,6 +975,7 @@ func restore_world(data) -> void:
 	destruction_enabled = bool(data.get("destruction",false))
 	weather.restore(data.get("weather",{}))
 	mining_drop = bool(data.get("mining_drop",true))
+	selective_terrain = bool(data.get("selective_terrain",false))
 	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
@@ -998,6 +1007,11 @@ func restore_world(data) -> void:
 		part.durability = clampf(float(row.get("durability",100)),10,1000)
 		part.drill_radius = clampf(float(row.get("drill_radius",2.4)),2.0,5.0)
 		part.drill_rate = clampf(float(row.get("drill_rate",0.6)),0.1,2.0)
+		part.drum_radius = clampf(float(row.get("drum_radius",0.22)),0.05,0.5)
+		part.cable_min = clampf(float(row.get("cable_min",0.5)),0.25,10)
+		part.cable_max = clampf(float(row.get("cable_max",20)),part.cable_min,50)
+		part.cable_strength = clampf(float(row.get("cable_strength",250)),10,1000)
+		part.cable_brake = bool(row.get("cable_brake",true))
 		part.grip_reach = clampf(float(row.get("grip_reach",0.9)),0.3,2.0)
 		part.grip_force = clampf(float(row.get("grip_force",180)),10,500)
 		part.cargo_limit = clampf(float(row.get("cargo_limit",12)),1,30)
@@ -1122,6 +1136,11 @@ func duplicate_selected() -> void:
 	copy.durability = source.durability
 	copy.drill_radius = source.drill_radius
 	copy.drill_rate = source.drill_rate
+	copy.drum_radius = source.drum_radius
+	copy.cable_min = source.cable_min
+	copy.cable_max = source.cable_max
+	copy.cable_strength = source.cable_strength
+	copy.cable_brake = source.cable_brake
 	copy.grip_reach = source.grip_reach
 	copy.grip_force = source.grip_force
 	copy.cargo_limit = source.cargo_limit
@@ -1378,6 +1397,12 @@ func open_properties() -> void:
 			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
 			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
+	if part.kind=="winch":
+		property_number("Raio do tambor (m)",0.05,0.5,part.drum_radius,0.01,func(v): part.drum_radius = v)
+		property_number("Comprimento mínimo (m)",0.25,10,part.cable_min,0.25,func(v): part.cable_min = minf(v,part.cable_max))
+		property_number("Comprimento máximo (m)",0.5,50,part.cable_max,0.5,func(v): part.cable_max = maxf(v,part.cable_min))
+		property_number("Tensão máxima (N)",10,1000,part.cable_strength,10,func(v): part.cable_strength = v)
+		property_toggle("Freio de retenção",part.cable_brake,func(v): part.cable_brake = v)
 	if part.kind=="gripper":
 		property_number("Alcance da garra (m)",0.3,2,part.grip_reach,0.05,func(v): part.grip_reach = v)
 		property_number("Força de retenção (N)",10,500,part.grip_force,5,func(v): part.grip_force = v)
@@ -2216,6 +2241,7 @@ func open_performance() -> void:
 	property_toggle("Grade do chão",show_grid,func(v): show_grid = v; set_performance(performance_mode))
 	property_toggle("Linhas de conexões",show_links,func(v): show_links = v; set_performance(performance_mode))
 	property_toggle("Indicadores animados de transmissão",show_flow,func(v): show_flow = v)
+	property_toggle("Colisões seletivas do vale (experimental)",selective_terrain,func(v): selective_terrain = v; update_terrain_collisions(); recovery_dirty = true)
 	property_dialog.popup_centered()
 
 func circuit_demo() -> void:
@@ -2297,7 +2323,7 @@ func open_connection_picker() -> void:
 	clear_property_box()
 	var groups := {
 		"Transmissão": ["shaft","gear","bevel_drive","worm_drive","belt","cross_belt","chain","planet_ring","diff_left","diff_right","linear_drive"],
-		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint"],
+		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint","winch_cable"],
 		"Eletricidade e sinais": ["wire","terminal_p","terminal_n","signal"],
 		"Fluidos": ["hose","fluid_actuator"]}
 	for title in groups:
@@ -2444,6 +2470,8 @@ func refresh_diagnostics() -> void:
 		lines.append("• "+warning)
 	if report.warnings.is_empty():
 		lines.append("Nenhum aviso estrutural detectado.")
+	if is_instance_valid(valley):
+		lines.append("Setores de terreno com colisão: %d/%d" % [valley.active_sectors,valley.sector_count])
 	diagnostics_label.text = "\n".join(lines)
 
 func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {}) -> void:
@@ -2467,6 +2495,8 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {}) ->
 		valley = OpenValley.new()
 		terrain_root.add_child(valley)
 		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits)
+		collision_timer = 0
+		update_terrain_collisions()
 	else:
 		distance = minf(distance,60)
 
@@ -2827,6 +2857,8 @@ func open_live_properties() -> void:
 	clear_property_box()
 	var info := Label.new()
 	info.text = "Integridade: %.0f / %.0f\n" % [selected.health,selected.durability] + "%s\nRPM: %.1f\nTensão: %.2f V\nCorrente: %.2f A\nTorque disponível: %.1f Nm\nPressão: %.1f kPa\nSinal: %.3f\nVelocidade linear: %.2f m/s" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure,selected.signal_in,selected.linear_velocity.length()]
+	if selected.kind=="winch":
+		info.text += "\nCabo: %.2f m | Tensão: %.1f N" % [selected.cable_length,selected.cable_tension]
 	property_box.add_child(info)
 	property_dialog.popup_centered()
 
@@ -3199,3 +3231,20 @@ func update_grab() -> void:
 		return
 	var force: Vector3 = offset*part.mass*28.0-part.linear_velocity*part.mass*9.0+Vector3.UP*part.mass*world_gravity
 	part.apply_central_force(force.limit_length(350))
+
+func update_terrain_collisions() -> void:
+	if not is_instance_valid(valley):
+		return
+	var points: Array = []
+	var view_camera := get_viewport().get_camera_3d()
+	if view_camera!=null:
+		points.append(view_camera.global_position)
+	points.append(target)
+	if is_instance_valid(explorer):
+		points.append(explorer.global_position)
+		points.append(explorer.global_position+explorer.velocity*0.5)
+	for part in parts.values():
+		points.append(part.global_position)
+		if not part.freeze:
+			points.append(part.global_position+part.linear_velocity*0.5)
+	valley.update_collision_regions(points,selective_terrain and running)

@@ -61,6 +61,12 @@ func connect_parts(a, b, kind: String) -> String:
 					count += 1
 			if count>=4:
 				return "Controlador aceita quatro entradas (a–d)."
+	elif kind=="winch_cable":
+		if a.kind!="winch":
+			return "Origem deve ser um guincho."
+		for edge in links:
+			if edge.kind==kind and edge.a==a.uid:
+				return "Guincho já possui cabo."
 	elif kind == "linear_drive":
 		if not a.kind in ["rack","crank"]:
 			return "Origem: cremalheira ou manivela."
@@ -82,6 +88,8 @@ func connect_parts(a, b, kind: String) -> String:
 	if kind=="damper" and a.kind!="damper":
 		return "Origem deve ser um amortecedor."
 	var length: float = maxf(0.25,a.position.distance_to(b.position))
+	if kind=="winch_cable":
+		length = clampf(length,a.cable_min,a.cable_max)
 	if kind=="linear_drive":
 		length = (b.global_position-a.global_position).dot(a.global_basis.z.normalized())
 	links.append({"a":a.uid,"b":b.uid,"kind":kind,"length":length})
@@ -225,6 +233,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var logic_memo := {}
 	for part in parts.values():
 		part.amps = 0.0
+		part.cable_tension = 0.0
 		part.previous_rpm = part.rpm
 		part.measured_voltage = 0.0
 		if part.kind=="motor" and part.load_feedback:
@@ -385,6 +394,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"speed_sensor": label.text = "%.1f m/s" % source.linear_velocity.length()
 				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)
+		elif edge.kind=="winch_cable":
+			update_winch(parts[edge.a],parts[edge.b],edge,delta)
 		elif edge.kind == "linear_drive":
 			var mechanism = parts[edge.a]
 			var load_part = parts[edge.b]
@@ -535,3 +546,34 @@ func reflect_load(id: int,parts: Dictionary,incoming: Dictionary) -> void:
 		if not incoming.has(current):
 			return
 		current = int(incoming[current].a)
+
+func update_winch(a,b,edge: Dictionary,delta: float) -> void:
+	var difference: Vector3 = b.global_position-a.global_position
+	var distance := difference.length()
+	var radius: float = maxf(0.03,a.drum_radius*a.scale_factor)
+	var length := clampf(float(edge.length),a.cable_min,a.cable_max)
+	var motor_limit: float = minf(a.cable_strength,a.available_torque/radius)
+	var powered: bool = a.enabled and absf(a.rpm)>0.1 and motor_limit>0
+	if distance<0.001:
+		return
+	var axis := difference/distance
+	var speed: float = (b.linear_velocity-a.linear_velocity).dot(axis)
+	var estimated := maxf(0,(distance-length)*220.0+speed*15.0)
+	if powered:
+		var travel: float = a.rpm*TAU/60.0*radius*delta
+		# No further winding when the available torque cannot sustain tension.
+		if travel<0 or estimated<motor_limit:
+			length = clampf(length-travel,a.cable_min,a.cable_max)
+	elif not a.cable_brake:
+		length = clampf(maxf(length,distance),a.cable_min,a.cable_max)
+	edge.length = length
+	a.cable_length = length
+	var limit: float = motor_limit if powered and not a.cable_brake else a.cable_strength
+	if not powered and not a.cable_brake:
+		limit = 0.0
+	var tension := clampf((distance-length)*220.0+speed*15.0,0,limit) if distance>length else 0.0
+	a.cable_tension = tension
+	if not a.freeze:
+		a.apply_central_force(axis*tension)
+	if not b.freeze:
+		b.apply_central_force(-axis*tension)

@@ -40,6 +40,13 @@ signal impact_report(part_id: int,other: Object,impulse: float)
 var durability := 100.0
 var drill_radius := 2.4
 var drill_rate := 0.6
+var drum_radius := 0.22
+var cable_min := 0.5
+var cable_max := 20.0
+var cable_strength := 250.0
+var cable_brake := true
+var cable_tension := 0.0
+var cable_length := 0.0
 var grip_reach := 0.9
 var grip_force := 180.0
 var cargo_limit := 12.0
@@ -163,6 +170,21 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
+		"winch":
+			Catalog.box(self,Vector3(0.95,0.15,0.85),data.color,Vector3(0,-0.24,0))
+			for side in [-1,1]:
+				Catalog.box(self,Vector3(0.12,0.55,0.70),data.color,Vector3(side*0.40,0,0))
+			spin.rotation.z = PI/2
+			Catalog.cylinder(spin,0.22,0.64,Color("#596674"))
+			for side in [-1,1]:
+				Catalog.cylinder(spin,0.30,0.08,Color("#b7c0c8")).position.y = side*0.32
+			for i in 9:
+				Catalog.cylinder(spin,0.235,0.035,Color("#c1b7a2")).position.y = -0.24+float(i)*0.06
+		"hook":
+			Catalog.box(self,Vector3(0.15,0.45,0.16),data.color,Vector3(-0.09,0.03,0))
+			Catalog.box(self,Vector3(0.30,0.13,0.16),data.color,Vector3(0,-0.20,0))
+			Catalog.box(self,Vector3(0.12,0.22,0.16),data.color,Vector3(0.11,-0.10,0))
+			Catalog.box(self,Vector3(0.25,0.12,0.18),Color("#9ca6ad"),Vector3(0,0.21,0))
 		"gripper":
 			Catalog.box(self,size,data.color)
 			for side in [-1,1]:
@@ -475,7 +497,9 @@ func set_running(active: bool) -> void:
 		angular_velocity = Vector3.ZERO
 
 func animate(delta: float) -> void:
-	if kind == "gripper":
+	if kind == "winch":
+		spin.rotate_object_local(Vector3.UP,rpm*TAU/60.0*delta)
+	elif kind == "gripper":
 		for i in grip_jaws.size():
 			var side := -1.0 if i==0 else 1.0
 			grip_jaws[i].rotation.z = side*lerpf(0.65,-0.24,grip_closed)
@@ -565,6 +589,7 @@ func serialize() -> Dictionary:
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
 		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio,"tooth_pitch":tooth_pitch,"gear_thickness":gear_thickness,
 		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency,"durability":durability,"health":health,"drill_radius":drill_radius,"drill_rate":drill_rate,"grip_reach":grip_reach,"grip_force":grip_force,"cargo_limit":cargo_limit,
+		"drum_radius":drum_radius,"cable_min":cable_min,"cable_max":cable_max,"cable_strength":cable_strength,"cable_brake":cable_brake,
 		"internal_resistance":internal_resistance,"capacitance":capacitance,"cap_voltage":cap_voltage,
 		"program":program,"load_feedback":load_feedback, "worm_starts":worm_starts, "linear_travel":linear_travel,
 		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
