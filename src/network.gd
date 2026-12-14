@@ -38,7 +38,7 @@ func connect_parts(a, b, kind: String) -> String:
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
-		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic"]) or not b.kind in ["display","meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter"]:
+		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic"]) or not b.kind in ["display","meter","voltmeter","torque_meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter"]:
 			return "Sinal: sensor, rotor, bateria ou interruptor → display."
 		if signal_reaches(b.uid,a.uid,{}):
 			return "Ciclo lógico não suportado."
@@ -159,7 +159,7 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 	var part = parts[id]
 	if part.kind == "battery" and part.enabled and part.charge > 0.0:
 		return id
-	if part.kind == "generator" and absf(part.rpm) > 10.0:
+	if part.kind == "generator" and part.enabled and absf(part.previous_rpm) > 10.0:
 		return id
 	if part.kind in ["switch","fuse","relay","resistor","diode"] and not part.enabled:
 		return -1
@@ -198,6 +198,9 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var logic_memo := {}
 	for part in parts.values():
 		part.amps = 0.0
+		part.previous_rpm = part.rpm
+		part.measured_voltage = 0.0
+		part.delivered_torque = 0.0
 		if part.kind in ["timer","pwm"] and running:
 			part.elapsed += delta
 		if Catalog.manual_control(part.kind) and part.channel > 0:
@@ -234,8 +237,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston","led","pump","compressor"] and part.enabled:
 			powered[id] = true
 			var battery = parts[source]
-			if battery.kind == "battery":
-				var volts: float = battery.voltage
+			if battery.kind in ["battery","generator"]:
+				var volts: float = battery.voltage if battery.kind=="battery" else clampf(absf(battery.previous_rpm)*battery.voltage/120.0,0,48)
 				var load: float = maxf(part.resistance,0.1)
 				var path_resistance := 0.0
 				var route: Array = wire_path(id,source,wires,{})
@@ -260,12 +263,13 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 					powered.erase(id)
 				else:
 					part.amps = amps
+					part.measured_voltage = volts*load/(load+path_resistance)
 					part.power = clampf(volts/12.0*load/(load+path_resistance),0.0,4.0)
 					battery.amps += amps
-					battery.charge = maxf(0.0,battery.charge-volts*amps*delta)
+					if battery.kind=="battery":
+						battery.charge = maxf(0.0,battery.charge-volts*amps*delta)
 			if part.kind == "led":
 				part.power *= clampf(part.live_input,0,1)
-		part.previous_rpm = part.rpm
 		part.rpm = 0.0
 		if part.screen != null:
 			part.screen.text = "0 RPM"
@@ -275,6 +279,13 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var memo := {}
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo, ring_inputs, diff_outputs)
+	var branch_count := {}
+	for edge in links:
+		if edge.kind in DRIVE:
+			branch_count[edge.a] = int(branch_count.get(edge.a,0))+1
+	var torque_memo := {}
+	for id in parts:
+		parts[id].available_torque = torque_budget(id,parts,incoming,ring_inputs,branch_count,torque_memo)
 	for part in parts.values():
 		if part.kind in ["rack","crank"]:
 			part.mechanism_phase = fposmod(part.mechanism_phase+part.rpm*TAU/60.0*delta,TAU)
@@ -284,7 +295,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				var pitch: float = 0.04
 				if incoming.has(part.uid):
 					var gear = parts[incoming[part.uid].a]
-					pitch = Catalog.radius(gear.teeth)*gear.scale_factor
+					pitch = gear.pitch_radius()
 				part.linear_position = clampf(part.linear_position+part.rpm*TAU/60.0*pitch*delta,-part.linear_travel,part.linear_travel)
 		if part.kind == "track":
 			part.track_speed = part.rpm*TAU/60.0*0.31*part.scale_factor
@@ -294,7 +305,10 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			var axis: Vector3 = part.global_basis.z.normalized()
 			var wanted: float = part.rpm * TAU / 60.0
 			if incoming.has(part.uid):
-				part.apply_torque(axis * clampf((wanted-part.angular_velocity.dot(axis))*6.0,-80.0,80.0))
+				var limit: float = minf(part.available_torque,150.0)
+				var torque := clampf((wanted-part.angular_velocity.dot(axis))*6.0,-limit,limit)
+				part.delivered_torque = absf(torque)
+				part.apply_torque(axis*torque)
 		if part.kind == "propeller" and not part.freeze:
 			part.apply_central_force(part.global_basis.y.normalized()*clampf(part.rpm/120.0,-5.0,5.0)*part.thrust)
 		if part.kind == "thruster" and not part.freeze:
@@ -316,6 +330,12 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				continue
 			if parts[edge.b].kind == "meter":
 				label.text = "%.2f A" % source.amps
+				continue
+			if parts[edge.b].kind=="voltmeter":
+				label.text = "%.2f V" % (source.voltage if source.kind=="battery" and source.enabled and source.charge>0 else source.measured_voltage)
+				continue
+			if parts[edge.b].kind=="torque_meter":
+				label.text = "%.1f Nm" % source.available_torque
 				continue
 			match source.kind:
 				"sensor": label.text = "%.2f m" % source.signal_value
@@ -375,8 +395,8 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 			var offset: float = differential_offset(source,parts,diff_outputs,value)
 			value += offset if edge.kind=="diff_left" else -offset
 		if edge.kind in ["gear","belt","cross_belt","chain"] and source.kind in ["gear","sprocket","pulley"] and part.kind in ["gear","sprocket","pulley"]:
-			var source_radius: float = (0.4 if source.kind == "pulley" else Catalog.radius(source.teeth))*source.scale_factor
-			var target_radius: float = (0.4 if part.kind == "pulley" else Catalog.radius(part.teeth))*part.scale_factor
+			var source_radius: float = source.pitch_radius()
+			var target_radius: float = part.pitch_radius()
 			value *= source_radius/maxf(target_radius,0.01)
 		if edge.kind in ["gear","cross_belt","bevel_drive"]:
 			value *= -1.0
@@ -427,7 +447,8 @@ func apply_track_force(part) -> void:
 	if forward.length_squared()<0.01:
 		return
 	var relative: float = part.linear_velocity.dot(forward)
-	var force := forward*clampf((part.track_speed-relative)*part.mass*8.0,-part.thrust,part.thrust)
+	var force_limit: float = minf(part.thrust,part.available_torque/maxf(0.05,0.31*part.scale_factor))
+	var force := forward*clampf((part.track_speed-relative)*part.mass*8.0,-force_limit,force_limit)
 	part.apply_force(force,hit.position-origin)
 	if hit.collider is RigidBody3D and not hit.collider.freeze:
 		hit.collider.apply_force(-force,hit.position-hit.collider.global_position)
@@ -445,3 +466,23 @@ func differential_offset(part,parts: Dictionary,outputs: Dictionary,input_rpm: f
 			var right_rpm: float = right.angular_velocity.dot(right.global_basis.z)*60.0/TAU
 			bias = clampf(bias+(left_rpm-right_rpm)/maxf(absf(input_rpm)*2.0,1.0)*0.5,-1,1)
 	return absf(input_rpm)*bias
+
+func torque_budget(id: int,parts: Dictionary,incoming: Dictionary,ring_inputs: Dictionary,branches: Dictionary,memo: Dictionary) -> float:
+	if memo.has(id):
+		return memo[id]
+	var part = parts[id]
+	var value := 0.0
+	if part.kind=="motor" and part.enabled and absf(part.rpm)>0.001:
+		value = part.motor_torque*clampf(part.power,0,4)*absf(part.live_input)
+	else:
+		var watts := 0.0
+		for edge in [incoming.get(id,{}),ring_inputs.get(id,{})]:
+			if edge.is_empty():
+				continue
+			var source = parts[edge.a]
+			var torque := torque_budget(int(edge.a),parts,incoming,ring_inputs,branches,memo)
+			watts += torque*absf(source.rpm)/maxi(1,int(branches.get(edge.a,1)))
+		if absf(part.rpm)>0.001:
+			value = watts/absf(part.rpm)*part.mechanical_efficiency
+	memo[id] = clampf(value,0,1500)
+	return memo[id]

@@ -29,6 +29,14 @@ var current_limit := 5.0
 var amps := 0.0
 var previous_rpm := 0.0
 var gear_ratio := 0.5
+var tooth_pitch := 0.04
+var gear_thickness := 0.25
+var tooth_depth := 0.115
+var motor_torque := 80.0
+var mechanical_efficiency := 1.0
+var available_torque := 0.0
+var delivered_torque := 0.0
+var measured_voltage := 0.0
 var worm_starts := 1
 var linear_travel := 0.8
 var crank_radius := 0.25
@@ -93,11 +101,11 @@ var highlight: MeshInstance3D
 func setup(id: int, type: String, tooth_count: int) -> void:
 	uid = id
 	kind = type
-	teeth = clampi(tooth_count, 8, 32)
+	teeth = clampi(tooth_count, 8, 64)
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary","bevel","worm","rack","crank","damper"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary","bevel","worm","rack","crank","damper","voltmeter","torque_meter"]
 	if kind in ["air_tank","compressor","pneumatic"]:
 		fluid_medium = "air"
 		pressure_limit = 300.0
@@ -338,7 +346,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			Catalog.box(self, size, data.color)
 			Catalog.box(self, Vector3(0.13,0.10,0.13), Color("#ff7575"), Vector3(-0.2,0.3,0))
 			Catalog.box(self, Vector3(0.13,0.10,0.13), Color("#303741"), Vector3(0.2,0.3,0))
-		"display", "meter", "gauge":
+		"display", "meter", "gauge", "voltmeter", "torque_meter":
 			Catalog.box(self, size, data.color)
 			screen = Label3D.new()
 			screen.text = "0 kPa" if kind == "gauge" else "0 RPM"
@@ -449,7 +457,8 @@ func serialize() -> Dictionary:
 		"control_value":control_value if kind != "button" else control_rest, "control_min":control_min,
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
-		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "worm_starts":worm_starts, "linear_travel":linear_travel,
+		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio,"tooth_pitch":tooth_pitch,"gear_thickness":gear_thickness,
+		"tooth_depth":tooth_depth,"motor_torque":motor_torque,"efficiency":mechanical_efficiency, "worm_starts":worm_starts, "linear_travel":linear_travel,
 		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
 		"dimensions":[dimensions.x,dimensions.y,dimensions.z], "sun_teeth":sun_teeth, "ring_teeth":ring_teeth,
 		"diff_bias":diff_bias, "servo_range":servo_range, "servo_torque":servo_torque,
@@ -513,3 +522,36 @@ func placement_half(normal: Vector3) -> float:
 	if shape is CylinderShape3D:
 		return absf(axis.y)*shape.height*0.5+Vector2(axis.x,axis.z).length()*shape.radius
 	return 0.5
+
+func pitch_radius() -> float:
+	if kind=="pulley":
+		return 0.4*scale_factor
+	return float(teeth)*tooth_pitch*scale_factor
+
+func rebuild_gear(count: int,pitch: float,thickness: float,depth: float) -> void:
+	if not kind in ["gear","sprocket"]:
+		return
+	teeth = clampi(count,8,64)
+	tooth_pitch = clampf(pitch,0.02,0.08)
+	gear_thickness = clampf(thickness,0.10,0.70)
+	tooth_depth = clampf(depth,0.04,0.20)
+	for child in spin.get_children():
+		spin.remove_child(child)
+		child.queue_free()
+	Catalog.gear_mesh(spin,teeth,tooth_pitch,gear_thickness,tooth_depth)
+	var shape := CylinderShape3D.new()
+	shape.radius = float(teeth)*tooth_pitch+tooth_depth*0.5
+	shape.height = gear_thickness+0.09
+	base_shape = shape
+	var scaled := shape.duplicate() as CylinderShape3D
+	scaled.radius *= scale_factor
+	scaled.height *= scale_factor
+	shape_node.shape = scaled
+	var ring := TorusMesh.new()
+	ring.inner_radius = shape.radius*1.10
+	ring.outer_radius = ring.inner_radius+0.025
+	ring.rings = 24
+	ring.ring_segments = 6
+	highlight.mesh = ring
+	base_positions[highlight] = Vector3(0,-shape.height*0.5,0)
+	highlight.position = base_positions[highlight]*scale_factor

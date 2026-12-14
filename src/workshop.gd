@@ -6,6 +6,7 @@ const ControlPanel = preload("res://src/control_panel.gd")
 const TouchControls = preload("res://src/touch_controls.gd")
 const LinkVisual = preload("res://src/link_visual.gd")
 const Recovery = preload("res://src/recovery.gd")
+const TransformGizmo = preload("res://src/transform_gizmo.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
 const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento"}
@@ -74,6 +75,20 @@ var joints: Array[Node] = []
 var servo_joints := []
 var snap_step := 0.25
 var surface_place := false
+var gizmo
+var gizmo_mode := 0
+var gizmo_touch := -2
+var gizmo_last := Vector2.ZERO
+var gizmo_accum := 0.0
+var gizmo_applied := 0.0
+var gizmo_scale := 1.0
+var performance_mode := 1
+var show_grid := true
+var show_links := true
+var grid_visual: MeshInstance3D
+var links_visual: MeshInstance3D
+var animation_timer := 0.0
+var catalog_search: LineEdit
 var multi_mode := false
 var selection_ids := {}
 var recovery_timer := 0.0
@@ -147,12 +162,12 @@ func make_world() -> void:
 		grid.surface_add_vertex(Vector3(-30,0.006,i))
 		grid.surface_add_vertex(Vector3(30,0.006,i))
 	grid.surface_end()
-	var grid_node := MeshInstance3D.new()
-	grid_node.mesh = grid
-	add_child(grid_node)
-	var lines := MeshInstance3D.new()
-	lines.mesh = line_mesh
-	add_child(lines)
+	grid_visual = MeshInstance3D.new()
+	grid_visual.mesh = grid
+	add_child(grid_visual)
+	links_visual = MeshInstance3D.new()
+	links_visual.mesh = line_mesh
+	add_child(links_visual)
 	camera = Camera3D.new()
 	camera.fov = 58.0
 	camera.far = 120.0
@@ -189,6 +204,10 @@ func make_ui() -> void:
 		theme.set_stylebox(state,"Button",style)
 	root.theme = theme
 	layer.add_child(root)
+	gizmo = TransformGizmo.new()
+	root.add_child(gizmo)
+	gizmo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gizmo.hide()
 	touch_panel = TouchControls.new()
 	root.add_child(touch_panel)
 	touch_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -255,6 +274,7 @@ func make_ui() -> void:
 	button(inspector,"Propriedades",open_properties)
 	button(inspector,"Duplicar",duplicate_selected)
 	button(inspector,"Mover conjunto",open_group_move)
+	button(inspector,"Gizmo",cycle_gizmo)
 	button(inspector,"Duplicar conjunto",duplicate_group)
 	button(inspector,"Salvar montagem",open_library.bind("assembly_save"))
 	button(inspector,"X −",func(): move_selected(Vector3(-0.25,0,0)))
@@ -276,12 +296,20 @@ func make_ui() -> void:
 	button(mode_bar,"Painel",open_panel_settings)
 	button(mode_bar,"Encaixe",open_snap_settings)
 	button(mode_bar,"Multisseleção",toggle_multi)
-	button(mode_bar,"30/60 FPS",func(): Engine.max_fps = 30 if Engine.max_fps == 60 else 60)
+	button(mode_bar,"Desempenho",open_performance)
+	button(mode_bar,"30/60 FPS",func(): set_performance(0 if Engine.max_fps == 60 else 1))
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
 		group_picker.add_item(group)
 	group_picker.item_selected.connect(func(_index): filter_catalog())
-	bottom.add_child(group_picker)
+	var catalog_header := HBoxContainer.new()
+	bottom.add_child(catalog_header)
+	catalog_header.add_child(group_picker)
+	catalog_search = LineEdit.new()
+	catalog_search.placeholder_text = "Buscar peça"
+	catalog_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	catalog_search.text_changed.connect(func(_v): filter_catalog())
+	catalog_header.add_child(catalog_search)
 	catalog_bar = scroll_row(bottom)
 	for key in Catalog.ITEMS:
 		var b := button(catalog_bar,Catalog.ITEMS[key].name,choose_item.bind(key))
@@ -336,7 +364,7 @@ func refresh_ui() -> void:
 	touch_panel.set_active(touch_edit or (running and touch_panel_enabled),touch_edit)
 	catalog_bar.get_parent().visible = not running
 	mode_bar.get_parent().visible = not running
-	group_picker.visible = not running
+	group_picker.get_parent().visible = not running
 	camera_row.get_parent().visible = camera_mode == 1
 	camera_mode_button.text = ["Câmera: órbita","Câmera: livre","Câmera: seguir","Câmera: peça"][camera_mode]
 
@@ -386,6 +414,8 @@ func update_camera() -> void:
 		camera.look_at(target)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if handle_gizmo_input(event):
+		return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		handle_camera_touch(event)
 		return
@@ -558,6 +588,7 @@ func delete_selected() -> void:
 	refresh_ui()
 
 func toggle_run() -> void:
+	end_gizmo()
 	touch_panel.release_all()
 	touch_edit = false
 	if not running:
@@ -596,6 +627,8 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
+	if gizmo_touch==-2:
+		update_gizmo()
 	recovery_timer += delta
 	if recovery_timer>=25.0:
 		recovery_timer = 0.0
@@ -618,14 +651,17 @@ func _process(delta: float) -> void:
 		else:
 			set_camera_mode(0)
 	if running:
-		for part in parts.values():
-			part.animate(delta)
+		animation_timer += delta
+		if animation_timer>=1.0/(30.0 if performance_mode==0 else 60.0):
+			for part in parts.values():
+				part.animate(animation_timer)
+			animation_timer = 0.0
 	fps_timer += delta
 	if fps_timer > 0.5:
 		fps_timer = 0.0
-		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+		fps_label.text = "%d FPS • %.1f ms" % [Engine.get_frames_per_second(),1000.0/maxf(1.0,Engine.get_frames_per_second())]
 	link_timer += delta
-	if link_timer >= 1.0/30.0:
+	if show_links and link_timer >= 1.0/(15.0 if performance_mode==0 else 30.0):
 		link_timer = 0.0
 		line_mesh.clear_surfaces()
 		if not network.links.is_empty():
@@ -635,6 +671,7 @@ func _process(delta: float) -> void:
 			line_mesh.surface_end()
 
 func clear_world() -> void:
+	end_gizmo()
 	touch_panel.release_all()
 	touch_edit = false
 	set_camera_mode(0)
@@ -672,7 +709,7 @@ func world_data() -> Dictionary:
 	for part in parts.values():
 		rows.append(part.serialize())
 	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
-		"snap_step":snap_step,"surface_place":surface_place,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
+		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
 
 func save_world(path: String = SAVE_PATH) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
@@ -717,6 +754,9 @@ func restore_world(data) -> void:
 	touch_edit = false
 	snap_step = clampf(float(data.get("snap_step",0.25)),0,1)
 	surface_place = bool(data.get("surface_place",false))
+	show_grid = bool(data.get("show_grid",true))
+	show_links = bool(data.get("show_links",true))
+	set_performance(clampi(int(data.get("performance",1)),0,1))
 	rebuild_panel()
 	var view: Dictionary = data.get("view",{}) if data.get("view") is Dictionary else {}
 	camera_fov = clampf(float(view.get("fov",58)),35,100)
@@ -744,6 +784,10 @@ func restore_world(data) -> void:
 		part.gain = clampf(float(row.get("gain",1)),-20,20)
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
+		part.motor_torque = clampf(float(row.get("motor_torque",80)),1,250)
+		part.mechanical_efficiency = clampf(float(row.get("efficiency",1)),0.1,1)
+		if part.kind in ["gear","sprocket"]:
+			part.rebuild_gear(part.teeth,float(row.get("tooth_pitch",0.04)),float(row.get("gear_thickness",0.25)),float(row.get("tooth_depth",0.115)))
 		part.worm_starts = clampi(int(row.get("worm_starts",1)),1,4)
 		part.linear_travel = clampf(float(row.get("linear_travel",0.8)),0.05,3)
 		part.crank_radius = clampf(float(row.get("crank_radius",0.25)),0.05,0.4)
@@ -848,6 +892,10 @@ func duplicate_selected() -> void:
 	copy.gain = source.gain
 	copy.bias = source.bias
 	copy.gear_ratio = source.gear_ratio
+	copy.motor_torque = source.motor_torque
+	copy.mechanical_efficiency = source.mechanical_efficiency
+	if source.kind in ["gear","sprocket"]:
+		copy.rebuild_gear(source.teeth,source.tooth_pitch,source.gear_thickness,source.tooth_depth)
 	copy.sun_teeth = source.sun_teeth
 	copy.ring_teeth = source.ring_teeth
 	copy.diff_bias = source.diff_bias
@@ -1051,6 +1099,11 @@ func open_properties() -> void:
 	property_number("RPM alvo",-600,600,part.target_rpm,1,func(v): part.target_rpm = v)
 	property_number("Força (N)",0,250,part.thrust,1,func(v): part.thrust = v)
 	if not running:
+		if part.kind in ["gear","sprocket"]:
+			property_number("Dentes",8,64,part.teeth,1,func(v): part.rebuild_gear(int(v),part.tooth_pitch,part.gear_thickness,part.tooth_depth))
+			property_number("Raio por dente (m)",0.02,0.08,part.tooth_pitch,0.005,func(v): part.rebuild_gear(part.teeth,v,part.gear_thickness,part.tooth_depth))
+			property_number("Espessura (m)",0.1,0.7,part.gear_thickness,0.01,func(v): part.rebuild_gear(part.teeth,part.tooth_pitch,v,part.tooth_depth))
+			property_number("Profundidade do dente (m)",0.04,0.2,part.tooth_depth,0.01,func(v): part.rebuild_gear(part.teeth,part.tooth_pitch,part.gear_thickness,v))
 		if part.kind in ["block","beam","plate","weight"]:
 			property_number("Dimensão X (×)",0.5,3,part.dimensions.x,0.05,func(v): part.apply_dimensions(Vector3(v,part.dimensions.y,part.dimensions.z)))
 			property_number("Dimensão Y (×)",0.5,3,part.dimensions.y,0.05,func(v): part.apply_dimensions(Vector3(part.dimensions.x,v,part.dimensions.z)))
@@ -1069,6 +1122,10 @@ func open_properties() -> void:
 			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
 			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
+	if part.kind=="motor":
+		property_number("Torque máximo (Nm)",1,250,part.motor_torque,1,func(v): part.motor_torque = v)
+	if Catalog.rotor(part.kind) and part.kind!="motor":
+		property_number("Eficiência mecânica",0.1,1,part.mechanical_efficiency,0.05,func(v): part.mechanical_efficiency = v)
 	if part.kind == "logic":
 		property_number("0 E / 1 OU / 2 NÃO / 3 XOR",0,3,part.logic_mode,1,func(v): part.logic_mode = int(v))
 	if part.kind in ["timer","pwm","filter"]:
@@ -1265,7 +1322,8 @@ func open_environment() -> void:
 func filter_catalog() -> void:
 	var group := group_picker.get_item_text(group_picker.selected)
 	for key in active_buttons:
-		active_buttons[key].visible = key in Catalog.GROUPS.get(group,[])
+		var query := catalog_search.text.strip_edges().to_lower()
+		active_buttons[key].visible = key in Catalog.GROUPS.get(group,[]) if query.is_empty() else str(Catalog.ITEMS[key].name).to_lower().contains(query)
 
 func property_toggle(label: String, value: bool, callback: Callable) -> void:
 	var toggle := CheckButton.new()
@@ -1531,6 +1589,7 @@ func _notification(what: int) -> void:
 		touch_panel.release_all()
 		camera_move = Vector3.ZERO
 		camera_touches.clear()
+		end_gizmo()
 		down = false
 		if recovery_dirty and not running:
 			write_recovery()
@@ -1739,3 +1798,100 @@ func handle_camera_touch(event: InputEvent) -> void:
 				yaw -= change.x*0.008*camera_sensitivity
 				pitch = clampf(pitch+change.y*0.008*camera_sensitivity,-1.45 if camera_mode==1 else 0.15,1.45)
 				update_camera()
+
+func cycle_gizmo() -> void:
+	gizmo_mode = (gizmo_mode+1)%3
+	tool = "select"
+	update_gizmo()
+	message(["Gizmo oculto","Arraste X/Y/Z para mover","Arraste X/Y/Z para girar"][gizmo_mode])
+
+func update_gizmo() -> void:
+	if not is_instance_valid(gizmo):
+		return
+	var active: bool = gizmo_mode>0 and selected!=null and is_instance_valid(selected) and not running and not touch_edit and camera_mode!=3
+	var pivot: Vector3 = selected.global_position if active else Vector3.ZERO
+	gizmo.update_projection(camera,pivot,active,gizmo_mode==2)
+
+func begin_gizmo(pos: Vector2,id: int) -> bool:
+	if running or gizmo_mode==0 or selected==null or gizmo_touch!=-2:
+		return false
+	var axis: int = gizmo.pick(pos)
+	if axis<0:
+		return false
+	checkpoint()
+	gizmo.active_axis = axis
+	gizmo_touch = id
+	gizmo_last = pos
+	gizmo_accum = 0.0
+	gizmo_applied = 0.0
+	gizmo_scale = gizmo.world_length
+	gizmo.queue_redraw()
+	return true
+
+func drag_gizmo(pos: Vector2) -> void:
+	var axis: int = gizmo.active_axis
+	if axis<0:
+		return
+	var amount: float = gizmo.project_drag(axis,pos-gizmo_last)
+	gizmo_last = pos
+	gizmo_accum += amount if gizmo_mode==1 else amount/maxf(gizmo_scale,0.01)*PI
+	var step := snap_step if gizmo_mode==1 else PI/12.0
+	var desired := snappedf(gizmo_accum,step) if step>0 else gizmo_accum
+	var delta := desired-gizmo_applied
+	gizmo_applied = desired
+	if absf(delta)<0.00001:
+		return
+	var direction: Vector3 = TransformGizmo.AXES[axis]
+	if gizmo_mode==1:
+		for id in selection_ids:
+			if parts.has(id):
+				parts[id].position += direction*delta
+	else:
+		rotate_group(direction,delta)
+
+func end_gizmo() -> void:
+	gizmo_touch = -2
+	if is_instance_valid(gizmo):
+		gizmo.active_axis = -1
+		update_gizmo()
+
+func handle_gizmo_input(event: InputEvent) -> bool:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			return begin_gizmo(event.position,event.index)
+		if gizmo_touch==event.index:
+			end_gizmo()
+			return true
+	elif event is InputEventScreenDrag and gizmo_touch==event.index:
+		drag_gizmo(event.position)
+		return true
+	elif event is InputEventMouseButton and event.device!=InputEvent.DEVICE_ID_EMULATION and event.button_index==MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			return begin_gizmo(event.position,-1)
+		if gizmo_touch==-1:
+			end_gizmo()
+			return true
+	elif event is InputEventMouseMotion and gizmo_touch==-1:
+		drag_gizmo(event.position)
+		return true
+	return false
+
+func set_performance(mode: int) -> void:
+	performance_mode = clampi(mode,0,1)
+	Engine.max_fps = 30 if performance_mode==0 else 60
+	grid_visual.visible = show_grid
+	links_visual.visible = show_links
+	if not show_links:
+		line_mesh.clear_surfaces()
+	link_timer = 1.0
+
+func open_performance() -> void:
+	property_dialog.title = "Desempenho"
+	for child in property_box.get_children():
+		property_box.remove_child(child)
+		child.queue_free()
+	button(property_box,"Econômico • 30 FPS",set_performance.bind(0))
+	button(property_box,"Fluido • 60 FPS",set_performance.bind(1))
+	property_toggle("Grade do chão",show_grid,func(v): show_grid = v; set_performance(performance_mode))
+	property_toggle("Linhas de conexões",show_links,func(v): show_links = v; set_performance(performance_mode))
+	property_dialog.popup_centered()

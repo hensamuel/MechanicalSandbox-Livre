@@ -63,7 +63,9 @@ const ITEMS = {
 	"worm": {"name":"Parafuso sem-fim", "size":Vector3(0.55,1.0,0.55), "mass":0.8, "color":Color("#a9b7c2")},
 	"rack": {"name":"Cremalheira", "size":Vector3(0.35,0.30,1.8), "mass":0.8, "color":Color("#b8c4ce")},
 	"crank": {"name":"Manivela excêntrica", "size":Vector3(0.9,0.25,0.9), "mass":1.0, "color":Color("#c6a477")},
-	"damper": {"name":"Amortecedor", "size":Vector3(0.35,0.9,0.35), "mass":1.2, "color":Color("#7d9bad")}
+	"damper": {"name":"Amortecedor", "size":Vector3(0.35,0.9,0.35), "mass":1.2, "color":Color("#7d9bad")},
+	"voltmeter": {"name":"Voltímetro", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")},
+	"torque_meter": {"name":"Medidor de torque", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")}
 
 }
 
@@ -102,12 +104,12 @@ static func cylinder(parent: Node3D, radius_value: float, height: float, color: 
 	parent.add_child(node)
 	return node
 
-static func gear_mesh(parent: Node3D, teeth: int) -> void:
-	var r := radius(teeth)
-	cylinder(parent, r * 0.88, 0.25, ITEMS.gear.color)
-	cylinder(parent, r * 0.25, 0.34, Color("#596778"))
+static func gear_mesh(parent: Node3D, teeth: int, pitch: float = 0.04, thickness: float = 0.25, tooth_depth: float = 0.115) -> void:
+	var r := float(teeth)*pitch
+	cylinder(parent, maxf(r-tooth_depth*0.5,r*0.6), thickness, ITEMS.gear.color)
+	cylinder(parent, r*0.25, thickness+0.09, Color("#596778"))
 	var tooth := BoxMesh.new()
-	tooth.size = Vector3(0.095,0.24,0.115)
+	tooth.size = Vector3(pitch*2.375,thickness*0.96,tooth_depth)
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.mesh = tooth
@@ -127,7 +129,7 @@ const GROUPS = {
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode"],
 	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter"],
-	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera"],
+	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera","voltmeter","torque_meter"],
 	"Fluidos": ["reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge"]
 }
 

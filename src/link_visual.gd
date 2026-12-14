@@ -47,7 +47,7 @@ static func pitch_radius(part) -> float:
 	if part.kind == "pulley":
 		return 0.4*part.scale_factor
 	if part.kind in ["gear","sprocket"]:
-		return Catalog.radius(part.teeth)*part.scale_factor
+		return part.pitch_radius()
 	return 0.25*part.scale_factor
 
 static func draw_arc(mesh: ImmediateMesh,center: Vector3,axis: Vector3,start: Vector3,end: Vector3,radius: float,outward: Vector3,color: Color) -> void:

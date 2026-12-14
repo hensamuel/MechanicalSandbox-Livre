@@ -233,5 +233,42 @@ func run() -> void:
 	var Recovery = preload("res://src/recovery.gd")
 	ok = check(Recovery.write(world.world_data()),"gravar recuperação") and ok
 	ok = check(Recovery.newest().world.parts.size()==4,"ler recuperação") and ok
+	world.clear_world()
+	var cell9 = world.spawn("battery",Vector3(-4,2,0))
+	var motor9 = world.spawn("motor",Vector3(-2,2,0))
+	var gear9a = world.spawn("gear",Vector3(0,2,0),12)
+	var gear9b = world.spawn("gear",Vector3(2,2,0),24)
+	var volt9 = world.spawn("voltmeter",Vector3(4,2,0))
+	motor9.motor_torque = 20
+	gear9a.rebuild_gear(20,0.03,0.35,0.12)
+	gear9b.rebuild_gear(40,0.03,0.35,0.12)
+	gear9b.mechanical_efficiency = 0.8
+	world.network.connect_parts(cell9,motor9,"wire")
+	world.network.connect_parts(motor9,gear9a,"shaft")
+	world.network.connect_parts(gear9a,gear9b,"gear")
+	world.network.connect_parts(motor9,volt9,"signal")
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	ok = check(is_equal_approx(gear9b.rpm,-60.0) and is_equal_approx(gear9b.available_torque,32.0),"torque com redução e perdas") and ok
+	ok = check(volt9.screen.text=="12.00 V","medição tensão") and ok
+	world.toggle_run()
+	var state9: Dictionary = world.world_data()
+	world.restore_world(state9)
+	ok = check(world.parts[3].teeth==20 and is_equal_approx(world.parts[3].gear_thickness,0.35),"engrenagem paramétrica persistente") and ok
+	world.select_part(world.parts[3])
+	world.gizmo_mode = 1
+	world.update_gizmo()
+	await process_frame
+	var handle: Vector2 = world.gizmo.endpoints[0]
+	var direction: Vector2 = (handle-world.gizmo.origin).normalized()
+	var old_position: Vector3 = world.parts[3].position
+	ok = check(world.begin_gizmo(handle,99),"selecionar gizmo") and ok
+	world.drag_gizmo(handle+direction*70)
+	world.end_gizmo()
+	ok = check(world.parts[3].position.x>old_position.x and is_equal_approx(world.parts[3].position.y,old_position.y),"arrasto restrito a X") and ok
+	world.set_performance(0)
+	ok = check(Engine.max_fps==30,"perfil econômico") and ok
+	world.set_performance(1)
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

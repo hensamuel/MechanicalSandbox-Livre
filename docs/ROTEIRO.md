@@ -49,3 +49,6 @@ Diferencial e planetária cinemáticos, servo com articulação física, encaixe
 
 ## Avanço 0.8.0-dev
 Engrenagens especiais, mecanismos lineares e amortecedor; seleção e transformação de conjunto, dimensões independentes estruturais, gestos de câmera e recuperação automática. Gizmos arrastáveis, malhas paramétricas de dentes, solver de torque/circuitos e refinamento mobile continuam pendentes.
+
+## Avanço 0.9.0-dev
+Gizmo de arrasto, busca, engrenagens ajustáveis, orçamento de torque, medidores e perfis de desempenho. Pendentes: circuito nodal, torque com carga realimentada, revisão de interface completa, benchmark físico e testes Android interativos.
