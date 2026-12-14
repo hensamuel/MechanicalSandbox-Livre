@@ -137,7 +137,7 @@ static func solve(parts: Dictionary,links: Array,delta: float,running: bool) -> 
 		var target: float = part.stroke if state.x>0.01 and part.live_input>0 else 0.0
 		var rate := flow*0.001/maxf(part.piston_area,0.0001) if state.x>0.01 else 0.35
 		part.extension = move_toward(old,target,rate*delta)
-		var used := absf(part.extension-old)*part.piston_area*1000.0
+		var used: float = absf(part.extension-old)*float(part.piston_area)*1000.0
 		if root>=0:
 			consumption[root] = float(consumption.get(root,0))+used
 		var desired: float = float(edge.length)+part.extension
