@@ -3,6 +3,7 @@ const Catalog = preload("res://src/catalog.gd")
 const Quarry = preload("res://src/voxel_quarry.gd")
 const SIZE = 192
 const HALF = 96
+const WIDE_HALF = 192
 const SECTOR = 24
 const STEP = 2
 const WATER = -0.35
@@ -17,6 +18,9 @@ var terrain_material: StandardMaterial3D
 var water_material: StandardMaterial3D
 var sector_count := 0
 var active_sectors := 0
+var half_extent := HALF
+var total_sectors := 64
+var streaming := false
 var selective_collision := false
 var collision_set := {}
 var seed_value := 2026
@@ -24,7 +28,7 @@ var edits := {}
 var quarry
 var sectors := {}
 var dirty := {}
-const MAX_EDITS = 9409
+const MAX_EDITS = 37249
 
 static func river_x(z: float) -> float:
 	return -27.0+sin(z*0.055)*8.0
@@ -58,8 +62,11 @@ static func water_at(position: Vector3) -> Dictionary:
 static func cave_open(x: float,z: float) -> bool:
 	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
 
-func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {}) -> void:
-	edits = sanitize_edits(terrain_edits)
+func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {},wide: bool = false) -> void:
+	half_extent = WIDE_HALF if wide else HALF
+	streaming = wide
+	total_sectors = int(pow(float(2*half_extent)/SECTOR,2))
+	edits = sanitize_edits(terrain_edits,half_extent)
 	seed_value = seed_number
 	damage = removed.duplicate(true)
 	terrain_material = Catalog.material(Color.WHITE)
@@ -69,9 +76,12 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 	water_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	water_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	water_material.roughness = 0.25
-	for x in range(-HALF,HALF,SECTOR):
-		for z in range(-HALF,HALF,SECTOR):
-			build_sector(x,z)
+	if streaming:
+		update_stream([Vector3.ZERO],2)
+	else:
+		for x in range(-half_extent,half_extent,SECTOR):
+			for z in range(-half_extent,half_extent,SECTOR):
+				build_sector(x,z)
 	build_river()
 	build_lake()
 	build_cave()
@@ -79,6 +89,8 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 	add_child(quarry)
 	quarry.build(voxel_edits)
 	build_scenery()
+	if streaming:
+		build_outer_scenery()
 	update_collision_regions([],false)
 
 func terrain_vertex(surface: SurfaceTool,x: float,z: float) -> void:
@@ -145,7 +157,7 @@ func build_river() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_material(water_material)
-	for z in range(-HALF,HALF,STEP):
+	for z in range(-half_extent,half_extent,STEP):
 		var a := river_x(z)
 		var b := river_x(z+STEP)
 		for point in [Vector3(a-5.8,WATER,z),Vector3(a+5.8,WATER,z),Vector3(b-5.8,WATER,z+STEP),
@@ -222,7 +234,7 @@ func damage_prop(key: String,amount: float) -> Dictionary:
 static func edit_key(x: int,z: int) -> String:
 	return "%d:%d" % [x,z]
 
-static func sanitize_edits(raw: Dictionary) -> Dictionary:
+static func sanitize_edits(raw: Dictionary,extent: int = HALF) -> Dictionary:
 	var clean := {}
 	for key in raw:
 		if clean.size()>=MAX_EDITS:
@@ -234,7 +246,7 @@ static func sanitize_edits(raw: Dictionary) -> Dictionary:
 			continue
 		var x := int(coords[0])
 		var z := int(coords[1])
-		if absi(x)>HALF or absi(z)>HALF or x%STEP!=0 or z%STEP!=0:
+		if absi(x)>extent or absi(z)>extent or x%STEP!=0 or z%STEP!=0:
 			continue
 		if raw[key] is float or raw[key] is int:
 			clean[edit_key(x,z)] = clampf(float(raw[key]),-12,6)
@@ -257,7 +269,7 @@ func surface_height(x: float,z: float) -> float:
 func river_sample(position: Vector3) -> Dictionary:
 	if lake_ratio(position.x,position.z)<1.0 and surface_height(position.x,position.z)<LAKE_LEVEL:
 		return {"level":LAKE_LEVEL,"velocity":Vector3.ZERO}
-	if absf(position.z)>HALF or absf(position.x-river_x(position.z))>5.8 or surface_height(position.x,position.z)>=WATER:
+	if absf(position.z)>half_extent or absf(position.x-river_x(position.z))>5.8 or surface_height(position.x,position.z)>=WATER:
 		return {}
 	return {"level":WATER,"velocity":Vector3(cos(position.z*0.055)*0.44,0,1).normalized()*2.2}
 
@@ -273,8 +285,8 @@ func mark_vertex(x: int,z: int) -> void:
 
 func sculpt(center: Vector3,radius: float,amount: float) -> bool:
 	var changed := false
-	for x in range(maxi(-HALF,ceili((center.x-radius)/STEP)*STEP),mini(HALF,floori((center.x+radius)/STEP)*STEP)+1,STEP):
-		for z in range(maxi(-HALF,ceili((center.z-radius)/STEP)*STEP),mini(HALF,floori((center.z+radius)/STEP)*STEP)+1,STEP):
+	for x in range(maxi(-half_extent,ceili((center.x-radius)/STEP)*STEP),mini(half_extent,floori((center.x+radius)/STEP)*STEP)+1,STEP):
+		for z in range(maxi(-half_extent,ceili((center.z-radius)/STEP)*STEP),mini(half_extent,floori((center.z+radius)/STEP)*STEP)+1,STEP):
 			# Protect the separate cave structure and its portals.
 			if (x>=16 and x<=64 and absf(z)<9) or (x>=24 and x<=48 and z>=24 and z<=48):
 				continue
@@ -295,7 +307,8 @@ func flush_edits(limit: int = 4) -> void:
 	for i in mini(limit,keys.size()):
 		var key: Vector2i = keys[i]
 		dirty.erase(key)
-		build_sector(key.x,key.y)
+		if sectors.has(key):
+			build_sector(key.x,key.y)
 	# Re-seat props on the updated terrain; no extra simulated rigid bodies.
 	if not keys.is_empty():
 		for body in scenery.values():
@@ -347,3 +360,56 @@ func update_collision_regions(points: Array,enabled: bool) -> void:
 		if body.collision_layer!=layer:
 			body.collision_layer = layer
 			body.collision_mask = layer
+
+func region_keys(points: Array,radius: int) -> Dictionary:
+	var wanted := {}
+	for point in points:
+		var sx := floori(float(point.x)/SECTOR)*SECTOR
+		var sz := floori(float(point.z)/SECTOR)*SECTOR
+		for dx in range(-radius,radius+1):
+			for dz in range(-radius,radius+1):
+				var key := Vector2i(sx+dx*SECTOR,sz+dz*SECTOR)
+				if key.x>=-half_extent and key.x<half_extent and key.y>=-half_extent and key.y<half_extent:
+					wanted[key] = true
+	return wanted
+
+func update_stream(points: Array,radius: int = 2,machines: Array = []) -> void:
+	if not streaming:
+		return
+	var wanted := region_keys(points,radius)
+	wanted.merge(region_keys(machines,1),true)
+	# Retain an extra ring until it leaves the larger neighbourhood.
+	var retain := region_keys(points,radius+1)
+	retain.merge(region_keys(machines,2),true)
+	for key in wanted:
+		if not sectors.has(key):
+			build_sector(key.x,key.y)
+	for key in sectors.keys():
+		if retain.has(key):
+			continue
+		var body: StaticBody3D = sectors[key]
+		remove_child(body)
+		body.queue_free()
+		sectors.erase(key)
+		dirty.erase(key)
+	sector_count = sectors.size()
+
+func build_outer_scenery() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value+193741
+	for i in 160:
+		var x := rng.randf_range(-184,184)
+		var z := rng.randf_range(-184,184)
+		var scale_value := rng.randf_range(0.7,1.6)
+		var id := "outer_%d" % i
+		if (absf(x)<100 and absf(z)<100) or absf(x-river_x(z))<12 or float(damage.get(id,0))>=1:
+			continue
+		var tree := i%3!=0
+		var size := Vector3(0.48,3.0,0.48)*scale_value if tree else Vector3(1.7,1.1,1.4)*scale_value
+		var color := Color("#796348") if tree else Color("#8e9188")
+		var body := solid(Vector3(x,surface_height(x,z)+size.y*0.5,z),size,color)
+		body.set_meta("scenery_id",id)
+		body.set_meta("scenery_color",color)
+		if tree:
+			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
+		scenery[id] = body

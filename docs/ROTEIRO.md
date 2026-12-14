@@ -82,3 +82,6 @@ Garra, caçamba, esteira transportadora e lago. Pendentes: streaming, estabilida
 
 ## Avanço 1.9.0-dev
 Guincho, gancho, cabo de içamento e colisões seletivas opcionais. Pendentes: streaming integral, mapa ampliado, desmoronamentos, água dinâmica, corda segmentada, benchmark no Android.
+
+## Avanço 2.0.0-dev
+Vale opcionalmente ampliado, streaming de malha/colisão de terreno e preservação de setores de máquinas. Correção de setor vazio. Pendentes: importação/exportação de arquivos, água dinâmica, desmoronamentos, streaming de objetos, cordas segmentadas e desempenho real Android.

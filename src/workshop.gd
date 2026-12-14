@@ -139,6 +139,7 @@ var grab_range := 2.5
 var grab_button: Button
 var mining_drop := true
 var selective_terrain := false
+var wide_valley := false
 var collision_timer := 0.0
 var handling := Handling.new()
 var destruction_enabled := false
@@ -578,7 +579,7 @@ func tap(pos: Vector2) -> void:
 		return
 	var origin := camera.project_ray_origin(pos)
 	var direction := camera.project_ray_normal(pos)
-	var query := PhysicsRayQueryParameters3D.create(origin, origin+direction*(300.0 if terrain_mode==4 else 120.0))
+	var query := PhysicsRayQueryParameters3D.create(origin, origin+direction*((500.0 if wide_valley else 300.0) if terrain_mode==4 else 120.0))
 	query.collision_mask = 1
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
@@ -913,7 +914,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -976,13 +977,14 @@ func restore_world(data) -> void:
 	weather.restore(data.get("weather",{}))
 	mining_drop = bool(data.get("mining_drop",true))
 	selective_terrain = bool(data.get("selective_terrain",false))
+	wide_valley = bool(data.get("wide_valley",false))
 	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
 		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
 	yaw = float(view.get("yaw",0.65))
 	pitch = clampf(float(view.get("pitch",0.72)),-1.45,1.45)
-	distance = clampf(float(view.get("distance",13)),1.5,140 if terrain_mode==4 else 60)
+	distance = clampf(float(view.get("distance",13)),1.5,(220 if wide_valley else 140) if terrain_mode==4 else 60)
 	update_camera()
 	water_enabled = bool(data.get("water",false))
 	var w: Array = data.get("wind",[0,0,0])
@@ -1083,6 +1085,7 @@ func restore_world(data) -> void:
 				network.links.back().length = clampf(float(edge.get("length",1)),-100 if edge.kind=="linear_drive" else 0.25,100)
 				if edge.kind in JointSettings.KINDS and edge.has("joint"):
 					network.links.back().joint = JointSettings.sanitize(edge.joint,edge.kind)
+	update_terrain_collisions()
 	refresh_ui()
 	message("Oficina restaurada.")
 
@@ -1633,6 +1636,8 @@ func open_environment() -> void:
 	property_toggle("Destruição por impacto",destruction_enabled,set_destruction)
 	property_toggle("Gerar fragmentos ao minerar",mining_drop,func(v): mining_drop = v; recovery_dirty = true)
 	button(property_box,"Locais do vale",open_landmarks)
+	if terrain_mode==4 and not wide_valley and not running:
+		button(property_box,"Expandir vale para 384 × 384 m",expand_valley)
 	button(property_box,"Regerar vegetação e rochas",regenerate_valley)
 	property_number("Gravidade (m/s²)",0,30,world_gravity,0.1,func(v):
 		world_gravity = v
@@ -1831,7 +1836,7 @@ func zoom_by(amount: float) -> void:
 	elif camera_mode == 3:
 		return
 	else:
-		distance = clampf(distance+amount,1.5,140 if terrain_mode==4 else 60)
+		distance = clampf(distance+amount,1.5,(220 if wide_valley else 140) if terrain_mode==4 else 60)
 	update_camera()
 
 func cycle_camera() -> void:
@@ -2471,7 +2476,8 @@ func refresh_diagnostics() -> void:
 	if report.warnings.is_empty():
 		lines.append("Nenhum aviso estrutural detectado.")
 	if is_instance_valid(valley):
-		lines.append("Setores de terreno com colisão: %d/%d" % [valley.active_sectors,valley.sector_count])
+		lines.append("Setores carregados: %d/%d" % [valley.sector_count,valley.total_sectors])
+		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 	diagnostics_label.text = "\n".join(lines)
 
 func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {}) -> void:
@@ -2490,11 +2496,11 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {}) ->
 	floor_body.collision_layer = 0 if terrain_mode==4 else 1
 	floor_body.collision_mask = 0 if terrain_mode==4 else 1
 	grid_visual.visible = show_grid and terrain_mode!=4
-	camera.far = 300 if terrain_mode==4 else 120
+	camera.far = (500 if wide_valley else 300) if terrain_mode==4 else 120
 	if terrain_mode==4:
 		valley = OpenValley.new()
 		terrain_root.add_child(valley)
-		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits)
+		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley)
 		collision_timer = 0
 		update_terrain_collisions()
 	else:
@@ -2804,7 +2810,7 @@ func update_ghost(pos: Vector2) -> void:
 		hide_ghost()
 		return
 	var origin := camera.project_ray_origin(pos)
-	var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(pos)*(300.0 if terrain_mode==4 else 120.0))
+	var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(pos)*((500.0 if wide_valley else 300.0) if terrain_mode==4 else 120.0))
 	query.collision_mask = 1
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty() or (hit.collider is Part and not surface_place) or parts.size()>=MAX_PARTS:
@@ -3002,6 +3008,7 @@ func visit_landmark(index: int) -> void:
 	yaw = -PI/2
 	pitch = 0
 	update_camera()
+	update_terrain_collisions()
 	property_dialog.hide()
 	message("Câmera livre: "+OpenValley.LABELS[index])
 
@@ -3067,8 +3074,11 @@ func enter_explorer() -> void:
 	if camera_mode==4:
 		return
 	var pos: Vector3 = target if camera_mode!=1 else free_position
-	pos.x = clampf(pos.x,-90,90)
-	pos.z = clampf(pos.z,-90,90)
+	var bound: float = valley.half_extent-6
+	pos.x = clampf(pos.x,-bound,bound)
+	pos.z = clampf(pos.z,-bound,bound)
+	if wide_valley:
+		valley.update_stream([pos],2,parts.values().map(func(part): return part.global_position))
 	# A downward ray selects a safe surface, including the cave floor.
 	var query := PhysicsRayQueryParameters3D.create(pos+Vector3.UP*2,pos+Vector3.DOWN*25,1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
@@ -3114,7 +3124,8 @@ func step_explorer(delta: float) -> void:
 	direction.y = movement.y
 	var water: Dictionary = valley.river_sample(explorer.global_position) if is_instance_valid(valley) else {}
 	explorer.step(delta,direction,world_gravity,water)
-	if explorer.global_position.y< -35 or absf(explorer.global_position.x)>95 or absf(explorer.global_position.z)>95:
+	var bound: float = valley.half_extent-1 if is_instance_valid(valley) else 95
+	if explorer.global_position.y< -35 or absf(explorer.global_position.x)>bound or absf(explorer.global_position.z)>bound:
 		explorer.global_position = explorer_spawn
 		explorer.velocity = Vector3.ZERO
 	update_camera()
@@ -3236,6 +3247,7 @@ func update_terrain_collisions() -> void:
 	if not is_instance_valid(valley):
 		return
 	var points: Array = []
+	var machines: Array = []
 	var view_camera := get_viewport().get_camera_3d()
 	if view_camera!=null:
 		points.append(view_camera.global_position)
@@ -3244,7 +3256,23 @@ func update_terrain_collisions() -> void:
 		points.append(explorer.global_position)
 		points.append(explorer.global_position+explorer.velocity*0.5)
 	for part in parts.values():
-		points.append(part.global_position)
+		machines.append(part.global_position)
 		if not part.freeze:
-			points.append(part.global_position+part.linear_velocity*0.5)
+			machines.append(part.global_position+part.linear_velocity*0.5)
+	if wide_valley:
+		valley.update_stream(points,2,machines)
+	points.append_array(machines)
 	valley.update_collision_regions(points,selective_terrain and running)
+
+func expand_valley() -> void:
+	if running or terrain_mode!=4 or wide_valley:
+		return
+	checkpoint()
+	var damage: Dictionary = valley.damage.duplicate(true)
+	var heights: Dictionary = valley.edits.duplicate(true)
+	var voxels: Dictionary = valley.quarry.removed.duplicate(true)
+	wide_valley = true
+	set_terrain(4,damage,heights,voxels)
+	recovery_dirty = true
+	property_dialog.hide()
+	message("Vale ampliado: 384 × 384 m. Setores carregados conforme a exploração.")

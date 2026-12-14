@@ -556,5 +556,26 @@ func run() -> void:
 	ok = check(world.valley.active_sectors>9 and world.valley.sectors[Vector2i(-96,-96)].collision_layer==1,"setor distante protegido por máquina") and ok
 	world.valley.update_collision_regions([],false)
 	ok = check(world.valley.active_sectors==64,"restaurar colisões completas") and ok
+	world.clear_world()
+	world.wide_valley = false
+	world.set_terrain(4)
+	ok = check(world.valley.sector_count==64 and world.valley.sectors[Vector2i(24,24)].get_child_count()==0,"setor vazio da mina não cria colisão nula") and ok
+	world.valley.sculpt(Vector3.ZERO,4,-1)
+	world.valley.flush_edits(16)
+	world.expand_valley()
+	ok = check(world.valley.total_sectors==256 and world.valley.sector_count<256 and world.valley.streaming,"vale ampliado com carregamento seletivo") and ok
+	ok = check(is_equal_approx(world.valley.surface_height(0,0),-1.0),"expansão preserva escavação") and ok
+	world.valley.update_stream([Vector3(150,0,150)],2,[Vector3.ZERO])
+	ok = check(world.valley.sectors.has(Vector2i(144,144)) and world.valley.sectors.has(Vector2i(0,0)) and not world.valley.sectors.has(Vector2i(-96,-96)),"carregamento remoto e proteção da máquina") and ok
+	world.valley.sculpt(Vector3(150,0,150),4,-1)
+	world.valley.flush_edits(16)
+	var edited20: float = world.valley.surface_height(150,150)
+	world.valley.update_stream([Vector3(-150,0,-150)],2)
+	ok = check(not world.valley.sectors.has(Vector2i(144,144)),"descarregamento efetivo") and ok
+	world.valley.update_stream([Vector3(150,0,150)],2)
+	ok = check(world.valley.sectors.has(Vector2i(144,144)) and is_equal_approx(world.valley.surface_height(150,150),edited20),"recarregamento preserva edição") and ok
+	var saved20: Dictionary = world.world_data()
+	world.restore_world(saved20)
+	ok = check(world.wide_valley and world.valley.total_sectors==256 and is_equal_approx(world.valley.surface_height(150,150),edited20),"persistência do vale ampliado") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
