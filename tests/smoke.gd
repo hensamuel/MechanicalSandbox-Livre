@@ -596,5 +596,17 @@ func run() -> void:
 	ok = check(world.dynamic_water and absf(world.valley.flood.volume()-vol21)<0.1,"água persistente") and ok
 	world.set_dynamic_water(false)
 	ok = check(world.valley.river_sample(Vector3(-19,-2,1)).is_empty(),"desativar água dinâmica") and ok
+	var Batch22 = preload("res://src/terrain_batch.gd")
+	var batch_keys := [Vector2i(0,0),Vector2i(24,24),Vector2i(-24,0),Vector2i(48,-48)]
+	var batch_serial = Batch22.new().calculate(batch_keys,{"0:0":-2.0},1)
+	var batch_parallel = Batch22.new().calculate(batch_keys,{"0:0":-2.0},3)
+	ok = check(batch_serial==batch_parallel,"geometria serial e paralela equivalentes") and ok
+	ok = check(batch_parallel[1][Mesh.ARRAY_VERTEX].is_empty(),"setor vazio preservado no worker") and ok
+	ok = check(Batch22.worker_count(0,8,true)==3 and Batch22.worker_count(3,16,false)==12 and Batch22.worker_count(3,2,true)==1,"perfis de CPU adaptativos") and ok
+	world.set_cpu_profile(2)
+	ok = check(world.valley.worker_mode==2,"perfil aplicado ao terreno existente") and ok
+	world.set_cpu_profile(0)
+	world.update_safe_layout()
+	ok = check(world.safe_top.offset_left>=24 and world.safe_bottom.offset_right<=-24,"margens de interface") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

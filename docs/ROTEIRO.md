@@ -88,3 +88,6 @@ Vale opcionalmente ampliado, streaming de malha/colisão de terreno e preservaç
 
 ## Avanço 2.1.0-dev
 Inundação superficial opcional, água armazenada e fluxo entre células, persistência, visualização e integração à física aquática. Pendentes: água volumétrica subterrânea, desmoronamentos, cordas segmentadas, exportação/importação e benchmark Android.
+
+## Avanço 2.2.0-dev
+Paralelização de geometria, perfis de CPU locais, diagnóstico, layout adaptativo inspirado em One UI. Pendentes: profiling no G99 e outros SoCs, commit incremental de malhas, desmoronamentos, cordas segmentadas e inundação subterrânea. Manter APK offline e Android arm64 como alvo inicial para uso pessoal/amigos.

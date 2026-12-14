@@ -2,6 +2,7 @@ extends Node3D
 const Catalog = preload("res://src/catalog.gd")
 const Quarry = preload("res://src/voxel_quarry.gd")
 const SurfaceWater = preload("res://src/surface_water.gd")
+const TerrainBatch = preload("res://src/terrain_batch.gd")
 const SIZE = 192
 const HALF = 96
 const WIDE_HALF = 192
@@ -21,6 +22,10 @@ var sector_count := 0
 var active_sectors := 0
 var half_extent := HALF
 var total_sectors := 64
+var worker_mode := 0
+var last_batch_usec := 0
+var last_batch_count := 0
+var last_batch_workers := 1
 var streaming := false
 var selective_collision := false
 var collision_set := {}
@@ -83,9 +88,11 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 	if streaming:
 		update_stream([Vector3.ZERO],2)
 	else:
+		var initial: Array = []
 		for x in range(-half_extent,half_extent,SECTOR):
 			for z in range(-half_extent,half_extent,SECTOR):
-				build_sector(x,z)
+				initial.append(Vector2i(x,z))
+		build_batch(initial)
 	build_river()
 	build_lake()
 	flood = SurfaceWater.new()
@@ -105,40 +112,29 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 		build_outer_scenery()
 	update_collision_regions([],false)
 
-func terrain_vertex(surface: SurfaceTool,x: float,z: float) -> void:
-	var y := vertex_height(x,z)
-	var color := Color("#778e58")
-	if lake_ratio(x,z)<1.2:
-		color = Color("#a49a73") if y>LAKE_LEVEL else Color("#667b73")
-	elif absf(x-river_x(z))<10:
-		color = Color("#a49a73") if y>WATER else Color("#667b73")
-	elif x>23 and x<57 and absf(z)<15:
-		color = Color("#7f8075")
-	elif y>3.5:
-		color = Color("#879078")
-	var variation := sin(x*0.18+z*0.27)*0.035
-	surface.set_color(color.lightened(maxf(0,variation)).darkened(maxf(0,-variation)))
-	surface.add_vertex(Vector3(x,y,z))
-
 func build_sector(sx: int,sz: int) -> void:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	surface.set_material(terrain_material)
-	for x in range(sx,sx+SECTOR,STEP):
-		for z in range(sz,sz+SECTOR,STEP):
-			if cave_open(x+STEP*0.5,z+STEP*0.5) or quarry_area(x+STEP*0.5,z+STEP*0.5):
-				continue
-			terrain_vertex(surface,x,z)
-			terrain_vertex(surface,x+STEP,z)
-			terrain_vertex(surface,x,z+STEP)
-			terrain_vertex(surface,x+STEP,z)
-			terrain_vertex(surface,x+STEP,z+STEP)
-			terrain_vertex(surface,x,z+STEP)
+	build_batch([Vector2i(sx,sz)])
+
+func build_batch(keys: Array) -> void:
+	if keys.is_empty():
+		return
+	var started := Time.get_ticks_usec()
+	var workers := TerrainBatch.worker_count(worker_mode,OS.get_processor_count(),OS.has_feature("mobile"))
+	last_batch_workers = mini(workers,keys.size()) if keys.size()>=4 else 1
+	var batch := TerrainBatch.new()
+	var results := batch.calculate(keys,edits,workers)
+	last_batch_usec = Time.get_ticks_usec()-started
+	last_batch_count = keys.size()
+	for i in keys.size():
+		var key: Vector2i = keys[i]
+		install_sector(key.x,key.y,results[i])
+
+func install_sector(sx: int,sz: int,arrays: Array) -> void:
 	var mesh: ArrayMesh = null
-	# The quarry occupies one complete heightfield sector.
-	if not quarry_area(sx+SECTOR*0.5,sz+SECTOR*0.5):
-		surface.generate_normals()
-		mesh = surface.commit()
+	if arrays[Mesh.ARRAY_VERTEX].size()>0:
+		mesh = ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		mesh.surface_set_material(0,terrain_material)
 	var key := Vector2i(sx,sz)
 	if sectors.has(key):
 		var previous: StaticBody3D = sectors[key]
@@ -326,11 +322,13 @@ func sculpt(center: Vector3,radius: float,amount: float) -> bool:
 
 func flush_edits(limit: int = 4) -> void:
 	var keys := dirty.keys()
+	var changed: Array = []
 	for i in mini(limit,keys.size()):
 		var key: Vector2i = keys[i]
 		dirty.erase(key)
 		if sectors.has(key):
-			build_sector(key.x,key.y)
+			changed.append(key)
+	build_batch(changed)
 	# Re-seat props on the updated terrain; no extra simulated rigid bodies.
 	if not keys.is_empty():
 		for body in scenery.values():
@@ -403,9 +401,11 @@ func update_stream(points: Array,radius: int = 2,machines: Array = []) -> void:
 	# Retain an extra ring until it leaves the larger neighbourhood.
 	var retain := region_keys(points,radius+1)
 	retain.merge(region_keys(machines,2),true)
+	var missing: Array = []
 	for key in wanted:
 		if not sectors.has(key):
-			build_sector(key.x,key.y)
+			missing.append(key)
+	build_batch(missing)
 	for key in sectors.keys():
 		if retain.has(key):
 			continue

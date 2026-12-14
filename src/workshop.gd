@@ -13,6 +13,7 @@ const JointSettings = preload("res://src/joint_settings.gd")
 const CatalogPreview = preload("res://src/catalog_preview.gd")
 const CatalogPreferences = preload("res://src/catalog_preferences.gd")
 const OpenValley = preload("res://src/open_valley.gd")
+const TerrainBatch = preload("res://src/terrain_batch.gd")
 const Destruction = preload("res://src/destruction.gd")
 const Handling = preload("res://src/material_handling.gd")
 const Explorer = preload("res://src/explorer.gd")
@@ -140,6 +141,11 @@ var grab_button: Button
 var mining_drop := true
 var selective_terrain := false
 var wide_valley := false
+var cpu_profile := 0
+var safe_top: PanelContainer
+var safe_bottom: VBoxContainer
+var ui_root: Control
+var safe_timer := 0.0
 var dynamic_water := false
 var water_tick := 0.0
 var collision_timer := 0.0
@@ -197,6 +203,7 @@ var world_gravity := 9.8
 func _ready() -> void:
 	Engine.max_fps = 60
 	make_world()
+	load_device_preferences()
 	var prefs := CatalogPreferences.load_data()
 	favorite_keys = prefs.favorites
 	recent_keys = prefs.recent
@@ -262,7 +269,7 @@ func make_world() -> void:
 func button(parent: Control, title: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.text = title
-	b.custom_minimum_size = Vector2(68,42)
+	b.custom_minimum_size = Vector2(68,44)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(callback)
 	parent.add_child(b)
@@ -274,22 +281,33 @@ func make_ui() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_root = root
 	var theme := Theme.new()
-	theme.default_font_size = 16
+	theme.default_font_size = 17
+	theme.set_color("font_color","Button",Color("#edf0f6"))
+	theme.set_color("font_pressed_color","Button",Color("#ffffff"))
+	theme.set_color("font_disabled_color","Button",Color("#9da3b0"))
+	theme.set_constant("separation","VBoxContainer",6)
+	theme.set_constant("separation","HBoxContainer",8)
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#383349") if state != "pressed" else Color("#7356ab")
+		style.bg_color = Color("#30323b") if state != "pressed" else Color("#7659b7")
 		if state == "hover":
-			style.bg_color = Color("#51446b")
+			style.bg_color = Color("#454653")
 		if state == "disabled":
 			style.bg_color = Color("#343843")
-		style.set_corner_radius_all(7)
+		style.set_corner_radius_all(14)
 		style.content_margin_left = 10
 		style.content_margin_right = 10
+		style.content_margin_top = 6
+		style.content_margin_bottom = 6
+		if state=="focus":
+			style.set_border_width_all(2)
+			style.border_color = Color("#c3aef2")
 		theme.set_stylebox(state,"Button",style)
 	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.09,0.12,0.17,0.94)
-	panel_style.set_corner_radius_all(10)
+	panel_style.bg_color = Color(0.10,0.11,0.14,0.96)
+	panel_style.set_corner_radius_all(18)
 	panel_style.set_border_width_all(1)
 	panel_style.border_color = Color("#414958")
 	panel_style.content_margin_left = 8
@@ -299,6 +317,11 @@ func make_ui() -> void:
 	theme.set_stylebox("panel","PanelContainer",panel_style)
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		theme.set_stylebox(state,"MenuButton",theme.get_stylebox(state,"Button"))
+	theme.set_stylebox("panel","PopupPanel",panel_style)
+	theme.set_stylebox("panel","PopupMenu",panel_style)
+	theme.set_stylebox("panel","AcceptDialog",panel_style)
+	for state in ["normal","hover","pressed","disabled","focus"]:
+		theme.set_stylebox(state,"OptionButton",theme.get_stylebox(state,"Button"))
 	root.theme = theme
 	layer.add_child(root)
 	gizmo = TransformGizmo.new()
@@ -316,15 +339,21 @@ func make_ui() -> void:
 	touch_panel.layout_changed.connect(func(): touch_layout = touch_panel.layout.duplicate(true))
 	touch_panel.hide()
 	var top_panel := PanelContainer.new()
+	safe_top = top_panel
 	top_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	top_panel.offset_left = 10
 	top_panel.offset_right = -10
 	top_panel.offset_top = 8
 	top_panel.offset_bottom = 58
 	root.add_child(top_panel)
+	var top_scroll := ScrollContainer.new()
+	top_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	top_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	top_panel.add_child(top_scroll)
 	var top := HBoxContainer.new()
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_theme_constant_override("separation",6)
-	top_panel.add_child(top)
+	top_scroll.add_child(top)
 	play_button = button(top,"▶ Simular",toggle_run)
 	add_menu(top,"Oficina",[
 		["Salvar mundo",open_library.bind("save")],["Abrir mundo",open_library.bind("load")],
@@ -348,6 +377,7 @@ func make_ui() -> void:
 	fps_label = Label.new()
 	top.add_child(fps_label)
 	var bottom := VBoxContainer.new()
+	safe_bottom = bottom
 	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bottom.offset_left = 12
@@ -435,6 +465,8 @@ func make_ui() -> void:
 	live_info.add_theme_color_override("font_color",Color("#b7d9ce"))
 	bottom.add_child(live_info)
 	live_info.hide()
+	root.resized.connect(update_safe_layout)
+	update_safe_layout()
 	rebuild_panel()
 	filter_catalog()
 	refresh_ui()
@@ -814,6 +846,10 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
+	safe_timer += delta
+	if safe_timer>=1:
+		safe_timer = 0
+		update_safe_layout()
 	var view_camera := get_viewport().get_camera_3d()
 	if view_camera!=null:
 		weather.tick(delta,world_env,sun_light,view_camera.global_position,terrain_mode==4,running or camera_mode==4,performance_mode==0,explorer_flashlight and camera_mode in [1,4])
@@ -2251,6 +2287,19 @@ func open_performance() -> void:
 		child.queue_free()
 	button(property_box,"Econômico • 30 FPS",set_performance.bind(0))
 	button(property_box,"Fluido • 60 FPS",set_performance.bind(1))
+	var cpu_label := Label.new()
+	cpu_label.text = "%d processadores lógicos detectados" % OS.get_processor_count()
+	property_box.add_child(cpu_label)
+	var cpu_picker := OptionButton.new()
+	for title in ["CPU: automático","CPU: serial (compatibilidade)","CPU: econômico","CPU: desempenho"]:
+		cpu_picker.add_item(title)
+	cpu_picker.select(cpu_profile)
+	cpu_picker.item_selected.connect(set_cpu_profile)
+	property_box.add_child(cpu_picker)
+	var help := Label.new()
+	help.text = "Tarefas de geometria: até %d workers no perfil atual. Física e cena permanecem na thread principal." % TerrainBatch.worker_count(cpu_profile,OS.get_processor_count(),OS.has_feature("mobile"))
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(help)
 	property_toggle("Grade do chão",show_grid,func(v): show_grid = v; set_performance(performance_mode))
 	property_toggle("Linhas de conexões",show_links,func(v): show_links = v; set_performance(performance_mode))
 	property_toggle("Indicadores animados de transmissão",show_flow,func(v): show_flow = v)
@@ -2484,6 +2533,7 @@ func refresh_diagnostics() -> void:
 	if report.warnings.is_empty():
 		lines.append("Nenhum aviso estrutural detectado.")
 	if is_instance_valid(valley):
+		lines.append("CPU: %d lógicos | último lote: %d workers, %d setores, %.2f ms de cálculo" % [OS.get_processor_count(),valley.last_batch_workers,valley.last_batch_count,valley.last_batch_usec/1000.0])
 		lines.append("Setores carregados: %d/%d" % [valley.sector_count,valley.total_sectors])
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 		if dynamic_water:
@@ -2510,6 +2560,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flo
 	camera.far = (500 if wide_valley else 300) if terrain_mode==4 else 120
 	if terrain_mode==4:
 		valley = OpenValley.new()
+		valley.worker_mode = cpu_profile
 		terrain_root.add_child(valley)
 		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water)
 		collision_timer = 0
@@ -3295,3 +3346,47 @@ func set_dynamic_water(value: bool) -> void:
 	if is_instance_valid(valley):
 		valley.set_flood_enabled(value)
 	recovery_dirty = true
+
+func load_device_preferences() -> void:
+	var config := ConfigFile.new()
+	config.load("user://dispositivo.cfg")
+	cpu_profile = clampi(int(config.get_value("desempenho","cpu",0)),0,3)
+
+func set_cpu_profile(value: int) -> void:
+	cpu_profile = clampi(value,0,3)
+	var config := ConfigFile.new()
+	config.load("user://dispositivo.cfg")
+	config.set_value("desempenho","cpu",cpu_profile)
+	config.save("user://dispositivo.cfg")
+	if is_instance_valid(valley):
+		valley.worker_mode = cpu_profile
+	message("Perfil CPU aplicado aos próximos lotes de terreno.")
+
+func update_safe_layout() -> void:
+	if not is_instance_valid(safe_top) or not is_instance_valid(safe_bottom) or not is_instance_valid(ui_root):
+		return
+	var left := 24.0
+	var right := 24.0
+	var top := 8.0
+	var bottom := 10.0
+	if OS.has_feature("android"):
+		var screen := DisplayServer.screen_get_size()
+		var safe := DisplayServer.get_display_safe_area()
+		var visible := get_viewport().get_visible_rect().size
+		if screen.x>0 and screen.y>0 and safe.size.x>0 and safe.size.y>0:
+			var ratio := visible/Vector2(screen)
+			left += maxf(0,safe.position.x*ratio.x)
+			right += maxf(0,(screen.x-safe.end.x)*ratio.x)
+			top += maxf(0,safe.position.y*ratio.y)
+			bottom += maxf(0,(screen.y-safe.end.y)*ratio.y)
+	safe_top.offset_left = left
+	safe_top.offset_right = -right
+	safe_top.offset_top = top
+	safe_top.offset_bottom = top+64
+	safe_bottom.offset_left = left
+	safe_bottom.offset_right = -right
+	safe_bottom.offset_bottom = -bottom
+	touch_panel.offset_left = left
+	touch_panel.offset_right = -right
+	touch_panel.offset_top = top+70
+	touch_panel.offset_bottom = -bottom-160

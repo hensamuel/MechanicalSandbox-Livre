@@ -1,0 +1,109 @@
+extends RefCounted
+## Workers receive only immutable input data and produce independent packed arrays.
+## Scene nodes, ArrayMesh, SurfaceTool and physics shapes are main-thread only.
+const SECTOR = 24
+const STEP = 2
+const WATER = -0.35
+const LAKE_CENTER = Vector2(62,-42)
+const LAKE_RADIUS = Vector2(16,12)
+const LAKE_LEVEL = -0.1
+var keys: Array = []
+var edits: Dictionary = {}
+var results: Array = []
+var lock := Mutex.new()
+
+static func river_x(z: float) -> float:
+	return -27.0+sin(z*0.055)*8.0
+
+static func height_at(x: float,z: float) -> float:
+	var dist := Vector2(x,z).length()
+	var hills := (sin(x*0.08)*cos(z*0.07)*2.7+sin(z*0.14+x*0.025)*1.3+2.0)*smoothstep(12,40,dist)
+	var hill := 8.0*maxf(0,1.0-absf(x-40)/20.0)*maxf(0,1.0-absf(z)/16.0)
+	if x>=16 and x<=64 and absf(z)<7:
+		hills = 0.0
+	var bank := absf(x-river_x(z))
+	if bank<11:
+		return lerpf(-2.5,hills,smoothstep(4.8,11.0,bank))
+	var lake := lake_ratio(x,z)
+	if lake<1.3:
+		return lerpf(-3.0,hills+hill,smoothstep(0.62,1.3,lake))
+	return hills+hill
+
+static func lake_ratio(x: float,z: float) -> float:
+	return ((Vector2(x,z)-LAKE_CENTER)/LAKE_RADIUS).length()
+
+static func cave_open(x: float,z: float) -> bool:
+	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
+
+static func quarry_area(x: float,z: float) -> bool:
+	return x>=24 and x<48 and z>=24 and z<48
+
+static func vertex_color(x: float,z: float,y: float) -> Color:
+	var color := Color("#778e58")
+	if lake_ratio(x,z)<1.2:
+		color = Color("#a49a73") if y>LAKE_LEVEL else Color("#667b73")
+	elif absf(x-river_x(z))<10:
+		color = Color("#a49a73") if y>WATER else Color("#667b73")
+	elif x>23 and x<57 and absf(z)<15:
+		color = Color("#7f8075")
+	elif y>3.5:
+		color = Color("#879078")
+	var variation := sin(x*0.18+z*0.27)*0.035
+	return color.lightened(maxf(0,variation)).darkened(maxf(0,-variation))
+
+static func vertex(x: int,z: int,heights: Dictionary) -> Vector3:
+	return Vector3(x,height_at(x,z)+float(heights.get("%d:%d" % [x,z],0)),z)
+
+static func generate(key: Vector2i,heights: Dictionary) -> Array:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	for x in range(key.x,key.x+SECTOR,STEP):
+		for z in range(key.y,key.y+SECTOR,STEP):
+			if cave_open(x+STEP*0.5,z+STEP*0.5) or quarry_area(x+STEP*0.5,z+STEP*0.5):
+				continue
+			var a := vertex(x,z,heights)
+			var b := vertex(x+STEP,z,heights)
+			var c := vertex(x,z+STEP,heights)
+			var d := vertex(x+STEP,z+STEP,heights)
+			for triangle in [[a,b,c],[b,d,c]]:
+				var n: Vector3 = (triangle[2]-triangle[0]).cross(triangle[1]-triangle[0]).normalized()
+				for v in triangle:
+					vertices.append(v)
+					normals.append(n)
+					colors.append(vertex_color(v.x,v.z,v.y))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	return arrays
+
+func run(index: int) -> void:
+	var result := generate(keys[index],edits)
+	lock.lock()
+	results[index] = result
+	lock.unlock()
+
+func calculate(input: Array,heights: Dictionary,workers: int) -> Array:
+	keys = input.duplicate()
+	edits = heights.duplicate()
+	results.resize(keys.size())
+	if workers<=1 or keys.size()<4:
+		for i in keys.size():
+			run(i)
+	else:
+		var group := WorkerThreadPool.add_group_task(run,keys.size(),mini(workers,keys.size()),false,"Geometria do vale")
+		WorkerThreadPool.wait_for_group_task_completion(group)
+	return results
+
+static func worker_count(mode: int,cores: int,mobile: bool) -> int:
+	# 0 = auto, 1 = serial, 2 = conservative, 3 = performance.
+	if mode==1:
+		return 1
+	var available := maxi(1,cores-2)
+	if mode==2:
+		return mini(2,available)
+	if mode==3:
+		return mini(6 if mobile else 12,available)
+	return mini(3 if mobile else 8,available)
