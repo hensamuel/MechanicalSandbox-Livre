@@ -73,3 +73,6 @@ Terreno editável por altura, reconstrução localizada de malha/colisão, escav
 
 ## Avanço 1.6.0-dev
 Personagem explorável, ciclo de dia/noite, clima e juntas quebráveis. Terreno volumétrico, streaming, ferramentas de transporte de materiais, lagos e avaliação Android ainda pendentes.
+
+## Avanço 1.7.0-dev
+Mina volumétrica localizada, túneis e fragmentos físicos, ferramenta de interação manual, persistência e reset. Pendentes: garras/caçambas, lagos, streaming, estabilidade/deformação geológica, ergonomia e benchmark Android.

@@ -132,6 +132,11 @@ var terrain_brush_depth := 1.0
 var terrain_brush_raise := false
 var terrain_update_timer := 0.0
 var drill_cursor := 0
+var voxel_progress := {}
+var grab_id := -1
+var grab_range := 2.5
+var grab_button: Button
+var mining_drop := true
 var destruction_enabled := false
 var destruction := Destruction.new()
 var impacts: Array[Dictionary] = []
@@ -321,7 +326,7 @@ func make_ui() -> void:
 	button(top,"Reset",reset_run)
 	add_menu(top,"Vista",[
 		["Alternar câmera",cycle_camera],["Configurar câmera",open_camera_settings],
-		["Câmera da peça",view_selected_camera],["Focar seleção",focus_selected],["Locais do vale",open_landmarks],["Explorar a pé",enter_explorer],["Sair do personagem",leave_explorer],["Lanterna",toggle_flashlight],
+		["Câmera da peça",view_selected_camera],["Focar seleção",focus_selected],["Locais do vale",open_landmarks],["Explorar a pé",enter_explorer],["Segurar / soltar objeto",toggle_grab],["Sair do personagem",leave_explorer],["Lanterna",toggle_flashlight],
 		["Aproximar",zoom_by.bind(-2.0)],["Afastar",zoom_by.bind(2.0)]])
 	camera_mode_button = button(top,"Câmera: órbita",cycle_camera)
 	add_menu(top,"Controle",[
@@ -406,6 +411,7 @@ func make_ui() -> void:
 		move_button.button_down.connect(func(): camera_move += direction)
 		move_button.button_up.connect(func(): camera_move -= direction)
 	explorer_jump = button(camera_row,"Pular / subir",request_jump)
+	grab_button = button(camera_row,"Segurar",toggle_grab)
 	button(camera_row,"Lanterna",toggle_flashlight)
 	setup_dialogs(root)
 	setup_control_dialogs(root)
@@ -460,6 +466,8 @@ func refresh_ui() -> void:
 	group_picker.get_parent().visible = not running
 	camera_row.get_parent().visible = camera_mode in [1,4]
 	explorer_jump.visible = camera_mode==4
+	grab_button.visible = camera_mode in [1,4]
+	grab_button.text = "Soltar" if grab_id>=0 else "Segurar"
 	camera_mode_button.text = ["Câmera: órbita","Câmera: livre","Câmera: seguir","Câmera: peça","A pé"][camera_mode]
 
 func message(value: String) -> void:
@@ -574,6 +582,14 @@ func tap(pos: Vector2) -> void:
 	var body = hit.collider
 	var part = body if body is Part else null
 	if tool=="sculpt" and not running:
+		if is_instance_valid(valley) and body.has_meta("voxel_terrain"):
+			if terrain_brush_raise:
+				message("Aterro volumétrico ainda não disponível.")
+				return
+			checkpoint()
+			excavate_voxel(hit.position,hit.normal,false)
+			valley.quarry.flush(16)
+			return
 		if is_instance_valid(valley) and body.has_meta("editable_terrain"):
 			checkpoint()
 			if valley.sculpt(hit.position,terrain_brush_radius,terrain_brush_depth*(1 if terrain_brush_raise else -1)):
@@ -715,6 +731,8 @@ func delete_selected() -> void:
 	refresh_ui()
 
 func toggle_run() -> void:
+	release_grab()
+	voxel_progress.clear()
 	hide_ghost()
 	end_gizmo()
 	touch_panel.release_all()
@@ -742,6 +760,8 @@ func toggle_run() -> void:
 	message("Simulação ativa." if running else "Simulação pausada.")
 
 func _physics_process(delta: float) -> void:
+	if running:
+		update_grab()
 	if camera_mode==4 and is_instance_valid(explorer):
 		step_explorer(delta)
 	if running:
@@ -755,6 +775,7 @@ func _physics_process(delta: float) -> void:
 			update_drills(terrain_update_timer)
 			terrain_update_timer = 0.0
 			valley.flush_edits(4)
+			valley.quarry.flush(4)
 	if running:
 		update_servo_joints()
 		for part in parts.values():
@@ -836,6 +857,8 @@ func _process(delta: float) -> void:
 			line_mesh.surface_end()
 
 func clear_world() -> void:
+	release_grab()
+	voxel_progress.clear()
 	impacts.clear()
 	destruction.clear(self)
 	hide_ghost()
@@ -876,7 +899,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -937,7 +960,8 @@ func restore_world(data) -> void:
 	valley_seed = clampi(int(data.get("valley_seed",2026)),0,2147483647)
 	destruction_enabled = bool(data.get("destruction",false))
 	weather.restore(data.get("weather",{}))
-	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}))
+	mining_drop = bool(data.get("mining_drop",true))
+	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
 		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
@@ -1566,6 +1590,7 @@ func open_environment() -> void:
 	terrain_picker.disabled = running
 	property_box.add_child(terrain_picker)
 	property_toggle("Destruição por impacto",destruction_enabled,set_destruction)
+	property_toggle("Gerar fragmentos ao minerar",mining_drop,func(v): mining_drop = v; recovery_dirty = true)
 	button(property_box,"Locais do vale",open_landmarks)
 	button(property_box,"Regerar vegetação e rochas",regenerate_valley)
 	property_number("Gravidade (m/s²)",0,30,world_gravity,0.1,func(v):
@@ -1777,6 +1802,8 @@ func cycle_camera() -> void:
 		set_camera_mode(0)
 
 func set_camera_mode(mode: int) -> void:
+	if mode not in [1,4]:
+		release_grab()
 	if camera_mode==4 and mode!=4:
 		dispose_explorer()
 	if mode == 2 and selected == null:
@@ -2403,7 +2430,9 @@ func refresh_diagnostics() -> void:
 		lines.append("Nenhum aviso estrutural detectado.")
 	diagnostics_label.text = "\n".join(lines)
 
-func set_terrain(value: int,removed = {},terrain_edits = {}) -> void:
+func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {}) -> void:
+	release_grab()
+	voxel_progress.clear()
 	if camera_mode==4:
 		set_camera_mode(1)
 	terrain_update_timer = 0
@@ -2421,7 +2450,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {}) -> void:
 	if terrain_mode==4:
 		valley = OpenValley.new()
 		terrain_root.add_child(valley)
-		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {})
+		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits)
 	else:
 		distance = minf(distance,60)
 
@@ -2902,8 +2931,9 @@ func regenerate_valley() -> void:
 		return
 	checkpoint()
 	var terrain_edits: Dictionary = valley.edits.duplicate(true)
+	var voxel_edits: Dictionary = valley.quarry.removed.duplicate(true)
 	valley_seed = (valley_seed+1)%2147483647
-	set_terrain(4,{},terrain_edits)
+	set_terrain(4,{},terrain_edits,voxel_edits)
 	recovery_dirty = true
 
 func open_landmarks() -> void:
@@ -2937,7 +2967,7 @@ func open_sculpt() -> void:
 	property_number("Profundidade por toque (m)",0.25,3,terrain_brush_depth,0.25,func(v): terrain_brush_depth = v)
 	property_toggle("Aterrar em vez de escavar",terrain_brush_raise,func(v): terrain_brush_raise = v)
 	var help := Label.new()
-	help.text = "Altera a malha e a colisão. Profundidade máxima: 12 m abaixo do terreno original; aterro máximo: 6 m. A caverna existente é protegida."
+	help.text = "Altera a malha e a colisão. Profundidade máxima: 12 m abaixo do terreno original; aterro máximo: 6 m. Na mina volumétrica, cada toque remove um bloco de 2 m; o piso inferior é protegido."
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	property_box.add_child(help)
 	button(property_box,"Usar pincel",func():
@@ -2965,10 +2995,18 @@ func update_drills(delta: float) -> void:
 		ray.exclude = [part.get_rid()]
 		ray.collision_mask = 1
 		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-		if hit.is_empty() or not hit.collider.has_meta("editable_terrain"):
+		if hit.is_empty():
 			continue
 		var amount: float = part.drill_rate*delta*clampf(absf(part.rpm)/120.0,0.1,2.0)*clampf(part.available_torque/20.0,0.1,1.0)
-		if valley.sculpt(hit.position,part.drill_radius,-amount):
+		if hit.collider.has_meta("voxel_terrain"):
+			var cell: Vector3i = valley.quarry.cell_at(hit.position-hit.normal*0.08)
+			var key: String = valley.quarry.key(cell)
+			voxel_progress[key] = float(voxel_progress.get(key,0))+amount
+			if float(voxel_progress[key])>=1.0:
+				excavate_voxel(hit.position,hit.normal,true)
+				voxel_progress.erase(key)
+			continue
+		if hit.collider.has_meta("editable_terrain") and valley.sculpt(hit.position,part.drill_radius,-amount):
 			recovery_dirty = true
 			if not part.freeze:
 				part.apply_central_force(-axis*minf(part.available_torque,50.0))
@@ -3090,3 +3128,58 @@ func break_joint_at(index: int) -> void:
 		if parts.has(id):
 			parts[id].set_impact_reporting(running and (destruction_enabled or part_has_breakable_joint(id)))
 	message("Junta rompida por esforço/impacto.")
+
+func excavate_voxel(point: Vector3,normal: Vector3,physical: bool) -> bool:
+	if not is_instance_valid(valley):
+		return false
+	var result: Dictionary = valley.quarry.carve_hit(point,normal)
+	if result.is_empty():
+		return false
+	recovery_dirty = true
+	if mining_drop and parts.size()<MAX_PARTS:
+		var piece = spawn("rubble",result.center)
+		piece.anchored = false
+		if physical and running:
+			piece.set_running(true)
+			piece.set_impact_reporting(destruction_enabled)
+			piece.linear_velocity = normal*0.8
+	return true
+
+func release_grab() -> void:
+	grab_id = -1
+	if is_instance_valid(grab_button):
+		grab_button.text = "Segurar"
+
+func toggle_grab() -> void:
+	if grab_id>=0:
+		release_grab()
+		return
+	if not running or camera_mode not in [1,4]:
+		message("Durante a simulação, use câmera livre ou personagem.")
+		return
+	var from := camera.global_position
+	var direction := -camera.global_basis.z
+	var ray := PhysicsRayQueryParameters3D.create(from,from+direction*5,1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or not hit.collider is Part or hit.collider.freeze or hit.collider.mass>30:
+		message("Aponte para uma peça livre de até 30 kg, a menos de 5 m.")
+		return
+	grab_id = hit.collider.uid
+	grab_range = clampf(from.distance_to(hit.position),1.5,3.5)
+	grab_button.text = "Soltar"
+	message("Objeto segurado por força limitada.")
+
+func update_grab() -> void:
+	if grab_id<0:
+		return
+	if not parts.has(grab_id) or camera_mode not in [1,4] or modal_blocked:
+		release_grab()
+		return
+	var part = parts[grab_id]
+	var target_pos: Vector3 = camera.global_position-camera.global_basis.z*grab_range
+	var offset: Vector3 = target_pos-part.global_position
+	if part.freeze or offset.length()>7:
+		release_grab()
+		return
+	var force: Vector3 = offset*part.mass*28.0-part.linear_velocity*part.mass*9.0+Vector3.UP*part.mass*world_gravity
+	part.apply_central_force(force.limit_length(350))

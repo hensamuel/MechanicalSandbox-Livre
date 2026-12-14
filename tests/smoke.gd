@@ -479,5 +479,23 @@ func run() -> void:
 	ok = check(world.joints.is_empty() and world.network.links.is_empty() and world.parts.size()==2,"rompimento sem destruir corpos") and ok
 	world.reset_run()
 	ok = check(world.network.links.size()==1 and world.network.links[0].joint.breakable,"reset de junta quebrável") and ok
+	world.clear_world()
+	world.set_terrain(4)
+	var Quarry = preload("res://src/voxel_quarry.gd")
+	var c17 := Vector3i(3,5,3)
+	ok = check(world.valley.quarry.occupied(c17),"rocha volumétrica inicial") and ok
+	var center17: Vector3 = Quarry.cell_center(c17)
+	ok = check(world.excavate_voxel(center17+Vector3.UP,Vector3.UP,false),"remoção volumétrica") and ok
+	world.valley.quarry.flush(16)
+	ok = check(not world.valley.quarry.occupied(c17) and world.valley.quarry.occupied(c17+Vector3i.DOWN),"escavação preserva piso inferior") and ok
+	ok = check(world.parts.size()==1 and world.parts[1].kind=="rubble","fragmento físico") and ok
+	var state17: Dictionary = world.world_data()
+	world.restore_world(state17)
+	ok = check(not world.valley.quarry.occupied(c17) and world.parts[1].kind=="rubble","mina e material persistentes") and ok
+	ok = check(not world.valley.quarry.carve(Vector3i(1,0,1)),"base da mina protegida") and ok
+	world.toggle_run()
+	world.excavate_voxel(Quarry.cell_center(c17+Vector3i.RIGHT)+Vector3.UP,Vector3.UP,true)
+	world.reset_run()
+	ok = check(world.valley.quarry.occupied(c17+Vector3i.RIGHT) and world.parts.size()==1,"reset da mineração") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

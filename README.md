@@ -79,3 +79,8 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Personagem opcional em primeira pessoa no vale, com cápsula física, caminhar, pular, nadar simplificado e lanterna. Controles separados dos canais das máquinas. Retorno à câmera livre e respawn fora do mapa.
 - Tempo de dia ajustável e ciclo opcional (1–60 min), limpo/nublado/chuva, iluminação dinâmica simples e chuva visual de 160 partículas no perfil fluido. Não é modelo meteorológico, nem modifica aderência ou nível do rio.
 - Juntas quebráveis opcionais com limiar de impulso e separação persistente; deslizante desconsidera deslocamento permitido no eixo. Rompimento preserva os corpos e pode ocorrer sem destruição global. Aproximação por contatos e erro geométrico, não mede forças internas exatas do solver. Reset restaura conexões.
+
+## Mina volumétrica 1.7.0-dev
+- Região de mineração 24 × 14 × 24 m com células de 2 m, passagens iniciais ramificadas e piso inferior protegido. Malhas de faces expostas e colisões reconstruídas por pequenos setores, com vizinhos invalidados. Permite remover rocha lateralmente e abrir túneis preservando teto; restante do vale continua como mapa de alturas. Não há preenchimento volumétrico, estabilidade geológica ou streaming global.
+- Pincel de escavação e broca removem células; broca acumula progresso dependente de torque/RPM. Fragmentos de rocha opcionais são peças físicas persistentes (72 tipos); quantidade limitada pelo limite global de 180 peças. Reset restaura a mineração anterior.
+- Em simulação, personagem/câmera livre pode segurar e soltar peças livres até 30 kg por força limitada (350 N), sem teletransporte. Ainda sem garras e caçambas automatizadas. Teste real no Android pendente.

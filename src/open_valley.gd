@@ -1,12 +1,13 @@
 extends Node3D
 const Catalog = preload("res://src/catalog.gd")
+const Quarry = preload("res://src/voxel_quarry.gd")
 const SIZE = 192
 const HALF = 96
 const SECTOR = 24
 const STEP = 2
 const WATER = -0.35
-const LANDMARKS = [Vector3(0,1,0),Vector3(-19,1,0),Vector3(18,1,0),Vector3(40,1,0),Vector3(64,1,25)]
-const LABELS = ["Área de construção","Margem do rio","Entrada da caverna","Interior da caverna","Colinas"]
+const LANDMARKS = [Vector3(0,1,0),Vector3(-19,1,0),Vector3(18,1,0),Vector3(40,1,0),Vector3(64,1,25),Vector3(21,2,35)]
+const LABELS = ["Área de construção","Margem do rio","Entrada da caverna","Interior da caverna","Colinas","Mina volumétrica"]
 var scenery := {}
 var damage := {}
 var terrain_material: StandardMaterial3D
@@ -14,6 +15,7 @@ var water_material: StandardMaterial3D
 var sector_count := 0
 var seed_value := 2026
 var edits := {}
+var quarry
 var sectors := {}
 var dirty := {}
 const MAX_EDITS = 9409
@@ -42,7 +44,7 @@ static func water_at(position: Vector3) -> Dictionary:
 static func cave_open(x: float,z: float) -> bool:
 	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
 
-func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {}) -> void:
+func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {}) -> void:
 	edits = sanitize_edits(terrain_edits)
 	seed_value = seed_number
 	damage = removed.duplicate(true)
@@ -58,6 +60,9 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {}) 
 			build_sector(x,z)
 	build_river()
 	build_cave()
+	quarry = Quarry.new()
+	add_child(quarry)
+	quarry.build(voxel_edits)
 	build_scenery()
 
 func terrain_vertex(surface: SurfaceTool,x: float,z: float) -> void:
@@ -79,7 +84,7 @@ func build_sector(sx: int,sz: int) -> void:
 	surface.set_material(terrain_material)
 	for x in range(sx,sx+SECTOR,STEP):
 		for z in range(sz,sz+SECTOR,STEP):
-			if cave_open(x+STEP*0.5,z+STEP*0.5):
+			if cave_open(x+STEP*0.5,z+STEP*0.5) or quarry_area(x+STEP*0.5,z+STEP*0.5):
 				continue
 			terrain_vertex(surface,x,z)
 			terrain_vertex(surface,x+STEP,z)
@@ -158,7 +163,7 @@ func build_scenery() -> void:
 	for i in 84:
 		var x := rng.randf_range(-88,88)
 		var z := rng.randf_range(-88,88)
-		if Vector2(x,z).length()<16 or absf(x-river_x(z))<12 or (x>15 and x<65 and absf(z)<13):
+		if Vector2(x,z).length()<16 or absf(x-river_x(z))<12 or (x>15 and x<65 and absf(z)<13) or (x>=22 and x<=50 and z>=22 and z<=50):
 			continue
 		var key := str(i)
 		var scale_value := rng.randf_range(0.7,1.5)
@@ -243,7 +248,7 @@ func sculpt(center: Vector3,radius: float,amount: float) -> bool:
 	for x in range(maxi(-HALF,ceili((center.x-radius)/STEP)*STEP),mini(HALF,floori((center.x+radius)/STEP)*STEP)+1,STEP):
 		for z in range(maxi(-HALF,ceili((center.z-radius)/STEP)*STEP),mini(HALF,floori((center.z+radius)/STEP)*STEP)+1,STEP):
 			# Protect the separate cave structure and its portals.
-			if x>=16 and x<=64 and absf(z)<9:
+			if (x>=16 and x<=64 and absf(z)<9) or (x>=24 and x<=48 and z>=24 and z<=48):
 				continue
 			var dist := Vector2(x-center.x,z-center.z).length()
 			if dist>=radius:
@@ -268,3 +273,6 @@ func flush_edits(limit: int = 4) -> void:
 		for body in scenery.values():
 			var shape: BoxShape3D = body.get_child(0).shape
 			body.position.y = surface_height(body.position.x,body.position.z)+shape.size.y*0.5
+
+static func quarry_area(x: float,z: float) -> bool:
+	return x>=24 and x<48 and z>=24 and z<48

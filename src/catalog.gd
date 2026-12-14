@@ -71,7 +71,8 @@ const ITEMS = {
 	"capacitor": {"name":"Capacitor", "size":Vector3(0.35,0.55,0.35), "mass":0.2, "color":Color("#607787")},
 	"transistor": {"name":"Transistor controlado", "size":Vector3(0.48,0.28,0.35), "mass":0.2, "color":Color("#58636c")},
 	"controller": {"name":"Controlador programável", "size":Vector3(0.8,0.3,0.55), "mass":0.4, "color":Color("#66857e")},
-	"drill": {"name":"Broca de escavação", "size":Vector3(0.8,1.3,0.8), "mass":2.5, "color":Color("#b2a17e")}
+	"drill": {"name":"Broca de escavação", "size":Vector3(0.8,1.3,0.8), "mass":2.5, "color":Color("#b2a17e")},
+	"rubble": {"name":"Fragmento de rocha", "size":Vector3(0.55,0.48,0.60), "mass":3.0, "color":Color("#969187")}
 
 }
 
@@ -146,7 +147,7 @@ static func gear_mesh(parent: Node3D, teeth: int, pitch: float = 0.04, thickness
 	parent.add_child(inst)
 
 const GROUPS = {
-	"Estrutura": ["block","beam","plate","tube","weight"],
+	"Estrutura": ["block","beam","plate","tube","weight","rubble"],
 	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper","drill"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode","circuit_node","ground","capacitor","transistor"],

@@ -154,6 +154,13 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
+		"rubble":
+			var rock := BoxMesh.new()
+			rock.size = size
+			var mesh := MeshInstance3D.new()
+			mesh.mesh = rock
+			mesh.material_override = Catalog.material(data.color)
+			add_child(mesh)
 		"drill":
 			Catalog.box(self,Vector3(0.68,0.35,0.68),Color("#59636e"),Vector3(0,0.48,0))
 			Catalog.cylinder(spin,0.15,1.0,data.color)
