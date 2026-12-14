@@ -101,3 +101,6 @@ Pré-cálculo assíncrono especulativo de terreno implementado, com cache limita
 Desmoronamento por conectividade, cordas segmentadas, bomba ambiental e transferência de volume. Pendentes: estabilidade por tensões, polias reais e cabo de guincho segmentado, água subterrânea, benchmark e interface final para Android.
 
 Exemplos e benchmark de 20 s implementados; primeira rodada de medições físicas ainda pendente.
+
+## Avanço 2.5.0-dev
+Água volumétrica simplificada na mina com conservação, gravidade e drenagem/bombeamento entre meios. Pendentes: entradas naturais, caverna separada, pressão, polias e guincho segmentado.

@@ -737,5 +737,30 @@ func run() -> void:
 	world.finish_benchmark()
 	ok = check(is_equal_approx(float(world.benchmark_report.fps_medio),40.0) and float(world.benchmark_report.quadro_p95_ms)==40.0,"cálculo de métricas do benchmark") and ok
 	world.toggle_run()
+	world.clear_world()
+	world.wide_valley = false
+	world.set_terrain(4)
+	world.set_dynamic_water(true)
+	world.set_underground_water(true)
+	var Quarry26 = preload("res://src/voxel_quarry.gd")
+	var upper26 := Vector3i(3,4,5)
+	var lower26 := Vector3i(3,3,5)
+	world.valley.quarry.carve(lower26)
+	world.valley.quarry.flush(18)
+	var origin26: Vector3 = Quarry26.cell_center(upper26)
+	var below26: Vector3 = Quarry26.cell_center(lower26)
+	ok = check(is_equal_approx(world.valley.mine_water.add(origin26,4),4.0),"entrada volumétrica na mina") and ok
+	for i in 8:
+		world.valley.mine_water.step(0.25)
+	ok = check(world.valley.mine_water.amount(lower26)>0 and absf(world.valley.mine_water.volume()-4.0)<0.001,"gravidade e conservação da água subterrânea") and ok
+	var moved26: float = world.valley.pump_transfer(Vector3(-27,-1,0),origin26,2.0)
+	ok = check(is_equal_approx(moved26,2.0) and absf(world.valley.mine_water.volume()-6.0)<0.001,"bomba transfere rio para mina") and ok
+	var water_save26: Dictionary = world.world_data()
+	world.restore_world(water_save26)
+	ok = check(world.underground_water and absf(world.valley.mine_water.volume()-6.0)<0.001,"persistência da água subterrânea") and ok
+	var drained26: float = world.valley.pump_transfer(below26-Vector3.UP*0.99,Vector3(-27,-1,0),0.25)
+	ok = check(drained26>0 and absf(world.valley.mine_water.volume()-(6.0-drained26))<0.001,"drenagem da mina para rio") and ok
+	world.set_underground_water(false)
+	ok = check(world.valley.river_sample(below26).is_empty(),"água subterrânea desativável") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

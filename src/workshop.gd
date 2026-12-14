@@ -166,6 +166,7 @@ var physics_average_usec := 0.0
 var link_signature := 0
 var last_link_render_valid := false
 var dynamic_water := false
+var underground_water := false
 var geological_stability := false
 var physical_ropes := PhysicalRope.new()
 var collapsed_cells := 0
@@ -1020,7 +1021,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"dynamic_water":dynamic_water,"geological_stability":geological_stability,"flood_state":valley.flood.serialize() if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"dynamic_water":dynamic_water,"underground_water":underground_water,"mine_water_state":valley.mine_water.serialize() if is_instance_valid(valley) else {},"geological_stability":geological_stability,"flood_state":valley.flood.serialize() if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -1083,8 +1084,9 @@ func restore_world(data) -> void:
 	selective_terrain = bool(data.get("selective_terrain",false))
 	wide_valley = bool(data.get("wide_valley",false))
 	dynamic_water = bool(data.get("dynamic_water",false))
+	underground_water = bool(data.get("underground_water",false))
 	geological_stability = bool(data.get("geological_stability",false))
-	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}),data.get("flood_state",{}))
+	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}),data.get("flood_state",{}),data.get("mine_water_state",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
 		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
@@ -1756,6 +1758,7 @@ func open_environment() -> void:
 	property_toggle("Destruição por impacto",destruction_enabled,set_destruction)
 	property_toggle("Gerar fragmentos ao minerar",mining_drop,func(v): mining_drop = v; recovery_dirty = true)
 	property_toggle("Inundação dinâmica (experimental)",dynamic_water,set_dynamic_water)
+	property_toggle("Água na mina (requer inundação dinâmica)",underground_water,set_underground_water)
 	property_toggle("Desmoronamento de rocha sem suporte (experimental)",geological_stability,func(v): geological_stability = v; recovery_dirty = true)
 	button(property_box,"Locais do vale",open_landmarks)
 	if terrain_mode==4 and not wide_valley and not running:
@@ -2625,6 +2628,8 @@ func refresh_diagnostics() -> void:
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 		if dynamic_water:
 			lines.append("Água em escavações: %.1f m³ | Células: %d/2048" % [valley.flood.volume(),valley.flood.cells.size()])
+			if underground_water:
+				lines.append("Água na mina: %.2f m³ | Células molhadas: %d" % [valley.mine_water.volume(),valley.mine_water.water.size()])
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
@@ -2632,7 +2637,7 @@ func refresh_diagnostics() -> void:
 	lines.append("Objetos: %d | draw calls: %d" % [int(Performance.get_monitor(Performance.OBJECT_COUNT)),int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
 	diagnostics_label.text = "\n".join(lines)
 
-func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flood_state = {}) -> void:
+func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flood_state = {},mine_state = {}) -> void:
 	water_tick = 0
 	collapsed_cells = 0
 	release_grab()
@@ -2655,7 +2660,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flo
 		valley = OpenValley.new()
 		valley.worker_mode = cpu_profile
 		terrain_root.add_child(valley)
-		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water)
+		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water,mine_state,underground_water)
 		collision_timer = 0
 		update_terrain_collisions()
 	else:
@@ -3149,7 +3154,7 @@ func regenerate_valley() -> void:
 	var voxel_edits: Dictionary = valley.quarry.removed.duplicate(true)
 	var water_state: Dictionary = valley.flood.serialize()
 	valley_seed = (valley_seed+1)%2147483647
-	set_terrain(4,{},terrain_edits,voxel_edits,water_state)
+	set_terrain(4,{},terrain_edits,voxel_edits,water_state,valley.mine_water.serialize())
 	recovery_dirty = true
 
 func open_landmarks() -> void:
@@ -3436,7 +3441,7 @@ func expand_valley() -> void:
 	var voxels: Dictionary = valley.quarry.removed.duplicate(true)
 	var water_state: Dictionary = valley.flood.serialize()
 	wide_valley = true
-	set_terrain(4,damage,heights,voxels,water_state)
+	set_terrain(4,damage,heights,voxels,water_state,valley.mine_water.serialize())
 	recovery_dirty = true
 	property_dialog.hide()
 	message("Vale ampliado: 384 × 384 m. Setores carregados conforme a exploração.")
@@ -3682,7 +3687,7 @@ func update_water_pumps(delta: float) -> void:
 			continue
 		var watts: float = pump.available_torque*absf(pump.rpm)*TAU/60.0
 		var rate: float = minf(pump.pump_rate*clampf(pump.rpm/120.0,0,2),watts*0.65/(1000.0*maxf(world_gravity,0.1)*head))
-		var moved: float = valley.flood.transfer(valley,intake,outlet,rate*delta)
+		var moved: float = valley.pump_transfer(intake,outlet,rate*delta)
 		pump.pump_measured = moved/maxf(delta,0.001)
 		if moved>0:
 			pump.delivered_torque = minf(pump.available_torque,pump.pump_measured*1000*maxf(world_gravity,0.1)*head/(0.65*maxf(pump.rpm*TAU/60.0,0.01)))
@@ -3798,3 +3803,9 @@ func open_benchmark_report() -> void:
 	property_box.add_child(report)
 	button(property_box,"Copiar resultado",func(): DisplayServer.clipboard_set(JSON.stringify(benchmark_report,"  ")))
 	property_dialog.popup_centered()
+
+func set_underground_water(value: bool) -> void:
+	underground_water = value
+	if is_instance_valid(valley):
+		valley.set_underground(value)
+	recovery_dirty = true

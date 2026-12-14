@@ -198,3 +198,33 @@ func transfer(valley,intake: Vector3,outlet: Vector3,requested: float) -> float:
 	if not sources.has(b):
 		depths[b] = float(depths.get(b,0))+amount/(STEP*STEP)
 	return amount
+
+func available_at(valley,point: Vector3) -> float:
+	if dirty:
+		refresh_cells(valley)
+	var c := register_pump_area(valley,point)
+	if not cells.has(c) or point.y>head(c) or point.y<float(beds[c])-0.15:
+		return 0
+	return 1000000.0 if sources.has(c) else float(depths.get(c,0))*STEP*STEP
+
+func room_at(valley,point: Vector3) -> float:
+	if dirty:
+		refresh_cells(valley)
+	var c := register_pump_area(valley,point)
+	if not cells.has(c) or point.y<float(beds[c])-0.15 or point.y>float(beds[c])+5:
+		return 0
+	return 1000000.0 if sources.has(c) else (24.0-float(depths.get(c,0)))*STEP*STEP
+
+func take_at(valley,point: Vector3,v: float) -> float:
+	var moved := minf(maxf(0,v),available_at(valley,point))
+	var c := cell_at(point)
+	if moved>0 and not sources.has(c):
+		depths[c] = maxf(0,float(depths.get(c,0))-moved/(STEP*STEP))
+	return moved
+
+func add_at(valley,point: Vector3,v: float) -> float:
+	var moved := minf(maxf(0,v),room_at(valley,point))
+	var c := cell_at(point)
+	if moved>0 and not sources.has(c):
+		depths[c] = float(depths.get(c,0))+moved/(STEP*STEP)
+	return moved

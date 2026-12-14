@@ -2,6 +2,7 @@ extends Node3D
 const Catalog = preload("res://src/catalog.gd")
 const Quarry = preload("res://src/voxel_quarry.gd")
 const SurfaceWater = preload("res://src/surface_water.gd")
+const MineWater = preload("res://src/mine_water.gd")
 const TerrainBatch = preload("res://src/terrain_batch.gd")
 const SIZE = 192
 const HALF = 96
@@ -45,6 +46,8 @@ var edits := {}
 var quarry
 var flood
 var flood_enabled := false
+var mine_water
+var underground_enabled := false
 var sectors := {}
 var dirty := {}
 const MAX_EDITS = 37249
@@ -81,8 +84,9 @@ static func water_at(position: Vector3) -> Dictionary:
 static func cave_open(x: float,z: float) -> bool:
 	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
 
-func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {},wide: bool = false,water_state = {},dynamic_water: bool = false) -> void:
+func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {},wide: bool = false,water_state = {},dynamic_water: bool = false,mine_state = {},underground: bool = false) -> void:
 	flood_enabled = dynamic_water
+	underground_enabled = underground
 	half_extent = WIDE_HALF if wide else HALF
 	streaming = wide
 	total_sectors = int(pow(float(2*half_extent)/SECTOR,2))
@@ -118,6 +122,10 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 	quarry = Quarry.new()
 	add_child(quarry)
 	quarry.build(voxel_edits)
+	mine_water = MineWater.new()
+	add_child(mine_water)
+	mine_water.setup(quarry,water_material,mine_state)
+	mine_water.visible = flood_enabled and underground_enabled
 	build_scenery()
 	if streaming:
 		build_outer_scenery()
@@ -295,6 +303,8 @@ func surface_height(x: float,z: float) -> float:
 	return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
 
 func river_sample(position: Vector3) -> Dictionary:
+	if flood_enabled and underground_enabled and is_instance_valid(mine_water) and Quarry.inside(Quarry.cell_at(position)):
+		return mine_water.sample(position)
 	var base := base_water_sample(position)
 	if not base.is_empty():
 		return base
@@ -470,6 +480,7 @@ func build_outer_scenery() -> void:
 func set_flood_enabled(value: bool) -> void:
 	flood_enabled = value
 	flood.visible = value
+	mine_water.visible = value and underground_enabled
 	if value:
 		flood.dirty = true
 		flood.refresh_cells(self)
@@ -478,6 +489,8 @@ func set_flood_enabled(value: bool) -> void:
 func water_step(delta: float) -> void:
 	if flood_enabled:
 		flood.step(self,delta)
+		if underground_enabled:
+			mine_water.step(delta)
 
 func register_prop(id: String,x: float,z: float,scale_value: float,tree: bool) -> void:
 	scenery_specs[id] = {"x":x,"z":z,"scale":scale_value,"tree":tree,
@@ -544,3 +557,28 @@ func _exit_tree() -> void:
 	# Join work before releasing its immutable snapshot; no scene access by workers.
 	collect_prefetch(true)
 	prefetch_cache.clear()
+
+func set_underground(value: bool) -> void:
+	underground_enabled = value
+	mine_water.visible = flood_enabled and value
+
+func pump_transfer(intake: Vector3,outlet: Vector3,requested: float) -> float:
+	if not flood_enabled or requested<=0:
+		return 0
+	var from_mine := Quarry.inside(Quarry.cell_at(intake))
+	var to_mine := Quarry.inside(Quarry.cell_at(outlet))
+	if not from_mine and not to_mine:
+		return flood.transfer(self,intake,outlet,requested)
+	if not underground_enabled:
+		return 0
+	if from_mine and to_mine and Quarry.cell_at(intake)==Quarry.cell_at(outlet):
+		return 0
+	var available: float = mine_water.available(intake) if from_mine else flood.available_at(self,intake)
+	var capacity: float = mine_water.room(outlet) if to_mine else flood.room_at(self,outlet)
+	var moved := minf(requested,minf(available,capacity))
+	if moved<=0:
+		return 0
+	var taken: float = mine_water.take(intake,moved) if from_mine else flood.take_at(self,intake,moved)
+	if to_mine:
+		return mine_water.add(outlet,taken)
+	return flood.add_at(self,outlet,taken)

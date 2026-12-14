@@ -59,7 +59,7 @@ static func validate(data) -> String:
 			return "Configuração de mundo inválida."
 	if data.has("wind") and not vec3(data.wind):
 		return "Vento inválido."
-	for key in ["terrain_edits","voxel_edits","flood_state","scenery_damage","weather","view"]:
+	for key in ["terrain_edits","voxel_edits","flood_state","mine_water_state","scenery_damage","weather","view"]:
 		if data.has(key) and not data[key] is Dictionary:
 			return "Dados de ambiente inválidos: "+key
 	for key in ["panel","touch_layout"]:
@@ -83,7 +83,7 @@ static func validate(data) -> String:
 			for field in (["min","max","rest","mode","value"] if key=="panel" else ["x","y","size"]):
 				if row.has(field) and not numeric(row[field]):
 					return "Valor de controle inválido."
-	for key in ["terrain_edits","flood_state","scenery_damage"]:
+	for key in ["terrain_edits","flood_state","mine_water_state","scenery_damage"]:
 		var table: Dictionary = data.get(key,{})
 		if table.size()>37249:
 			return "Dados de ambiente excedem o limite."
