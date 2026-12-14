@@ -20,11 +20,11 @@ static func transform(a: Node3D,b: Node3D,kind: String,row: Dictionary) -> Trans
 		return Transform3D(Basis.IDENTITY,(a.global_position+b.global_position)*0.5)
 	var local: Array = row.pivot
 	var origin := a.to_global(Vector3(float(local[0]),float(local[1]),float(local[2])))
-	var direction := (a.global_basis*AXES[int(row.axis)]).normalized()
+	var direction: Vector3 = (a.global_basis*AXES[int(row.axis)]).normalized()
 	var helper := Vector3.UP if absf(direction.dot(Vector3.UP))<0.95 else Vector3.BACK
 	var basis: Basis
 	if kind=="slider":
-		var z := direction.cross(helper).normalized()
+		var z: Vector3 = direction.cross(helper).normalized()
 		basis = Basis(direction,z.cross(direction).normalized(),z)
 	else:
 		var x := helper.cross(direction).normalized()
