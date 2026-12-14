@@ -140,6 +140,8 @@ var grab_button: Button
 var mining_drop := true
 var selective_terrain := false
 var wide_valley := false
+var dynamic_water := false
+var water_tick := 0.0
 var collision_timer := 0.0
 var handling := Handling.new()
 var destruction_enabled := false
@@ -784,6 +786,10 @@ func _physics_process(delta: float) -> void:
 	if running:
 		handling.tick(parts,network.links,delta,world_gravity)
 	if running and terrain_mode==4 and is_instance_valid(valley):
+		water_tick += delta
+		if water_tick>=0.25:
+			valley.water_step(water_tick)
+			water_tick = 0
 		terrain_update_timer += delta
 		if terrain_update_timer>=0.25:
 			update_drills(terrain_update_timer)
@@ -914,7 +920,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"dynamic_water":dynamic_water,"flood_state":valley.flood.serialize() if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -978,7 +984,8 @@ func restore_world(data) -> void:
 	mining_drop = bool(data.get("mining_drop",true))
 	selective_terrain = bool(data.get("selective_terrain",false))
 	wide_valley = bool(data.get("wide_valley",false))
-	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}))
+	dynamic_water = bool(data.get("dynamic_water",false))
+	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}),data.get("flood_state",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
 		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
@@ -1635,6 +1642,7 @@ func open_environment() -> void:
 	property_box.add_child(terrain_picker)
 	property_toggle("Destruição por impacto",destruction_enabled,set_destruction)
 	property_toggle("Gerar fragmentos ao minerar",mining_drop,func(v): mining_drop = v; recovery_dirty = true)
+	property_toggle("Inundação dinâmica (experimental)",dynamic_water,set_dynamic_water)
 	button(property_box,"Locais do vale",open_landmarks)
 	if terrain_mode==4 and not wide_valley and not running:
 		button(property_box,"Expandir vale para 384 × 384 m",expand_valley)
@@ -2478,9 +2486,12 @@ func refresh_diagnostics() -> void:
 	if is_instance_valid(valley):
 		lines.append("Setores carregados: %d/%d" % [valley.sector_count,valley.total_sectors])
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
+		if dynamic_water:
+			lines.append("Água em escavações: %.1f m³ | Células: %d/2048" % [valley.flood.volume(),valley.flood.cells.size()])
 	diagnostics_label.text = "\n".join(lines)
 
-func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {}) -> void:
+func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flood_state = {}) -> void:
+	water_tick = 0
 	release_grab()
 	voxel_progress.clear()
 	if camera_mode==4:
@@ -2500,7 +2511,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {}) ->
 	if terrain_mode==4:
 		valley = OpenValley.new()
 		terrain_root.add_child(valley)
-		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley)
+		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water)
 		collision_timer = 0
 		update_terrain_collisions()
 	else:
@@ -2986,8 +2997,9 @@ func regenerate_valley() -> void:
 	checkpoint()
 	var terrain_edits: Dictionary = valley.edits.duplicate(true)
 	var voxel_edits: Dictionary = valley.quarry.removed.duplicate(true)
+	var water_state: Dictionary = valley.flood.serialize()
 	valley_seed = (valley_seed+1)%2147483647
-	set_terrain(4,{},terrain_edits,voxel_edits)
+	set_terrain(4,{},terrain_edits,voxel_edits,water_state)
 	recovery_dirty = true
 
 func open_landmarks() -> void:
@@ -3271,8 +3283,15 @@ func expand_valley() -> void:
 	var damage: Dictionary = valley.damage.duplicate(true)
 	var heights: Dictionary = valley.edits.duplicate(true)
 	var voxels: Dictionary = valley.quarry.removed.duplicate(true)
+	var water_state: Dictionary = valley.flood.serialize()
 	wide_valley = true
-	set_terrain(4,damage,heights,voxels)
+	set_terrain(4,damage,heights,voxels,water_state)
 	recovery_dirty = true
 	property_dialog.hide()
 	message("Vale ampliado: 384 × 384 m. Setores carregados conforme a exploração.")
+
+func set_dynamic_water(value: bool) -> void:
+	dynamic_water = value
+	if is_instance_valid(valley):
+		valley.set_flood_enabled(value)
+	recovery_dirty = true

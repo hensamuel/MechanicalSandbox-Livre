@@ -85,3 +85,6 @@ Guincho, gancho, cabo de içamento e colisões seletivas opcionais. Pendentes: s
 
 ## Avanço 2.0.0-dev
 Vale opcionalmente ampliado, streaming de malha/colisão de terreno e preservação de setores de máquinas. Correção de setor vazio. Pendentes: importação/exportação de arquivos, água dinâmica, desmoronamentos, streaming de objetos, cordas segmentadas e desempenho real Android.
+
+## Avanço 2.1.0-dev
+Inundação superficial opcional, água armazenada e fluxo entre células, persistência, visualização e integração à física aquática. Pendentes: água volumétrica subterrânea, desmoronamentos, cordas segmentadas, exportação/importação e benchmark Android.

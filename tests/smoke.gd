@@ -577,5 +577,24 @@ func run() -> void:
 	var saved20: Dictionary = world.world_data()
 	world.restore_world(saved20)
 	ok = check(world.wide_valley and world.valley.total_sectors==256 and is_equal_approx(world.valley.surface_height(150,150),edited20),"persistência do vale ampliado") and ok
+	world.clear_world()
+	world.wide_valley = false
+	world.set_terrain(4)
+	world.set_dynamic_water(true)
+	# A trench touching the river and a separate isolated pit.
+	world.valley.sculpt(Vector3(-20,0,0),8,-8)
+	world.valley.sculpt(Vector3(0,0,0),4,-3)
+	world.valley.flush_edits(16)
+	for i in 40:
+		world.valley.water_step(0.25)
+	var flood21: Dictionary = world.valley.river_sample(Vector3(-19,-2,1))
+	ok = check(not flood21.is_empty() and world.valley.flood.volume()>0,"rio inunda vala conectada") and ok
+	ok = check(world.valley.river_sample(Vector3(1,-2,1)).is_empty(),"depressão isolada permanece seca") and ok
+	var saved21: Dictionary = world.world_data()
+	var vol21: float = world.valley.flood.volume()
+	world.restore_world(saved21)
+	ok = check(world.dynamic_water and absf(world.valley.flood.volume()-vol21)<0.1,"água persistente") and ok
+	world.set_dynamic_water(false)
+	ok = check(world.valley.river_sample(Vector3(-19,-2,1)).is_empty(),"desativar água dinâmica") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

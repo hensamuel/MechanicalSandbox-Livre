@@ -1,6 +1,7 @@
 extends Node3D
 const Catalog = preload("res://src/catalog.gd")
 const Quarry = preload("res://src/voxel_quarry.gd")
+const SurfaceWater = preload("res://src/surface_water.gd")
 const SIZE = 192
 const HALF = 96
 const WIDE_HALF = 192
@@ -26,6 +27,8 @@ var collision_set := {}
 var seed_value := 2026
 var edits := {}
 var quarry
+var flood
+var flood_enabled := false
 var sectors := {}
 var dirty := {}
 const MAX_EDITS = 37249
@@ -62,7 +65,8 @@ static func water_at(position: Vector3) -> Dictionary:
 static func cave_open(x: float,z: float) -> bool:
 	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
 
-func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {},wide: bool = false) -> void:
+func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {},wide: bool = false,water_state = {},dynamic_water: bool = false) -> void:
+	flood_enabled = dynamic_water
 	half_extent = WIDE_HALF if wide else HALF
 	streaming = wide
 	total_sectors = int(pow(float(2*half_extent)/SECTOR,2))
@@ -84,6 +88,14 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 				build_sector(x,z)
 	build_river()
 	build_lake()
+	flood = SurfaceWater.new()
+	add_child(flood)
+	flood.setup(water_material)
+	flood.restore(water_state)
+	flood.refresh_cells(self)
+	flood.visible = flood_enabled
+	if flood_enabled:
+		flood.rebuild_visual(self)
 	build_cave()
 	quarry = Quarry.new()
 	add_child(quarry)
@@ -267,6 +279,14 @@ func surface_height(x: float,z: float) -> float:
 	return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
 
 func river_sample(position: Vector3) -> Dictionary:
+	var base := base_water_sample(position)
+	if not base.is_empty():
+		return base
+	if flood_enabled and is_instance_valid(flood):
+		return flood.sample(position)
+	return {}
+
+func base_water_sample(position: Vector3) -> Dictionary:
 	if lake_ratio(position.x,position.z)<1.0 and surface_height(position.x,position.z)<LAKE_LEVEL:
 		return {"level":LAKE_LEVEL,"velocity":Vector3.ZERO}
 	if absf(position.z)>half_extent or absf(position.x-river_x(position.z))>5.8 or surface_height(position.x,position.z)>=WATER:
@@ -300,6 +320,8 @@ func sculpt(center: Vector3,radius: float,amount: float) -> bool:
 				edits[key] = next
 				mark_vertex(x,z)
 				changed = true
+	if changed and is_instance_valid(flood):
+		flood.dirty = true
 	return changed
 
 func flush_edits(limit: int = 4) -> void:
@@ -393,6 +415,8 @@ func update_stream(points: Array,radius: int = 2,machines: Array = []) -> void:
 		sectors.erase(key)
 		dirty.erase(key)
 	sector_count = sectors.size()
+	if flood_enabled and is_instance_valid(flood):
+		flood.rebuild_visual(self)
 
 func build_outer_scenery() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -413,3 +437,15 @@ func build_outer_scenery() -> void:
 		if tree:
 			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
 		scenery[id] = body
+
+func set_flood_enabled(value: bool) -> void:
+	flood_enabled = value
+	flood.visible = value
+	if value:
+		flood.dirty = true
+		flood.refresh_cells(self)
+		flood.rebuild_visual(self)
+
+func water_step(delta: float) -> void:
+	if flood_enabled:
+		flood.step(self,delta)
