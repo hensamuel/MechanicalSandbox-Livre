@@ -145,6 +145,8 @@ var selective_terrain := false
 var wide_valley := false
 var cpu_profile := 0
 var graphics_profile := 1
+var terrain_lod := true
+var paused_network_timer := 0.0
 var control_scale := 1.0
 var control_deadzone := 0.0
 var control_alpha := 1.0
@@ -849,7 +851,10 @@ func _physics_process(delta: float) -> void:
 		consume_impacts()
 		check_joint_strain()
 		destruction.tick(self,delta)
-	network.solve(parts,running,delta,channels)
+	paused_network_timer += delta
+	if running or paused_network_timer>=0.1:
+		network.solve(parts,running,delta,channels)
+		paused_network_timer = 0
 	if running:
 		handling.tick(parts,network.links,delta,world_gravity)
 	if running and terrain_mode==4 and is_instance_valid(valley):
@@ -2403,6 +2408,7 @@ func open_performance() -> void:
 	graphics_picker.select(graphics_profile)
 	graphics_picker.item_selected.connect(set_graphics_profile)
 	property_box.add_child(graphics_picker)
+	property_toggle("Simplificar terreno distante (LOD visual)",terrain_lod,set_terrain_lod)
 	var detail := Label.new()
 	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras, MSAA 2× e maior distância de folhagem."
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2661,6 +2667,8 @@ func refresh_diagnostics() -> void:
 	if is_instance_valid(valley):
 		lines.append("CPU: %d lógicos | último lote: %d workers, %d setores, %.2f ms de cálculo" % [OS.get_processor_count(),valley.last_batch_workers,valley.last_batch_count,valley.last_batch_usec/1000.0])
 		lines.append("Integração do último lote: %.2f ms" % (valley.last_install_usec/1000.0))
+		var triangles: Vector2i = valley.triangle_counts()
+		lines.append("LOD: %d setores simplificados | %d/%d triângulos visuais | %.2f ms" % [valley.lod_low.size(),triangles.x,triangles.y,valley.lod_last_usec/1000.0])
 		lines.append("Pré-cálculo: %d acertos / %d cálculos imediatos | cache %d/32" % [valley.prefetch_hits,valley.prefetch_misses,valley.prefetch_cache.size()])
 		lines.append("Setores carregados: %d/%d | cenário: %d/%d objetos" % [valley.sector_count,valley.total_sectors,valley.scenery.size(),valley.scenery_specs.size()])
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
@@ -2670,6 +2678,7 @@ func refresh_diagnostics() -> void:
 				lines.append("Água na mina: %.2f m³ | Células molhadas: %d" % [valley.mine_water.volume(),valley.mine_water.water.size()])
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
+	lines.append("Reconstruções de topologia da rede: %d" % network.topology_rebuilds)
 	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
 	lines.append("Memória estática Godot: %.1f MiB" % (Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0))
@@ -2699,6 +2708,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flo
 		valley = OpenValley.new()
 		valley.worker_mode = cpu_profile
 		valley.foliage_range = graphics_foliage_range()
+		valley.configure_lod(terrain_lod,graphics_lod_distance())
 		terrain_root.add_child(valley)
 		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water,mine_state,underground_water)
 		collision_timer = 0
@@ -3471,6 +3481,8 @@ func update_terrain_collisions() -> void:
 		valley.update_stream(points,2,machines)
 	points.append_array(machines)
 	valley.update_collision_regions(points,selective_terrain and running)
+	if view_camera!=null:
+		valley.update_lod(view_camera.global_position,machines+[target]+([explorer.global_position] if is_instance_valid(explorer) else []))
 
 func expand_valley() -> void:
 	if running or terrain_mode!=4 or wide_valley:
@@ -3497,6 +3509,7 @@ func load_device_preferences() -> void:
 	config.load("user://dispositivo.cfg")
 	cpu_profile = clampi(int(config.get_value("desempenho","cpu",0)),0,3)
 	graphics_profile = clampi(int(config.get_value("desempenho","grafico",1)),0,2)
+	terrain_lod = bool(config.get_value("desempenho","lod_terreno",true))
 	control_scale = clampf(float(config.get_value("interface","tamanho_controle",1.0)),0.75,1.35)
 	control_deadzone = clampf(float(config.get_value("interface","zona_morta",0.0)),0,0.4)
 	control_alpha = clampf(float(config.get_value("interface","opacidade",1.0)),0.35,1.0)
@@ -3814,7 +3827,7 @@ func start_benchmark() -> void:
 	benchmark_ticks = 0
 	benchmark_context = {"versao":str(ProjectSettings.get_setting("application/config/version")),
 		"plataforma":OS.get_name(),"processadores_logicos":OS.get_processor_count(),
-		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
+		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"lod_terreno":terrain_lod,"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
 		"terreno":terrain_mode,"vale_ampliado":wide_valley,"agua_dinamica":dynamic_water,"destruicao":destruction_enabled,
 		"viewport":[get_viewport().get_visible_rect().size.x,get_viewport().get_visible_rect().size.y]}
 	benchmark_active = true
@@ -3864,6 +3877,7 @@ func apply_graphics() -> void:
 	weather.set_rain_detail([0,80,160][graphics_profile])
 	if is_instance_valid(valley):
 		valley.set_foliage_range(graphics_foliage_range())
+		valley.configure_lod(terrain_lod,graphics_lod_distance())
 
 func set_graphics_profile(value: int) -> void:
 	graphics_profile = clampi(value,0,2)
@@ -3939,3 +3953,15 @@ func edit_cable(index: int) -> void:
 		button(property_box,"Ajustar ao comprimento da rota",func(): edge.length = clampf(length,a.cable_min,a.cable_max); edge.route_pending = false; message("Comprimento ajustado."))
 	button(property_box,"Voltar às conexões",open_joint_picker)
 	property_dialog.popup_centered()
+
+func graphics_lod_distance() -> float:
+	return [48.0,72.0,120.0][graphics_profile]
+
+func set_terrain_lod(value: bool) -> void:
+	terrain_lod = value
+	var config := ConfigFile.new()
+	config.load("user://dispositivo.cfg")
+	config.set_value("desempenho","lod_terreno",terrain_lod)
+	config.save("user://dispositivo.cfg")
+	if is_instance_valid(valley):
+		valley.configure_lod(value,graphics_lod_distance())

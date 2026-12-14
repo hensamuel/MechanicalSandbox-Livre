@@ -109,3 +109,6 @@ Perfis gráficos independentes e ergonomia local implementados. Culling inicial 
 
 ## Avanço 2.6.0-dev
 Rotas guiadas de guincho e propriedades de cordas físicas. Pendentes: contato tangencial, atrito, cabo de comprimento variável com segmentos, vantagem mecânica real, revisão de integração e teste em hardware.
+
+## Avanço 2.7.0-dev
+LOD visual com bordas coincidentes e colisões intactas, cache de topologia, redução de atualização em edição e diagnóstico de conexões. Pendentes: cabo de guincho segmentado, contato real de polias, testes físicos, revisão de UX e distribuição.

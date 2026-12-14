@@ -137,3 +137,61 @@ static func worker_count(mode: int,cores: int,mobile: bool) -> int:
 	if mode==3:
 		return mini(6 if mobile else 12,available)
 	return mini(3 if mobile else 8,available)
+
+# Visual LOD only. Keep 2 m vertices on the sector perimeter to match the full mesh.
+# The interior uses a 4 m grid; boundary quads are triangulated around their centre.
+static func coarse_eligible(key: Vector2i,heights: Dictionary) -> bool:
+	# Exclude cave portals, quarry, river banks, lake, and every edited vertex.
+	for x in range(key.x,key.x+SECTOR+1,STEP):
+		for z in range(key.y,key.y+SECTOR+1,STEP):
+			if heights.has("%d:%d" % [x,z]):
+				return false
+			if absf(x-river_x(z))<13 or lake_ratio(x,z)<1.5:
+				return false
+			if x>=16 and x<=64 and absf(z)<=12:
+				return false
+			if x>=24 and x<=48 and z>=24 and z<=48:
+				return false
+	return true
+
+static func coarse_generate(key: Vector2i,heights: Dictionary) -> Array:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	for x in range(key.x,key.x+SECTOR,4):
+		for z in range(key.y,key.y+SECTOR,4):
+			var a := vertex(x,z,heights)
+			var b := vertex(x+4,z,heights)
+			var c := vertex(x+4,z+4,heights)
+			var d := vertex(x,z+4,heights)
+			var triangles: Array = []
+			if x==key.x or x+4==key.x+SECTOR or z==key.y or z+4==key.y+SECTOR:
+				var ring: Array[Vector3] = [a]
+				if z==key.y:
+					ring.append(vertex(x+2,z,heights))
+				ring.append(b)
+				if x+4==key.x+SECTOR:
+					ring.append(vertex(x+4,z+2,heights))
+				ring.append(c)
+				if z+4==key.y+SECTOR:
+					ring.append(vertex(x+2,z+4,heights))
+				ring.append(d)
+				if x==key.x:
+					ring.append(vertex(x,z+2,heights))
+				var mid := vertex(x+2,z+2,heights)
+				for i in ring.size():
+					triangles.append([mid,ring[i],ring[(i+1)%ring.size()]])
+			else:
+				triangles = [[a,b,d],[b,c,d]]
+			for t in triangles:
+				var n: Vector3 = (t[2]-t[0]).cross(t[1]-t[0]).normalized()
+				for v in t:
+					vertices.append(v)
+					normals.append(n)
+					colors.append(vertex_color(v.x,v.z,v.y))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	return arrays

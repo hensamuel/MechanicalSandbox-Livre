@@ -7,6 +7,54 @@ const Circuit = preload("res://src/circuit.gd")
 const Controller = preload("res://src/controller.gd")
 const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft", "planet_ring", "diff_left", "diff_right", "bevel_drive", "worm_drive"]
 var links: Array[Dictionary] = []
+var topology_signature: Array = []
+var topology_cache := {}
+var topology_rebuilds := 0
+
+func topology() -> Dictionary:
+	# Ignore mutable length/joint/rope values; only endpoints and kind define connectivity.
+	var unchanged := topology_signature.size()==links.size()
+	if unchanged:
+		for i in links.size():
+			var edge := links[i]
+			var old: Array = topology_signature[i]
+			if old[0]!=edge.a or old[1]!=edge.b or old[2]!=edge.kind or not is_same(old[3],edge):
+				unchanged = false
+				break
+	if unchanged and not topology_cache.is_empty():
+		return topology_cache
+	topology_signature.clear()
+	var incoming := {}
+	var ring_inputs := {}
+	var diff_outputs := {}
+	var wires := {}
+	var inputs := {}
+	var branch_count := {}
+	for edge in links:
+		topology_signature.append([edge.a,edge.b,edge.kind,edge])
+		if edge.kind=="wire":
+			if not wires.has(edge.b):
+				wires[edge.b] = []
+			wires[edge.b].append(edge.a)
+		elif edge.kind=="planet_ring":
+			ring_inputs[edge.b] = edge
+		elif edge.kind in DRIVE:
+			incoming[edge.b] = edge
+			if edge.kind in ["diff_left","diff_right"]:
+				if not diff_outputs.has(edge.a):
+					diff_outputs[edge.a] = {}
+				diff_outputs[edge.a][edge.kind] = edge.b
+		elif edge.kind=="signal":
+			if not inputs.has(edge.b):
+				inputs[edge.b] = []
+			inputs[edge.b].append(edge.a)
+		if edge.kind in DRIVE:
+			branch_count[edge.a] = int(branch_count.get(edge.a,0))+1
+	topology_cache = {"terminals":Circuit.terminals(links),"incoming":incoming,"ring_inputs":ring_inputs,
+		"diff_outputs":diff_outputs,"wires":wires,"inputs":inputs,"branches":branch_count}
+	topology_rebuilds += 1
+	return topology_cache
+
 
 func connect_parts(a, b, kind: String) -> String:
 	if a == b:
@@ -142,9 +190,15 @@ func reaches(start: int, finish: int, seen: Dictionary) -> bool:
 	return false
 
 func remove(id: int) -> void:
+	var changed_guides := {}
 	for i in range(links.size()-1,-1,-1):
 		if links[i].a == id or links[i].b == id:
+			if links[i].kind=="winch_guide":
+				changed_guides[links[i].a] = true
 			links.remove_at(i)
+	for edge in links:
+		if edge.kind=="winch_cable" and changed_guides.has(edge.a):
+			edge.route_pending = true
 
 func wire_reaches(start: int, finish: int, seen: Dictionary) -> bool:
 	if start == finish:
@@ -241,30 +295,14 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 	return -1
 
 func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels: Array = [0.0,0.0,0.0,0.0]) -> void:
-	var terminals := Circuit.terminals(links)
-	var incoming := {}
-	var ring_inputs := {}
-	var diff_outputs := {}
+	var graph := topology()
+	var terminals: Dictionary = graph.terminals
+	var incoming: Dictionary = graph.incoming
+	var ring_inputs: Dictionary = graph.ring_inputs
+	var diff_outputs: Dictionary = graph.diff_outputs
 	var powered := {}
-	var wires := {}
-	var inputs := {}
-	for edge in links:
-		if edge.kind == "wire":
-			if not wires.has(edge.b):
-				wires[edge.b] = []
-			wires[edge.b].append(edge.a)
-		elif edge.kind == "planet_ring":
-			ring_inputs[edge.b] = edge
-		elif edge.kind in DRIVE:
-			incoming[edge.b] = edge
-			if edge.kind in ["diff_left","diff_right"]:
-				if not diff_outputs.has(edge.a):
-					diff_outputs[edge.a] = {}
-				diff_outputs[edge.a][edge.kind] = edge.b
-		elif edge.kind == "signal":
-			if not inputs.has(edge.b):
-				inputs[edge.b] = []
-			inputs[edge.b].append(edge.a)
+	var wires: Dictionary = graph.wires
+	var inputs: Dictionary = graph.inputs
 	var logic_memo := {}
 	for part in parts.values():
 		part.amps = 0.0
@@ -357,10 +395,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var memo := {}
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo, ring_inputs, diff_outputs)
-	var branch_count := {}
-	for edge in links:
-		if edge.kind in DRIVE:
-			branch_count[edge.a] = int(branch_count.get(edge.a,0))+1
+	var branch_count: Dictionary = graph.branches
 	var torque_memo := {}
 	for id in parts:
 		parts[id].available_torque = torque_budget(id,parts,incoming,ring_inputs,branch_count,torque_memo)

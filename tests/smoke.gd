@@ -809,5 +809,47 @@ func run() -> void:
 	ok = check(world.physical_ropes.body_count()==8 and world.physical_ropes.ropes[0].bodies[0].collision_mask==9,"corda personalizável com colisão") and ok
 	world.reset_run()
 	ok = check(world.network.links.back().rope.segments==8 and is_equal_approx(float(world.network.links.back().length),4.0),"configuração de corda persistente") and ok
+	world.clear_world()
+	world.set_terrain(4)
+	var Batch28 = preload("res://src/terrain_batch.gd")
+	var key28 := Vector2i(-96,-96)
+	var full28: Array = Batch28.generate(key28,{})
+	var coarse28: Array = Batch28.coarse_generate(key28,{})
+	ok = check(Batch28.coarse_eligible(key28,{}) and coarse28[Mesh.ARRAY_VERTEX].size()<full28[Mesh.ARRAY_VERTEX].size(),"LOD reduz triângulos") and ok
+	var border28 := {}
+	for v28 in coarse28[Mesh.ARRAY_VERTEX]:
+		border28[v28] = true
+	var seam28 := true
+	for v28 in full28[Mesh.ARRAY_VERTEX]:
+		if (v28.x==-96 or v28.x==-72 or v28.z==-96 or v28.z==-72) and not border28.has(v28):
+			seam28 = false
+	ok = check(seam28 and not Batch28.coarse_eligible(key28,{"-96:-96":-1}),"bordas LOD coincidentes e terreno editado protegido") and ok
+	world.valley.configure_lod(true,48)
+	world.valley.update_lod(Vector3(90,0,90),[],64)
+	var triangles28: Vector2i = world.valley.triangle_counts()
+	ok = check(world.valley.lod_low.size()>0 and triangles28.x<triangles28.y,"LOD visual aplicado") and ok
+	var collider28: CollisionShape3D = world.valley.sectors[key28].get_child(1)
+	var shape28 = collider28.shape
+	world.valley.update_lod(Vector3(-84,0,-84),[Vector3(-84,0,-84)],64)
+	ok = check(not world.valley.lod_low.has(key28) and collider28.shape==shape28,"LOD próximo restaura visual sem trocar colisão") and ok
+	world.valley.configure_lod(false,48)
+	ok = check(world.valley.lod_low.is_empty(),"LOD desativável") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var a28 = world.spawn("motor",Vector3(0,2,0))
+	var b28 = world.spawn("winch",Vector3(2,2,0))
+	var c28 = world.spawn("pulley",Vector3(2,5,0))
+	var d28 = world.spawn("weight",Vector3(4,5,0))
+	world.network.connect_parts(a28,b28,"shaft")
+	world.network.connect_parts(b28,c28,"winch_guide")
+	world.network.connect_parts(b28,d28,"winch_cable")
+	world.network.topology()
+	var n28: int = world.network.topology_rebuilds
+	world.network.links.back().length += 0.1
+	world.network.topology()
+	ok = check(world.network.topology_rebuilds==n28,"comprimento variável não invalida topologia") and ok
+	world.network.remove(c28.uid)
+	world.network.topology()
+	ok = check(world.network.topology_rebuilds==n28+1 and world.network.links.back().route_pending,"remoção de guia atualiza rota e topologia") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

@@ -9,6 +9,10 @@ static func inspect(parts: Dictionary,links: Array,running: bool) -> Dictionary:
 	var supply := {}
 	var hoses := {}
 	var joints := {}
+	var intakes := {}
+	var outlets := {}
+	var guide_counts := {}
+	var cables := {}
 	var warnings: Array[String] = []
 	var terminals := Circuit.terminals(links)
 	for edge in links:
@@ -20,6 +24,14 @@ static func inspect(parts: Dictionary,links: Array,running: bool) -> Dictionary:
 			supply[edge.b] = true
 		elif edge.kind=="hose":
 			hoses[edge.b] = true
+		elif edge.kind=="water_intake":
+			intakes[edge.a] = true
+		elif edge.kind=="water_outlet":
+			outlets[edge.a] = true
+		elif edge.kind=="winch_guide":
+			guide_counts[edge.a] = int(guide_counts.get(edge.a,0))+1
+		elif edge.kind=="winch_cable":
+			cables[edge.a] = true
 		elif edge.kind in ["weld","pin","hinge","slider","servo_joint","fluid_actuator"]:
 			joints[edge.a] = true
 			joints[edge.b] = true
@@ -47,6 +59,15 @@ static func inspect(parts: Dictionary,links: Array,running: bool) -> Dictionary:
 				warnings.append(prefix+"dois terminais no mesmo nó.")
 		if part.kind in Circuit.LOADS and not supply.has(id) and not terminals.has(id):
 			warnings.append(prefix+"sem alimentação elétrica.")
+		if part.kind in ["water_pump","winch"] and not incoming.has(id):
+			warnings.append(prefix+"sem acionamento mecânico.")
+		if part.kind=="water_pump":
+			if not intakes.has(id):
+				warnings.append(prefix+"sem terminal de captação.")
+			if not outlets.has(id):
+				warnings.append(prefix+"sem terminal de descarga.")
+		if part.kind=="winch" and guide_counts.has(id) and not cables.has(id):
+			warnings.append(prefix+"polias-guia sem cabo de carga.")
 		if part.kind in ["wheel","track","propeller"] and not incoming.has(id):
 			warnings.append(prefix+"sem transmissão (pode estar livre de propósito).")
 		if part.kind in ["hydraulic","pneumatic","pump"] and not hoses.has(id):

@@ -49,6 +49,13 @@ var flood_enabled := false
 var mine_water
 var underground_enabled := false
 var foliage_range := 80.0
+var lod_distance := 72.0
+var lod_enabled := true
+var lod_low := {}
+var lod_candidates := {}
+var lod_full_meshes := {}
+var lod_meshes := {}
+var lod_last_usec := 0
 var sectors := {}
 var dirty := {}
 const MAX_EDITS = 37249
@@ -171,6 +178,10 @@ func install_sector(sx: int,sz: int,arrays: Array) -> void:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		mesh.surface_set_material(0,terrain_material)
 	var key := Vector2i(sx,sz)
+	lod_low.erase(key)
+	lod_candidates.erase(key)
+	lod_full_meshes.erase(key)
+	lod_meshes.erase(key)
 	if sectors.has(key):
 		var previous: StaticBody3D = sectors[key]
 		remove_child(previous)
@@ -184,7 +195,11 @@ func install_sector(sx: int,sz: int,arrays: Array) -> void:
 	if mesh!=null and mesh.get_surface_count()>0:
 		var visual := MeshInstance3D.new()
 		visual.mesh = mesh
+		visual.set_meta("terrain_visual",true)
 		body.add_child(visual)
+		lod_full_meshes[key] = mesh
+		if TerrainBatch.coarse_eligible(key,edits):
+			lod_candidates[key] = true
 		var shape := mesh.create_trimesh_shape()
 		if shape!=null:
 			shape.backface_collision = true
@@ -329,6 +344,9 @@ func mark_vertex(x: int,z: int) -> void:
 			var key := Vector2i(sx+int(dx),sz+int(dz))
 			if sectors.has(key):
 				dirty[key] = true
+				lod_candidates.erase(key)
+				lod_meshes.erase(key)
+				restore_lod_sector(key)
 
 func sculpt(center: Vector3,radius: float,amount: float) -> bool:
 	var changed := false
@@ -448,6 +466,10 @@ func update_stream(points: Array,radius: int = 2,machines: Array = []) -> void:
 		remove_child(body)
 		body.queue_free()
 		sectors.erase(key)
+		lod_low.erase(key)
+		lod_candidates.erase(key)
+		lod_full_meshes.erase(key)
+		lod_meshes.erase(key)
 		dirty.erase(key)
 		changed = true
 	sector_count = sectors.size()
@@ -593,3 +615,71 @@ func set_foliage_range(value: float) -> void:
 		for child in body.get_children():
 			if child is MeshInstance3D and child.has_meta("foliage_detail"):
 				child.visibility_range_end = foliage_range
+
+func terrain_visual(key: Vector2i) -> MeshInstance3D:
+	if not sectors.has(key):
+		return null
+	for child in sectors[key].get_children():
+		if child is MeshInstance3D and child.has_meta("terrain_visual"):
+			return child
+	return null
+
+func restore_lod_sector(key: Vector2i) -> void:
+	if not lod_low.has(key):
+		return
+	var visual := terrain_visual(key)
+	if visual!=null and lod_full_meshes.has(key):
+		visual.mesh = lod_full_meshes[key]
+	lod_low.erase(key)
+
+func configure_lod(enabled: bool,distance: float) -> void:
+	lod_enabled = enabled
+	lod_distance = maxf(24,distance)
+	if not enabled:
+		for key in lod_low.keys():
+			restore_lod_sector(key)
+
+func update_lod(view: Vector3,protected: Array = [],budget: int = 2) -> void:
+	var started := Time.get_ticks_usec()
+	var protected_keys := region_keys(protected,1)
+	# Upgrades are immediate: do not show simplified ground next to the player or machines.
+	for key in lod_low.keys():
+		var center := Vector2(key.x+SECTOR*0.5,key.y+SECTOR*0.5)
+		if not lod_enabled or protected_keys.has(key) or center.distance_to(Vector2(view.x,view.z))<lod_distance-12:
+			restore_lod_sector(key)
+	if lod_enabled:
+		var count := 0
+		for key in lod_candidates:
+			if count>=budget:
+				break
+			if lod_low.has(key) or protected_keys.has(key):
+				continue
+			var center := Vector2(key.x+SECTOR*0.5,key.y+SECTOR*0.5)
+			if center.distance_to(Vector2(view.x,view.z))<lod_distance+12:
+				continue
+			var visual := terrain_visual(key)
+			if visual==null:
+				continue
+			if not lod_meshes.has(key):
+				var arrays := TerrainBatch.coarse_generate(key,edits)
+				var mesh := ArrayMesh.new()
+				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+				mesh.surface_set_material(0,terrain_material)
+				lod_meshes[key] = mesh
+			visual.mesh = lod_meshes[key]
+			lod_low[key] = true
+			count += 1
+	lod_last_usec = Time.get_ticks_usec()-started
+
+func triangle_counts() -> Vector2i:
+	var full := 0
+	var shown := 0
+	for key in lod_full_meshes:
+		var original: ArrayMesh = lod_full_meshes[key]
+		var n := int(original.surface_get_array_len(0)/3)
+		full += n
+		if lod_low.has(key) and lod_meshes.has(key):
+			shown += int(lod_meshes[key].surface_get_array_len(0)/3)
+		else:
+			shown += n
+	return Vector2i(shown,full)
