@@ -61,3 +61,6 @@ Menus agrupados e escolha direta de ferramentas/conexões, cinco exemplos, diagn
 
 ## Avanço 1.2.0-dev
 Terrenos estáticos, pintura/material, juntas configuráveis e exemplo de veículo. Próximos: apresentação visual do catálogo, tela inicial, revisão de toque e validação em dispositivo. Não é versão estável.
+
+## Avanço 1.3.0-dev
+Tela inicial, catálogo visual com prévia rotativa única, favoritos/recentes, colocação com fantasma e inspeção em execução. Próximos: testes de toque no aparelho, robustez de salvamentos, perfis de cenário e otimização medida.

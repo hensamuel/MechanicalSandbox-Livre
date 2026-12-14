@@ -59,3 +59,8 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 - Juntas com pivô local, eixo para dobradiça/deslizante, limites e controle de colisão. Ajustes aplicados ao iniciar simulação e salvos com a conexão.
 - Sexto exemplo: veículo de quatro rodas, dois motores independentes, chassi e câmera, canais 2/4. Teste automatizado verifica ligações, potência e juntas; dirigibilidade real ainda pendente.
 - Tela Sobre com versão, licença e crédito by HS_Artist.
+
+## Navegação e catálogo 1.3.0-dev
+- Tela inicial local com acesso à oficina, mundos, exemplos e recuperação. Catálogo com uma prévia 3D rotativa do modelo selecionado (um único SubViewport, atualizado quando visível), favoritos e recentes persistentes. Não renderiza 70 miniaturas simultaneamente.
+- Prévia de colocação opcional: um dedo posiciona a peça fantasma, solte para construir; dois dedos cancelam a prévia e controlam a câmera. Colisão desativada na prévia e limite de peças respeitado.
+- Inspeção de peça em execução, com atualização de RPM, tensão, corrente, torque e pressão. Ainda pendem teste de ergonomia e benchmark físico no Android.

@@ -10,6 +10,8 @@ const TransformGizmo = preload("res://src/transform_gizmo.gd")
 const Diagnostics = preload("res://src/diagnostics.gd")
 const TestTerrain = preload("res://src/test_terrain.gd")
 const JointSettings = preload("res://src/joint_settings.gd")
+const CatalogPreview = preload("res://src/catalog_preview.gd")
+const CatalogPreferences = preload("res://src/catalog_preferences.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
 const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −"}
@@ -92,6 +94,21 @@ var grid_visual: MeshInstance3D
 var links_visual: MeshInstance3D
 var animation_timer := 0.0
 var catalog_search: LineEdit
+var catalog_dialog: AcceptDialog
+var catalog_preview
+var catalog_options: OptionButton
+var catalog_preview_label: Label
+var favorite_button: Button
+var favorite_keys: Array = []
+var recent_keys: Array = []
+var preview_place := false
+var ghost
+var ghost_kind := ""
+var ghost_teeth := -1
+var ghost_valid := false
+var home_panel: Control
+var live_info: Label
+var live_info_timer := 0.0
 var examples_dialog: ConfirmationDialog
 var example_picker: OptionButton
 var example_description: Label
@@ -143,6 +160,10 @@ var world_gravity := 9.8
 func _ready() -> void:
 	Engine.max_fps = 60
 	make_world()
+	var prefs := CatalogPreferences.load_data()
+	favorite_keys = prefs.favorites
+	recent_keys = prefs.recent
+	preview_place = prefs.preview
 	make_ui()
 	line_material = Catalog.material(Color.WHITE)
 	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -267,7 +288,7 @@ func make_ui() -> void:
 	add_menu(top,"Oficina",[
 		["Salvar mundo",open_library.bind("save")],["Abrir mundo",open_library.bind("load")],
 		["Inserir montagem",open_library.bind("assembly_load")],["Recuperação",open_recovery],
-		["Exemplos",open_examples],["Limpar mundo",confirm_clear]])
+		["Exemplos",open_examples],["Limpar mundo",confirm_clear],["Tela inicial",open_home]])
 	button(top,"Reset",reset_run)
 	add_menu(top,"Vista",[
 		["Alternar câmera",cycle_camera],["Configurar câmera",open_camera_settings],
@@ -279,7 +300,7 @@ func make_ui() -> void:
 		["Configurar canais",open_panel_settings],["Controle local",open_manual_control]])
 	add_menu(top,"Ajustes",[
 		["Ambiente",open_environment],["Desempenho",open_performance],["Sobre",open_about],
-		["Diagnóstico",open_diagnostics]])
+		["Diagnóstico",open_diagnostics],["Inspecionar peça",open_live_properties]])
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)
@@ -319,11 +340,13 @@ func make_ui() -> void:
 	button(mode_bar,"Desfazer",undo)
 	button(mode_bar,"Refazer",redo)
 	build_menu = add_menu(mode_bar,"Construção",[
-		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],["Pintura",open_paint],
+		["Encaixe",open_snap_settings],["Multisseleção",toggle_multi],["Pintura",open_paint],["Prévia de colocação",toggle_placement_preview],
 		["Orbitar/mover",func(): pan = not pan; message("Arrasto: mover" if pan else "Arrasto: orbitar")]])
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
 		group_picker.add_item(group)
+	group_picker.add_item("Favoritos")
+	group_picker.add_item("Recentes")
 	group_picker.item_selected.connect(func(_index): filter_catalog())
 	var catalog_header := HBoxContainer.new()
 	bottom.add_child(catalog_header)
@@ -333,6 +356,8 @@ func make_ui() -> void:
 	catalog_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	catalog_search.text_changed.connect(func(_v): filter_catalog())
 	catalog_header.add_child(catalog_search)
+	button(catalog_header,"Catálogo 3D",open_catalog_browser)
+	favorite_button = button(catalog_header,"☆",toggle_favorite.bind(""))
 	catalog_bar = scroll_row(bottom)
 	for key in Catalog.ITEMS:
 		var b := button(catalog_bar,Catalog.ITEMS[key].name,choose_item.bind(key))
@@ -359,11 +384,22 @@ func make_ui() -> void:
 	root.add_child(recovery_confirm)
 	recovery_confirm.confirmed.connect(restore_recovery)
 	setup_finish_dialogs(root)
+	setup_catalog_browser(root)
+	setup_home(root)
+	live_info = Label.new()
+	live_info.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	live_info.add_theme_color_override("font_color",Color("#b7d9ce"))
+	bottom.add_child(live_info)
+	live_info.hide()
 	rebuild_panel()
 	filter_catalog()
 	refresh_ui()
 
 func refresh_ui() -> void:
+	if is_instance_valid(favorite_button):
+		favorite_button.text = "★" if favorite_keys.has(item) else "☆"
+	if is_instance_valid(live_info):
+		live_info.visible = running and selected!=null
 	if is_instance_valid(build_menu):
 		build_menu.disabled = running
 	for key in active_buttons:
@@ -398,10 +434,18 @@ func message(value: String) -> void:
 	status.text = value
 
 func choose_item(key: String) -> void:
+	if not Catalog.ITEMS.has(key):
+		return
+	recent_keys.erase(key)
+	recent_keys.push_front(key)
+	while recent_keys.size()>CatalogPreferences.MAX_RECENT:
+		recent_keys.pop_back()
+	store_catalog_preferences()
 	item = key
 	tool = "place"
 	link_start = null
 	refresh_ui()
+	filter_catalog()
 	message("Construir: " + Catalog.ITEMS[key].name)
 
 func cycle_mode() -> void:
@@ -440,6 +484,8 @@ func update_camera() -> void:
 		camera.look_at(target)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if home_panel.visible or catalog_dialog.visible:
+		return
 	if handle_gizmo_input(event):
 		return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -615,6 +661,7 @@ func delete_selected() -> void:
 	refresh_ui()
 
 func toggle_run() -> void:
+	hide_ghost()
 	end_gizmo()
 	touch_panel.release_all()
 	touch_edit = false
@@ -654,6 +701,10 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
+	live_info_timer += delta
+	if live_info_timer>=0.25:
+		live_info_timer = 0
+		refresh_live_info()
 	if running:
 		visual_time += delta
 	if diagnostics_dialog.visible:
@@ -668,9 +719,13 @@ func _process(delta: float) -> void:
 		recovery_timer = 0.0
 		if recovery_dirty and not running:
 			write_recovery()
-	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible or recovery_confirm.visible or examples_dialog.visible or diagnostics_dialog.visible or clear_confirm.visible
+	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible or recovery_confirm.visible or examples_dialog.visible or diagnostics_dialog.visible or clear_confirm.visible or catalog_dialog.visible or home_panel.visible
 	if modal_open and not touch_panel.blocked:
 		touch_panel.release_all()
+		hide_ghost()
+		camera_touches.clear()
+		camera_move = Vector3.ZERO
+		end_gizmo()
 	touch_panel.blocked = modal_open
 	if camera_mode == 1:
 		var movement := camera_move
@@ -705,6 +760,7 @@ func _process(delta: float) -> void:
 			line_mesh.surface_end()
 
 func clear_world() -> void:
+	hide_ghost()
 	end_gizmo()
 	touch_panel.release_all()
 	touch_edit = false
@@ -1419,7 +1475,8 @@ func filter_catalog() -> void:
 	var group := group_picker.get_item_text(group_picker.selected)
 	for key in active_buttons:
 		var query := catalog_search.text.strip_edges().to_lower()
-		active_buttons[key].visible = key in Catalog.GROUPS.get(group,[]) if query.is_empty() else str(Catalog.ITEMS[key].name).to_lower().contains(query)
+		var group_items: Array = favorite_keys if group=="Favoritos" else (recent_keys if group=="Recentes" else Catalog.GROUPS.get(group,[]))
+		active_buttons[key].visible = key in group_items if query.is_empty() else str(Catalog.ITEMS[key].name).to_lower().contains(query)
 
 func property_toggle(label: String, value: bool, callback: Callable) -> void:
 	var toggle := CheckButton.new()
@@ -1685,6 +1742,7 @@ func _notification(what: int) -> void:
 		touch_panel.release_all()
 		camera_move = Vector3.ZERO
 		camera_touches.clear()
+		hide_ghost()
 		end_gizmo()
 		down = false
 		if recovery_dirty and not running:
@@ -1856,10 +1914,13 @@ func handle_camera_touch(event: InputEvent) -> void:
 		if event.pressed:
 			camera_touches[event.index] = event.position
 			if camera_touches.size()==1:
+				if can_preview():
+					update_ghost(event.position)
 				camera_touch_origin = event.position
 				camera_touch_dragged = false
 				camera_pinch = false
 			elif camera_touches.size()==2:
+				hide_ghost()
 				var points := camera_touches.values()
 				camera_touch_distance = points[0].distance_to(points[1])
 				camera_touch_center = (points[0]+points[1])*0.5
@@ -1867,8 +1928,11 @@ func handle_camera_touch(event: InputEvent) -> void:
 		elif camera_touches.has(event.index):
 			camera_touches.erase(event.index)
 			if camera_touches.is_empty():
-				if not camera_pinch and not camera_touch_dragged:
+				if not camera_pinch and can_preview() and ghost_valid:
+					commit_ghost()
+				elif not camera_pinch and not camera_touch_dragged:
 					tap(event.position)
+				hide_ghost()
 				camera_pinch = false
 	elif event is InputEventScreenDrag and camera_touches.has(event.index):
 		var old: Vector2 = camera_touches[event.index]
@@ -1887,6 +1951,10 @@ func handle_camera_touch(event: InputEvent) -> void:
 			camera_touch_center = center
 			camera_pinch = true
 		elif camera_touches.size()==1 and not camera_pinch:
+			if can_preview():
+				update_ghost(event.position)
+				camera_touch_dragged = true
+				return
 			if event.position.distance_to(camera_touch_origin)>8:
 				camera_touch_dragged = true
 			if camera_touch_dragged:
@@ -2389,4 +2457,191 @@ func open_about() -> void:
 	label.text = "MechanicalSandbox Livre\n"+str(ProjectSettings.get_setting("application/config/version"))+"\nby HS_Artist\n\nOficina sandbox 3D • Android • Offline\nGodot 4.8 • The Unlicense"
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	property_box.add_child(label)
+	property_dialog.popup_centered()
+
+func store_catalog_preferences() -> void:
+	CatalogPreferences.save_data(favorite_keys,recent_keys,preview_place)
+
+func toggle_favorite(key: String) -> void:
+	var value := item if key.is_empty() else key
+	if not Catalog.ITEMS.has(value):
+		return
+	if favorite_keys.has(value):
+		favorite_keys.erase(value)
+	else:
+		favorite_keys.append(value)
+	store_catalog_preferences()
+	filter_catalog()
+	refresh_ui()
+	if catalog_dialog.visible:
+		refresh_catalog_preview(catalog_options.selected)
+
+func setup_catalog_browser(root: Control) -> void:
+	catalog_dialog = AcceptDialog.new()
+	catalog_dialog.title = "Catálogo 3D"
+	catalog_dialog.min_size = Vector2i(540,290)
+	root.add_child(catalog_dialog)
+	var row := HBoxContainer.new()
+	catalog_dialog.add_child(row)
+	catalog_preview = CatalogPreview.new()
+	row.add_child(catalog_preview)
+	var details := VBoxContainer.new()
+	details.custom_minimum_size.x = 260
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(details)
+	catalog_options = OptionButton.new()
+	for key in Catalog.ITEMS:
+		catalog_options.add_item(Catalog.ITEMS[key].name)
+		catalog_options.set_item_metadata(catalog_options.item_count-1,key)
+	details.add_child(catalog_options)
+	catalog_preview_label = Label.new()
+	catalog_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	details.add_child(catalog_preview_label)
+	catalog_options.item_selected.connect(refresh_catalog_preview)
+	button(details,"Favoritar / remover",func(): toggle_favorite(str(catalog_options.get_item_metadata(catalog_options.selected))))
+	button(details,"Construir esta peça",func():
+		choose_item(str(catalog_options.get_item_metadata(catalog_options.selected)))
+		catalog_dialog.hide())
+
+func open_catalog_browser() -> void:
+	if running:
+		return
+	var index := Catalog.ITEMS.keys().find(item)
+	catalog_options.select(maxi(0,index))
+	catalog_dialog.popup_centered()
+	refresh_catalog_preview(catalog_options.selected)
+
+func refresh_catalog_preview(index: int) -> void:
+	if index<0:
+		return
+	var key := str(catalog_options.get_item_metadata(index))
+	var data: Dictionary = Catalog.ITEMS[key]
+	var group_name := ""
+	for group in Catalog.GROUPS:
+		if key in Catalog.GROUPS[group]:
+			group_name = group
+			break
+	var size: Vector3 = data.size
+	catalog_preview_label.text = "%s\n%s\nDimensões base: %.2f × %.2f × %.2f m\nMassa base: %.2f kg" % [data.name,group_name,size.x,size.y,size.z,data.mass]
+	if favorite_keys.has(key):
+		catalog_preview_label.text += "\n★ Favorito"
+	catalog_preview.show_piece(key,tooth_count)
+
+func setup_home(root: Control) -> void:
+	home_panel = PanelContainer.new()
+	home_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#151a25")
+	home_panel.add_theme_stylebox_override("panel",bg)
+	root.add_child(home_panel)
+	var center := CenterContainer.new()
+	home_panel.add_child(center)
+	var column := VBoxContainer.new()
+	column.custom_minimum_size.x = 330
+	column.add_theme_constant_override("separation",12)
+	center.add_child(column)
+	var logo := Label.new()
+	logo.text = "MECHANICAL\nSANDBOX LIVRE"
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	logo.add_theme_font_size_override("font_size",36)
+	logo.add_theme_color_override("font_color",Color("#c7b4f0"))
+	column.add_child(logo)
+	var sub := Label.new()
+	sub.text = "Oficina 3D • by HS_Artist\n"+str(ProjectSettings.get_setting("application/config/version"))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(sub)
+	button(column,"Entrar na oficina",func(): home_panel.hide())
+	button(column,"Abrir mundo",func(): home_panel.hide(); open_library("load"))
+	button(column,"Biblioteca de exemplos",func(): home_panel.hide(); open_examples())
+	button(column,"Recuperar última oficina",func(): home_panel.hide(); open_recovery())
+	button(column,"Sobre",func(): home_panel.hide(); open_about())
+	home_panel.visible = DisplayServer.get_name()!="headless"
+
+func open_home() -> void:
+	if running:
+		message("Pause antes de voltar à tela inicial.")
+		return
+	hide_ghost()
+	home_panel.show()
+
+func toggle_placement_preview() -> void:
+	preview_place = not preview_place
+	hide_ghost()
+	store_catalog_preferences()
+	message("Prévia ativa: arraste com um dedo para posicionar; solte para criar. Dois dedos movem a câmera." if preview_place else "Prévia desativada.")
+
+func can_preview() -> bool:
+	return preview_place and not running and tool=="place" and camera_mode!=3 and gizmo_touch==-2
+
+func hide_ghost() -> void:
+	ghost_valid = false
+	if is_instance_valid(ghost):
+		ghost.hide()
+
+func ghost_materials(node: Node,material: StandardMaterial3D) -> void:
+	if node is GeometryInstance3D:
+		node.material_override = material
+		if node is Label3D:
+			node.hide()
+	for child in node.get_children():
+		ghost_materials(child,material)
+
+func update_ghost(pos: Vector2) -> void:
+	if not can_preview():
+		hide_ghost()
+		return
+	var origin := camera.project_ray_origin(pos)
+	var query := PhysicsRayQueryParameters3D.create(origin,origin+camera.project_ray_normal(pos)*120)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or (hit.collider is Part and not surface_place) or parts.size()>=MAX_PARTS:
+		hide_ghost()
+		return
+	if not is_instance_valid(ghost) or ghost_kind!=item or ghost_teeth!=tooth_count:
+		if is_instance_valid(ghost):
+			remove_child(ghost)
+			ghost.queue_free()
+		ghost = Part.new()
+		ghost.setup(-1,item,tooth_count)
+		ghost.collision_layer = 0
+		ghost.collision_mask = 0
+		ghost.freeze = true
+		add_child(ghost)
+		var mat := StandardMaterial3D.new()
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.65,0.85,0.9,0.45)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ghost_materials(ghost,mat)
+		ghost.highlight.hide()
+		ghost_kind = item
+		ghost_teeth = tooth_count
+	var normal: Vector3 = hit.normal
+	ghost.position = snap_on_face(hit.position,normal,ghost.placement_half(normal))
+	ghost.show()
+	ghost_valid = true
+
+func commit_ghost() -> void:
+	if not ghost_valid or not is_instance_valid(ghost) or not can_preview() or parts.size()>=MAX_PARTS:
+		return
+	checkpoint()
+	var piece = spawn(item,ghost.position,tooth_count)
+	hide_ghost()
+	select_part(piece)
+
+func refresh_live_info() -> void:
+	if not is_instance_valid(live_info):
+		return
+	live_info.visible = running and selected!=null
+	if not live_info.visible:
+		return
+	live_info.text = "%s • %.1f RPM • %.2f V • %.2f A • %.1f Nm • %.1f kPa" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure]
+
+func open_live_properties() -> void:
+	if selected==null:
+		message("Selecione uma peça na cena.")
+		return
+	property_dialog.title = "Inspeção da peça"
+	clear_property_box()
+	var info := Label.new()
+	info.text = "%s\nRPM: %.1f\nTensão: %.2f V\nCorrente: %.2f A\nTorque disponível: %.1f Nm\nPressão: %.1f kPa\nSinal: %.3f\nVelocidade linear: %.2f m/s" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure,selected.signal_in,selected.linear_velocity.length()]
+	property_box.add_child(info)
 	property_dialog.popup_centered()

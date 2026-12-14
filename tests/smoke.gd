@@ -372,5 +372,26 @@ func run() -> void:
 			driven_wheels += 1
 	ok = check(driven_wheels==4 and world.joints.size()==8,"quatro rodas acionadas e juntas") and ok
 	world.toggle_run()
+	world.clear_world()
+	world.choose_item("gear")
+	world.favorite_keys.erase("gear")
+	world.toggle_favorite("gear")
+	ok = check(world.favorite_keys.has("gear") and world.recent_keys[0]=="gear","favoritos e recentes") and ok
+	world.open_catalog_browser()
+	await process_frame
+	ok = check(is_instance_valid(world.catalog_preview.model) and world.catalog_preview.model.kind=="gear","prévia 3D do catálogo") and ok
+	world.catalog_dialog.hide()
+	world.preview_place = true
+	world.choose_item("block")
+	world.update_camera()
+	await physics_frame
+	var pos13: Vector2 = world.camera.unproject_position(Vector3.ZERO)
+	world.update_ghost(pos13)
+	ok = check(world.ghost_valid and world.parts.is_empty(),"prévia sem peça física na oficina") and ok
+	world.commit_ghost()
+	ok = check(world.parts.size()==1 and not world.ghost_valid,"confirmar colocação") and ok
+	world.open_home()
+	ok = check(world.home_panel.visible,"tela inicial") and ok
+	world.home_panel.hide()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
