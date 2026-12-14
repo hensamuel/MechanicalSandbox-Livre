@@ -27,6 +27,9 @@ static func validate(data) -> String:
 	if data.parts.size()>MAX_PARTS or data.links.size()>MAX_LINKS:
 		return "Arquivo excede os limites de peças ou conexões."
 	var ids := {}
+	var rope_count := 0
+	var guides := {}
+	var unique_links := {}
 	for row in data.parts:
 		if not row is Dictionary or not row.get("kind") is String or not Catalog.ITEMS.has(row.kind) or not identifier(row.get("id")):
 			return "Peça ou identificador inválido."
@@ -46,6 +49,19 @@ static func validate(data) -> String:
 			return "Conexão desconhecida ou sem destino."
 		if edge.has("length") and not numeric(edge.length):
 			return "Comprimento inválido."
+		var identity := "%d:%d:%s" % [int(edge.a),int(edge.b),str(edge.kind)]
+		if unique_links.has(identity):
+			return "Conexão duplicada."
+		unique_links[identity] = true
+		if edge.kind=="physical_rope":
+			rope_count += 1
+			if rope_count>4:
+				return "Limite de quatro cordas físicas excedido."
+		if edge.kind=="winch_guide":
+			var origin := int(edge.a)
+			guides[origin] = int(guides.get(origin,0))+1
+			if guides[origin]>3:
+				return "Limite de três polias-guia por guincho excedido."
 		if edge.has("rope"):
 			if not edge.rope is Dictionary:
 				return "Configuração de corda inválida."

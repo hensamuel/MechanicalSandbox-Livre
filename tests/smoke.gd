@@ -851,5 +851,41 @@ func run() -> void:
 	world.network.remove(c28.uid)
 	world.network.topology()
 	ok = check(world.network.topology_rebuilds==n28+1 and world.network.links.back().route_pending,"remoção de guia atualiza rota e topologia") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var a29 = world.spawn("block",Vector3(0,3,0))
+	var b29 = world.spawn("block",Vector3(2,4,0))
+	var c29 = world.spawn("battery",Vector3(4,4,0))
+	var d29 = world.spawn("motor",Vector3(6,4,0))
+	world.network.connect_parts(a29,b29,"weld")
+	world.network.connect_parts(b29,c29,"weld")
+	world.network.connect_parts(c29,d29,"wire")
+	world.select_part(a29)
+	world.select_connected(true)
+	ok = check(world.selection_ids.size()==3 and world.selected==a29,"seleção de estrutura mecânica") and ok
+	world.select_connected(false)
+	ok = check(world.selection_ids.size()==4,"seleção de montagem com conexões elétricas") and ok
+	world.align_group(1)
+	ok = check(is_equal_approx(d29.position.y,a29.position.y) and is_equal_approx(b29.position.x,2.0),"alinhamento de eixo preserva demais coordenadas") and ok
+	world.network.remove_connection(1)
+	ok = check(world.network.links.size()==2 and world.network.connected_ids([a29.uid]).size()==2,"remoção individual preserva outras conexões") and ok
+	world.clear_world()
+	var w29 = world.spawn("winch",Vector3(0,2,0))
+	var p129 = world.spawn("pulley",Vector3(0,5,0))
+	var p229 = world.spawn("pulley",Vector3(4,5,0))
+	var load29 = world.spawn("weight",Vector3(4,2,0))
+	world.network.connect_parts(w29,p129,"winch_guide")
+	world.network.connect_parts(w29,load29,"winch_cable")
+	world.network.connect_parts(w29,p229,"winch_guide")
+	ok = check(world.network.move_guide(2,-1) and world.network.cable_route(w29,load29,world.parts)[1]==p229,"reordenação de guias com conexões intercaladas") and ok
+	var bad29: Dictionary = world.world_data()
+	bad29.links.append(bad29.links[0].duplicate(true))
+	var Portable29 = preload("res://src/portable_save.gd")
+	ok = check(not Portable29.validate(bad29).is_empty(),"conexões duplicadas rejeitadas antes de restaurar") and ok
+	world.select_part(w29)
+	world.select_connected(false)
+	var group29: Dictionary = world.assembly_data()
+	world.insert_assembly_data(group29)
+	ok = check(world.parts.size()==8 and world.selection_ids.size()==4,"montagem inserida selecionada para posicionamento") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

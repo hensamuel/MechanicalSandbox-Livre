@@ -668,3 +668,61 @@ func update_winch(a,b,edge: Dictionary,delta: float,parts: Dictionary = {}) -> v
 			route[i].apply_central_force(axes[i]*tension)
 		if not route[i+1].freeze:
 			route[i+1].apply_central_force(-axes[i]*tension)
+
+func remove_connection(index: int) -> bool:
+	if index<0 or index>=links.size():
+		return false
+	var edge: Dictionary = links[index]
+	links.remove_at(index)
+	if edge.kind=="winch_guide":
+		mark_route_pending(int(edge.a))
+	return true
+
+func mark_route_pending(id: int) -> void:
+	for edge in links:
+		if edge.kind=="winch_cable" and edge.a==id:
+			edge.route_pending = true
+
+func move_guide(index: int,direction: int) -> bool:
+	if index<0 or index>=links.size() or direction==0:
+		return false
+	var edge: Dictionary = links[index]
+	if edge.kind!="winch_guide":
+		return false
+	var step := 1 if direction>0 else -1
+	var i := index+step
+	while i>=0 and i<links.size():
+		if links[i].kind=="winch_guide" and links[i].a==edge.a:
+			var other: Dictionary = links[i]
+			links[i] = edge
+			links[index] = other
+			mark_route_pending(int(edge.a))
+			return true
+		i += step
+	return false
+
+func connected_ids(seeds: Array,mechanical_only: bool = false) -> Dictionary:
+	var adjacency := {}
+	for edge in links:
+		if mechanical_only and not (edge.kind in DRIVE or edge.kind in ["weld","hinge","pin","slider","spring","rope","physical_rope","actuator","damper","linear_drive","servo_joint","winch_cable","winch_guide","fluid_actuator"]):
+			continue
+		if not adjacency.has(edge.a):
+			adjacency[edge.a] = []
+		if not adjacency.has(edge.b):
+			adjacency[edge.b] = []
+		adjacency[edge.a].append(edge.b)
+		adjacency[edge.b].append(edge.a)
+	var result := {}
+	var queue: Array = []
+	for id in seeds:
+		if not result.has(id):
+			result[id] = true
+			queue.append(id)
+	var cursor := 0
+	while cursor<queue.size():
+		for other in adjacency.get(queue[cursor],[]):
+			if not result.has(other):
+				result[other] = true
+				queue.append(other)
+		cursor += 1
+	return result

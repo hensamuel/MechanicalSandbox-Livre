@@ -429,9 +429,10 @@ func make_ui() -> void:
 	button(inspector,"Fixar/soltar",anchor_selected)
 	button(inspector,"Duplicar",duplicate_selected)
 	selected_menu = add_menu(inspector,"Ações da peça",[
-		["Mover por coordenadas",open_group_move],["Duplicar conjunto",duplicate_group],
-		["Configurar junta / corda",open_joint_picker],["Pintar seleção",paint_selection],
-		["Salvar montagem",open_library.bind("assembly_save")],["Desconectar",disconnect_selected],
+		["Transformar seleção",open_group_move],["Duplicar conjunto",duplicate_group],
+		["Selecionar montagem",select_connected.bind(false)],["Selecionar estrutura mecânica",select_connected.bind(true)],
+		["Gerenciar conexões",open_connection_manager],["Configurar junta / corda",open_joint_picker],["Pintar seleção",paint_selection],
+		["Salvar montagem",open_library.bind("assembly_save")],["Remover todas as conexões",confirm_disconnect_selected],
 		["Elevar",move_selected.bind(Vector3(0,0.25,0))],["Baixar",move_selected.bind(Vector3(0,-0.25,0))],
 		["Girar X",rotate_axis.bind(Vector3.RIGHT)],["Girar Y",rotate_selected],["Girar Z",rotate_axis.bind(Vector3.BACK)]])
 	button(inspector,"Excluir",delete_selected)
@@ -704,7 +705,11 @@ func tap(pos: Vector2) -> void:
 			checkpoint()
 			var error: String = network.connect_parts(link_start,part,link_kind)
 			message("Conexão criada." if error.is_empty() else error)
-			link_start = null
+			if error.is_empty():
+				link_start = null
+			else:
+				# Keep the chosen origin so the player can correct an invalid destination.
+				select_part(link_start)
 	elif part == null or surface_place:
 		var p: Vector3 = hit.position
 		var normal: Vector3 = hit.normal
@@ -1690,19 +1695,7 @@ func redo() -> void:
 func assembly_data() -> Dictionary:
 	if selected == null:
 		return {}
-	var ids := selection_ids.duplicate() if multi_mode else {selected.uid:true}
-	var queue := [] if multi_mode else [selected.uid]
-	while not queue.is_empty():
-		var id = queue.pop_front()
-		for edge in network.links:
-			var other := -1
-			if edge.a == id:
-				other = int(edge.b)
-			elif edge.b == id:
-				other = int(edge.a)
-			if other >= 0 and not ids.has(other):
-				ids[other] = true
-				queue.append(other)
+	var ids := selection_ids.duplicate() if multi_mode else network.connected_ids([selected.uid])
 	var rows := []
 	var edges := []
 	for id in ids:
@@ -1768,9 +1761,14 @@ func insert_assembly_data(data) -> void:
 			copy.a = id_map[int(edge.a)]
 			copy.b = id_map[int(edge.b)]
 			merged.links.append(copy)
+	var merged_error := PortableSave.validate(merged)
+	if not merged_error.is_empty():
+		message(merged_error)
+		return
 	checkpoint()
 	restore_world(merged)
-	message("Montagem adicionada ao mundo.")
+	select_ids(id_map.values(),int(id_map.values()[0]))
+	message("Montagem adicionada e selecionada.")
 
 func open_environment() -> void:
 	for node in property_box.get_children():
@@ -2192,19 +2190,41 @@ func rotate_group(axis: Vector3,angle: float) -> void:
 			part.basis = rotation_basis*part.basis
 
 func open_group_move() -> void:
-	if running or selection_ids.is_empty():
+	if running or selection_ids.is_empty() or selected==null:
 		return
 	property_dialog.title = "Transformar seleção"
-	for child in property_box.get_children():
-		property_box.remove_child(child)
-		child.queue_free()
+	clear_property_box()
 	var anchor: Vector3 = selected.position
-	property_number("Posição X",-30,30,anchor.x,0.05,func(v): move_selected(Vector3(v-selected.position.x,0,0)))
-	property_number("Posição Y",0,30,anchor.y,0.05,func(v): move_selected(Vector3(0,v-selected.position.y,0)))
-	property_number("Posição Z",-30,30,anchor.z,0.05,func(v): move_selected(Vector3(0,0,v-selected.position.z)))
+	var extent: float = float(valley.half_extent) if is_instance_valid(valley) else 120.0
+	extent = maxf(extent,maxf(absf(anchor.x),absf(anchor.z))+1)
+	var y_min := minf(-12,anchor.y)
+	var y_max := maxf(100,anchor.y)
+	var help := Label.new()
+	help.text = "%d peças • coordenadas da referência #%d. A posição relativa do conjunto será preservada." % [selection_ids.size(),selected.uid]
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(help)
+	property_number("Posição X",-extent,extent,anchor.x,0.05,func(v): move_selected(Vector3(v-selected.position.x,0,0)); update_terrain_collisions())
+	property_number("Posição Y",y_min,y_max,anchor.y,0.05,func(v): move_selected(Vector3(0,v-selected.position.y,0)); update_terrain_collisions())
+	property_number("Posição Z",-extent,extent,anchor.z,0.05,func(v): move_selected(Vector3(0,0,v-selected.position.z)); update_terrain_collisions())
+	var angle := SpinBox.new()
+	angle.min_value = -180
+	angle.max_value = 180
+	angle.step = 0.5
+	angle.value = 15
+	var row := HBoxContainer.new()
+	property_box.add_child(row)
+	var title := Label.new()
+	title.text = "Ângulo relativo (°)"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	row.add_child(angle)
 	for axis in [Vector3.RIGHT,Vector3.UP,Vector3.BACK]:
-		var label := "X" if axis==Vector3.RIGHT else ("Y" if axis==Vector3.UP else "Z")
-		button(property_box,"Girar "+label+" 15°",func(): checkpoint(); rotate_group(axis,PI/12.0))
+		var axis_name := "X" if axis==Vector3.RIGHT else ("Y" if axis==Vector3.UP else "Z")
+		button(property_box,"Girar eixo "+axis_name,func(): checkpoint(); rotate_group(axis,deg_to_rad(angle.value)); update_terrain_collisions())
+	button(property_box,"Encaixar referência na grade",snap_group)
+	if selection_ids.size()>1:
+		for axis in range(3):
+			button(property_box,"Alinhar centros no eixo "+["X","Y","Z"][axis],confirm_align.bind(axis))
 	property_dialog.popup_centered()
 
 func duplicate_group() -> void:
@@ -2226,6 +2246,10 @@ func duplicate_group() -> void:
 			copy.a = mapping[edge.a]
 			copy.b = mapping[edge.b]
 			state.links.append(copy)
+	var error := PortableSave.validate(state)
+	if not error.is_empty():
+		message(error)
+		return
 	checkpoint()
 	restore_world(state)
 	multi_mode = true
@@ -3965,3 +3989,145 @@ func set_terrain_lod(value: bool) -> void:
 	config.save("user://dispositivo.cfg")
 	if is_instance_valid(valley):
 		valley.configure_lod(value,graphics_lod_distance())
+
+func select_ids(ids: Array,reference: int) -> void:
+	select_part(null)
+	multi_mode = ids.size()>1
+	tool = "select"
+	link_start = null
+	for id in ids:
+		if parts.has(id):
+			selection_ids[id] = true
+			parts[id].highlight.visible = true
+	selected = parts.get(reference)
+	if selected==null and not selection_ids.is_empty():
+		selected = parts[selection_ids.keys()[0]]
+	refresh_ui()
+
+func select_connected(mechanical_only: bool) -> void:
+	if running or selected==null:
+		return
+	var reference: int = selected.uid
+	var ids := network.connected_ids([reference],mechanical_only)
+	select_ids(ids.keys(),reference)
+	message("%d peças selecionadas." % selection_ids.size())
+
+func snap_group() -> void:
+	if running or selected==null or snap_step<=0:
+		message("Ative o encaixe em grade.")
+		return
+	var step := Vector3.ONE*snap_step
+	var origin: Vector3 = selected.position
+	move_selected(origin.snapped(step)-origin)
+	update_terrain_collisions()
+	open_group_move()
+
+func confirm_align(axis: int) -> void:
+	if running or selected==null:
+		return
+	# Alignment changes relative positions, unlike ordinary group translation.
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Alinhar centros"
+	dialog.dialog_text = "Alinhar as peças no eixo "+["X","Y","Z"][axis]+"? As posições relativas e comprimentos de conexões podem mudar."
+	ui_root.add_child(dialog)
+	dialog.confirmed.connect(func(): align_group(axis); dialog.queue_free(); open_group_move())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+func align_group(axis: int) -> void:
+	if running or selected==null or axis<0 or axis>2:
+		return
+	checkpoint()
+	var coordinate: float = selected.position[axis]
+	for id in selection_ids:
+		if parts.has(id):
+			var pos: Vector3 = parts[id].position
+			pos[axis] = coordinate
+			parts[id].position = pos
+	update_terrain_collisions()
+
+func confirm_disconnect_selected() -> void:
+	if running or selected==null:
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Remover conexões"
+	dialog.dialog_text = "Remover todas as conexões da peça selecionada? As outras peças serão mantidas."
+	ui_root.add_child(dialog)
+	dialog.confirmed.connect(func(): disconnect_selected(); dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+func open_connection_manager() -> void:
+	if running or selected==null:
+		return
+	clear_property_box()
+	property_dialog.title = "Conexões da peça"
+	var heading := Label.new()
+	heading.text = "#%d • %s" % [selected.uid,Catalog.ITEMS[selected.kind].name]
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(heading)
+	var count := 0
+	for i in network.links.size():
+		var edge: Dictionary = network.links[i]
+		if selected.uid not in [edge.a,edge.b]:
+			continue
+		var other: int = int(edge.b if edge.a==selected.uid else edge.a)
+		if not parts.has(other):
+			continue
+		count += 1
+		var label := "%s %s #%d %s" % [LINK_NAMES[edge.kind],"→" if edge.a==selected.uid else "←",other,Catalog.ITEMS[parts[other].kind].name]
+		button(property_box,label,open_connection_detail.bind(i))
+	if count==0:
+		var empty := Label.new()
+		empty.text = "Nenhuma conexão. Use o modo conectar para adicionar."
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		property_box.add_child(empty)
+	button(property_box,"Adicionar conexão",open_connection_picker)
+	property_dialog.popup_centered()
+
+func open_connection_detail(index: int) -> void:
+	if running or selected==null or index<0 or index>=network.links.size():
+		return
+	var edge: Dictionary = network.links[index]
+	clear_property_box()
+	property_dialog.title = LINK_NAMES[edge.kind]
+	var summary := Label.new()
+	summary.text = "#%d %s → #%d %s" % [edge.a,Catalog.ITEMS[parts[edge.a].kind].name,edge.b,Catalog.ITEMS[parts[edge.b].kind].name]
+	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(summary)
+	var other: int = edge.b if edge.a==selected.uid else edge.a
+	button(property_box,"Selecionar e focar outra peça",func():
+		select_ids([other],other)
+		focus_selected()
+		open_connection_manager())
+	if edge.kind in JointSettings.KINDS:
+		button(property_box,"Configurar junta",edit_joint.bind(index))
+	elif edge.kind in ["physical_rope","winch_cable"]:
+		button(property_box,"Configurar cabo",edit_cable.bind(index))
+	elif edge.kind in ["rope","spring","damper","actuator"]:
+		property_number("Comprimento de repouso (m)",0.25,100,float(edge.length),0.05,func(v): checkpoint(); edge.length = v)
+	elif edge.kind=="winch_guide":
+		button(property_box,"Antecipar polia na rota",reorder_guide.bind(index,-1))
+		button(property_box,"Adiar polia na rota",reorder_guide.bind(index,1))
+	button(property_box,"Remover somente esta conexão",remove_connection_at.bind(index))
+	button(property_box,"Voltar à lista",open_connection_manager)
+	property_dialog.popup_centered()
+
+func reorder_guide(index: int,direction: int) -> void:
+	if running:
+		return
+	checkpoint()
+	if network.move_guide(index,direction):
+		message("Ordem das guias alterada.")
+	else:
+		message("A polia já está no limite da rota.")
+	open_connection_manager()
+
+func remove_connection_at(index: int) -> void:
+	if running or index<0 or index>=network.links.size():
+		return
+	checkpoint()
+	if network.remove_connection(index):
+		link_start = null
+		message("Conexão removida; demais conexões preservadas.")
+	open_connection_manager()

@@ -112,3 +112,6 @@ Rotas guiadas de guincho e propriedades de cordas físicas. Pendentes: contato t
 
 ## Avanço 2.7.0-dev
 LOD visual com bordas coincidentes e colisões intactas, cache de topologia, redução de atualização em edição e diagnóstico de conexões. Pendentes: cabo de guincho segmentado, contato real de polias, testes físicos, revisão de UX e distribuição.
+
+## Avanço 2.8.0-dev
+Gerenciamento individual de conexões, ordem de guias, seleção por conectividade, alinhamento/transformações e validação estrutural ampliada. Pendentes: cabo segmentado variável, revisão semântica de importação, teste Android físico e versão candidata.
