@@ -14,6 +14,8 @@ const CatalogPreview = preload("res://src/catalog_preview.gd")
 const CatalogPreferences = preload("res://src/catalog_preferences.gd")
 const OpenValley = preload("res://src/open_valley.gd")
 const Destruction = preload("res://src/destruction.gd")
+const Explorer = preload("res://src/explorer.gd")
+const Weather = preload("res://src/weather.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
 const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −"}
@@ -133,6 +135,16 @@ var drill_cursor := 0
 var destruction_enabled := false
 var destruction := Destruction.new()
 var impacts: Array[Dictionary] = []
+var explorer
+var explorer_spawn := Vector3(0,1,0)
+var explorer_flashlight := false
+var weather := Weather.new()
+var world_env: Environment
+var sun_light: DirectionalLight3D
+var joint_stress: Array[Dictionary] = []
+var joint_break_count := 0
+var explorer_jump: Button
+var modal_blocked := false
 var paint_color := Color("#9b86ce")
 var paint_material := 0
 var editing_joint_index := -1
@@ -187,6 +199,7 @@ func _ready() -> void:
 func make_world() -> void:
 	var env := WorldEnvironment.new()
 	env.environment = Environment.new()
+	world_env = env.environment
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color("#252d3b")
 	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -194,6 +207,7 @@ func make_world() -> void:
 	env.environment.ambient_light_energy = 0.85
 	add_child(env)
 	var light := DirectionalLight3D.new()
+	sun_light = light
 	light.rotation_degrees = Vector3(-55,-35,0)
 	light.light_energy = 0.8
 	light.shadow_enabled = false
@@ -231,6 +245,7 @@ func make_world() -> void:
 	camera.far = 120.0
 	add_child(camera)
 	camera.current = true
+	weather.setup(self)
 
 func button(parent: Control, title: String, callback: Callable) -> Button:
 	var b := Button.new()
@@ -306,14 +321,14 @@ func make_ui() -> void:
 	button(top,"Reset",reset_run)
 	add_menu(top,"Vista",[
 		["Alternar câmera",cycle_camera],["Configurar câmera",open_camera_settings],
-		["Câmera da peça",view_selected_camera],["Focar seleção",focus_selected],["Locais do vale",open_landmarks],
+		["Câmera da peça",view_selected_camera],["Focar seleção",focus_selected],["Locais do vale",open_landmarks],["Explorar a pé",enter_explorer],["Sair do personagem",leave_explorer],["Lanterna",toggle_flashlight],
 		["Aproximar",zoom_by.bind(-2.0)],["Afastar",zoom_by.bind(2.0)]])
 	camera_mode_button = button(top,"Câmera: órbita",cycle_camera)
 	add_menu(top,"Controle",[
 		["Painel multitoque",toggle_touch_panel],["Editar layout",toggle_touch_edit],
 		["Configurar canais",open_panel_settings],["Controle local",open_manual_control]])
 	add_menu(top,"Ajustes",[
-		["Ambiente",open_environment],["Desempenho",open_performance],["Sobre",open_about],
+		["Ambiente",open_environment],["Clima e horário",open_weather],["Desempenho",open_performance],["Sobre",open_about],
 		["Diagnóstico",open_diagnostics],["Inspecionar peça",open_live_properties]])
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -390,6 +405,8 @@ func make_ui() -> void:
 		var direction: Vector3 = entry[1]
 		move_button.button_down.connect(func(): camera_move += direction)
 		move_button.button_up.connect(func(): camera_move -= direction)
+	explorer_jump = button(camera_row,"Pular / subir",request_jump)
+	button(camera_row,"Lanterna",toggle_flashlight)
 	setup_dialogs(root)
 	setup_control_dialogs(root)
 	recovery_confirm = ConfirmationDialog.new()
@@ -441,8 +458,9 @@ func refresh_ui() -> void:
 	catalog_bar.get_parent().visible = not running
 	mode_bar.get_parent().visible = not running
 	group_picker.get_parent().visible = not running
-	camera_row.get_parent().visible = camera_mode == 1
-	camera_mode_button.text = ["Câmera: órbita","Câmera: livre","Câmera: seguir","Câmera: peça"][camera_mode]
+	camera_row.get_parent().visible = camera_mode in [1,4]
+	explorer_jump.visible = camera_mode==4
+	camera_mode_button.text = ["Câmera: órbita","Câmera: livre","Câmera: seguir","Câmera: peça","A pé"][camera_mode]
 
 func message(value: String) -> void:
 	status.text = value
@@ -484,11 +502,13 @@ func cycle_teeth() -> void:
 func update_camera() -> void:
 	if camera_mode == 3:
 		return
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if camera_orthographic and camera_mode != 1 else Camera3D.PROJECTION_PERSPECTIVE
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL if camera_orthographic and camera_mode not in [1,4] else Camera3D.PROJECTION_PERSPECTIVE
 	camera.size = distance
 	camera.fov = camera_fov
 	var direction := Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
-	if camera_mode == 1:
+	if camera_mode in [1,4]:
+		if camera_mode==4 and is_instance_valid(explorer):
+			free_position = explorer.global_position+Vector3.UP*1.55
 		camera.position = free_position
 		camera.look_at(free_position-direction)
 	else:
@@ -538,7 +558,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				target -= (right*change.x + forward*change.y)*distance*0.002
 			else:
 				yaw -= change.x*0.008*camera_sensitivity
-				pitch = clampf(pitch+change.y*0.008*camera_sensitivity,-1.45 if camera_mode == 1 else 0.15,1.45)
+				pitch = clampf(pitch+change.y*0.008*camera_sensitivity,-1.45 if camera_mode in [1,4] else 0.15,1.45)
 			update_camera()
 
 func tap(pos: Vector2) -> void:
@@ -714,7 +734,7 @@ func toggle_run() -> void:
 				part.set_control(part.control_rest)
 	for part in parts.values():
 		part.set_running(running)
-		part.set_impact_reporting(running and destruction_enabled)
+		part.set_impact_reporting(running and (destruction_enabled or part_has_breakable_joint(part.uid)))
 	if not running:
 		impacts.clear()
 		destruction.clear(self)
@@ -722,8 +742,11 @@ func toggle_run() -> void:
 	message("Simulação ativa." if running else "Simulação pausada.")
 
 func _physics_process(delta: float) -> void:
+	if camera_mode==4 and is_instance_valid(explorer):
+		step_explorer(delta)
 	if running:
 		consume_impacts()
+		check_joint_strain()
 		destruction.tick(self,delta)
 	network.solve(parts,running,delta,channels)
 	if running and terrain_mode==4 and is_instance_valid(valley):
@@ -750,6 +773,9 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 
 func _process(delta: float) -> void:
+	var view_camera := get_viewport().get_camera_3d()
+	if view_camera!=null:
+		weather.tick(delta,world_env,sun_light,view_camera.global_position,terrain_mode==4,running or camera_mode==4,performance_mode==0,explorer_flashlight and camera_mode in [1,4])
 	live_info_timer += delta
 	if live_info_timer>=0.25:
 		live_info_timer = 0
@@ -776,6 +802,7 @@ func _process(delta: float) -> void:
 		camera_move = Vector3.ZERO
 		end_gizmo()
 	touch_panel.blocked = modal_open
+	modal_blocked = modal_open
 	if camera_mode == 1:
 		var movement := camera_move
 		if not property_dialog.visible and not panel_dialog.visible and not library_dialog.visible and not manual_dialog.visible:
@@ -849,7 +876,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"destruction":destruction_enabled,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -909,6 +936,7 @@ func restore_world(data) -> void:
 	world_gravity = clampf(float(data.get("gravity",9.8)),0,30)
 	valley_seed = clampi(int(data.get("valley_seed",2026)),0,2147483647)
 	destruction_enabled = bool(data.get("destruction",false))
+	weather.restore(data.get("weather",{}))
 	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
@@ -1116,6 +1144,7 @@ func reset_run() -> void:
 		message("Simulação restaurada ao estado inicial.")
 
 func clear_joints() -> void:
+	joint_stress.clear()
 	servo_joints.clear()
 	for joint in joints:
 		if is_instance_valid(joint):
@@ -1125,6 +1154,7 @@ func clear_joints() -> void:
 
 func build_joints() -> void:
 	clear_joints()
+	joint_break_count = 0
 	for edge in network.links:
 		if not edge.kind in ["weld","hinge","pin","slider","servo_joint"]:
 			continue
@@ -1174,6 +1204,11 @@ func build_joints() -> void:
 			joint.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT,true)
 			joint.set_flag_z(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT,true)
 		joints.append(joint)
+		if joint_options.breakable and edge.kind in JointSettings.KINDS:
+			joint_stress.append({"joint":joint,"edge":edge,"a":a.uid,"b":b.uid,
+				"anchor_a":a.to_local(joint.global_position),"anchor_b":b.to_local(joint.global_position),
+				"axis_a":a.global_basis.inverse()*joint.global_basis.x,
+				"impulse":joint_options.break_impulse,"distance":joint_options.break_distance,"ticks":0})
 
 func setup_dialogs(root: Control) -> void:
 	library_dialog = ConfirmationDialog.new()
@@ -1723,6 +1758,8 @@ func open_manual_control() -> void:
 	manual_dialog.popup_centered()
 
 func zoom_by(amount: float) -> void:
+	if camera_mode==4:
+		return
 	if camera_mode == 1:
 		free_position += camera.global_basis.z*amount
 	elif camera_mode == 3:
@@ -1740,6 +1777,8 @@ func cycle_camera() -> void:
 		set_camera_mode(0)
 
 func set_camera_mode(mode: int) -> void:
+	if camera_mode==4 and mode!=4:
+		dispose_explorer()
 	if mode == 2 and selected == null:
 		message("Selecione uma peça para seguir.")
 		return
@@ -2035,7 +2074,7 @@ func handle_camera_touch(event: InputEvent) -> void:
 			if camera_touch_dragged:
 				var change: Vector2 = event.position-old
 				yaw -= change.x*0.008*camera_sensitivity
-				pitch = clampf(pitch+change.y*0.008*camera_sensitivity,-1.45 if camera_mode==1 else 0.15,1.45)
+				pitch = clampf(pitch+change.y*0.008*camera_sensitivity,-1.45 if camera_mode in [1,4] else 0.15,1.45)
 				update_camera()
 
 func cycle_gizmo() -> void:
@@ -2365,6 +2404,8 @@ func refresh_diagnostics() -> void:
 	diagnostics_label.text = "\n".join(lines)
 
 func set_terrain(value: int,removed = {},terrain_edits = {}) -> void:
+	if camera_mode==4:
+		set_camera_mode(1)
 	terrain_update_timer = 0
 	terrain_mode = clampi(value,0,TestTerrain.NAMES.size()-1)
 	if is_instance_valid(valley):
@@ -2499,6 +2540,9 @@ func edit_joint(index: int) -> void:
 		property_number("Limite inferior ("+unit+")",-maximum,maximum,row.lower,0.1,func(v): row.lower = minf(v,float(row.upper)))
 		property_number("Limite superior ("+unit+")",-maximum,maximum,row.upper,0.1,func(v): row.upper = maxf(v,float(row.lower)))
 	property_toggle("Desativar colisão entre corpos unidos",row.exclude_collision,func(v): row.exclude_collision = v)
+	property_toggle("Junta quebrável",row.breakable,func(v): row.breakable = v)
+	property_number("Limite de impacto (N·s)",5,2000,row.break_impulse,5,func(v): row.break_impulse = v)
+	property_number("Separação tolerada (m)",0.05,2,row.break_distance,0.05,func(v): row.break_distance = v)
 	button(property_box,"Voltar às juntas",open_joint_picker)
 	property_dialog.popup_centered()
 
@@ -2745,7 +2789,7 @@ func set_destruction(value: bool) -> void:
 	destruction_enabled = value
 	impacts.clear()
 	for part in parts.values():
-		part.set_impact_reporting(running and value)
+		part.set_impact_reporting(running and (value or part_has_breakable_joint(part.uid)))
 	recovery_dirty = true
 
 func queue_impact(id: int,other: Object,impulse: float) -> void:
@@ -2760,6 +2804,17 @@ func queue_impact(id: int,other: Object,impulse: float) -> void:
 	impacts.append({"id":id,"other":other_id,"scenery":scenery_id,"impulse":impulse})
 
 func consume_impacts() -> void:
+	var break_indices := {}
+	for hit in impacts:
+		for i in joint_stress.size():
+			var row: Dictionary = joint_stress[i]
+			if float(hit.impulse)>=float(row.impulse) and (hit.id in [row.a,row.b] or hit.other in [row.a,row.b]):
+				break_indices[i] = true
+	var ordered := break_indices.keys()
+	ordered.sort()
+	ordered.reverse()
+	for i in ordered:
+		break_joint_at(i)
 	if not destruction_enabled:
 		impacts.clear()
 		return
@@ -2805,6 +2860,9 @@ func remove_damaged_part(id: int,make_debris: bool) -> void:
 	if link_start==part:
 		link_start = null
 	# Remove somente as juntas que referenciam o corpo destruído.
+	for i in range(joint_stress.size()-1,-1,-1):
+		if id in [joint_stress[i].a,joint_stress[i].b]:
+			joint_stress.remove_at(i)
 	for i in range(joints.size()-1,-1,-1):
 		var joint = joints[i]
 		if joint.get_node_or_null(joint.node_a)==part or joint.get_node_or_null(joint.node_b)==part:
@@ -2915,3 +2973,120 @@ func update_drills(delta: float) -> void:
 			if not part.freeze:
 				part.apply_central_force(-axis*minf(part.available_torque,50.0))
 	drill_cursor = (drill_cursor+2)%drills.size()
+
+func enter_explorer() -> void:
+	if terrain_mode!=4:
+		message("O personagem está disponível no vale aberto.")
+		return
+	if camera_mode==4:
+		return
+	var pos: Vector3 = target if camera_mode!=1 else free_position
+	pos.x = clampf(pos.x,-90,90)
+	pos.z = clampf(pos.z,-90,90)
+	# A downward ray selects a safe surface, including the cave floor.
+	var query := PhysicsRayQueryParameters3D.create(pos+Vector3.UP*2,pos+Vector3.DOWN*25,1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		pos = hit.position+Vector3.UP*0.08
+	else:
+		pos = Vector3(0,valley.surface_height(0,0)+0.2,0)
+	explorer_spawn = pos
+	explorer = Explorer.new()
+	add_child(explorer)
+	explorer.global_position = pos
+	pitch = clampf(pitch,-1.2,1.2)
+	set_camera_mode(4)
+	message("Explore a pé: direções, pulo e lanterna. As máquinas mantêm seus canais.")
+
+func dispose_explorer() -> void:
+	if is_instance_valid(explorer):
+		free_position = explorer.global_position+Vector3.UP*1.55
+		remove_child(explorer)
+		explorer.queue_free()
+	explorer = null
+
+func leave_explorer() -> void:
+	if camera_mode==4:
+		set_camera_mode(1)
+
+func request_jump() -> void:
+	if is_instance_valid(explorer):
+		explorer.jump_requested = true
+
+func toggle_flashlight() -> void:
+	explorer_flashlight = not explorer_flashlight
+	message("Lanterna ligada." if explorer_flashlight else "Lanterna desligada.")
+
+func step_explorer(delta: float) -> void:
+	var movement := Vector3.ZERO if modal_blocked else camera_move
+	if not modal_blocked:
+		movement += Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_E))-float(Input.is_physical_key_pressed(KEY_Q)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+		if Input.is_physical_key_pressed(KEY_SPACE):
+			explorer.jump_requested = true
+	var basis := Basis(Vector3.UP,yaw)
+	var direction := basis*Vector3(movement.x,0,movement.z)
+	direction.y = movement.y
+	var water: Dictionary = valley.river_sample(explorer.global_position) if is_instance_valid(valley) else {}
+	explorer.step(delta,direction,world_gravity,water)
+	if explorer.global_position.y< -35 or absf(explorer.global_position.x)>95 or absf(explorer.global_position.z)>95:
+		explorer.global_position = explorer_spawn
+		explorer.velocity = Vector3.ZERO
+	update_camera()
+
+func open_weather() -> void:
+	property_dialog.title = "Clima e iluminação"
+	clear_property_box()
+	if not running:
+		checkpoint()
+	var picker := OptionButton.new()
+	for title in Weather.NAMES:
+		picker.add_item(title)
+	picker.select(weather.mode)
+	picker.item_selected.connect(func(v): weather.mode = v; weather.timer = 1; recovery_dirty = true)
+	property_box.add_child(picker)
+	property_number("Hora do dia",0,23.9,weather.hour,0.25,func(v): weather.hour = v; weather.timer = 1; recovery_dirty = true)
+	property_toggle("Ciclo automático de dia e noite",weather.cycling,func(v): weather.cycling = v; recovery_dirty = true)
+	property_number("Duração de um dia (min)",1,60,weather.day_minutes,1,func(v): weather.day_minutes = v; recovery_dirty = true)
+	property_dialog.popup_centered()
+
+func part_has_breakable_joint(id: int) -> bool:
+	for row in joint_stress:
+		if id in [row.a,row.b]:
+			return true
+	return false
+
+func check_joint_strain() -> void:
+	for i in range(joint_stress.size()-1,-1,-1):
+		var row: Dictionary = joint_stress[i]
+		if not parts.has(row.a) or not parts.has(row.b):
+			continue
+		var a = parts[row.a]
+		var b = parts[row.b]
+		var separation: Vector3 = b.to_global(row.anchor_b)-a.to_global(row.anchor_a)
+		if row.edge.kind=="slider":
+			var axis: Vector3 = (a.global_basis*row.axis_a).normalized()
+			separation -= axis*separation.dot(axis)
+		if separation.length()>float(row.distance):
+			row.ticks += 1
+		else:
+			row.ticks = 0
+		if int(row.ticks)>=3:
+			break_joint_at(i)
+
+func break_joint_at(index: int) -> void:
+	if index<0 or index>=joint_stress.size():
+		return
+	var row: Dictionary = joint_stress[index]
+	joint_stress.remove_at(index)
+	var joint: Node = row.joint
+	if is_instance_valid(joint):
+		joints.erase(joint)
+		remove_child(joint)
+		joint.queue_free()
+	network.links.erase(row.edge)
+	joint_break_count += 1
+	recovery_dirty = true
+	for id in [row.a,row.b]:
+		if parts.has(id):
+			parts[id].set_impact_reporting(running and (destruction_enabled or part_has_breakable_joint(id)))
+	message("Junta rompida por esforço/impacto.")

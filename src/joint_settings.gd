@@ -13,7 +13,9 @@ static func sanitize(raw,kind: String) -> Dictionary:
 	var lower := clampf(float(row.get("lower",-90 if angular else -0.5)),-179 if angular else -10,179 if angular else 10)
 	var upper := clampf(float(row.get("upper",90 if angular else 0.5)),lower,179 if angular else 10)
 	return {"custom":bool(row.get("custom",false)),"pivot":pivot,"axis":clampi(int(row.get("axis",0 if kind=="slider" else 2)),0,2),
-		"limited":bool(row.get("limited",false)),"lower":lower,"upper":upper,"exclude_collision":bool(row.get("exclude_collision",true))}
+		"limited":bool(row.get("limited",false)),"lower":lower,"upper":upper,"exclude_collision":bool(row.get("exclude_collision",true)),
+		"breakable":bool(row.get("breakable",false)),"break_impulse":clampf(float(row.get("break_impulse",80)),5,2000),
+		"break_distance":clampf(float(row.get("break_distance",0.4)),0.05,2.0)}
 
 static func transform(a: Node3D,b: Node3D,kind: String,row: Dictionary) -> Transform3D:
 	if not row.custom:

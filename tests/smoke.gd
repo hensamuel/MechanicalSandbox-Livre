@@ -444,5 +444,40 @@ func run() -> void:
 	ok = check(drill15.rpm>5 and drill15.available_torque>0 and world.valley.surface_height(0,0)<ground_before-2,"broca escava por rotação") and ok
 	world.reset_run()
 	ok = check(is_equal_approx(world.valley.surface_height(0,0),ground_before-2),"reset desfaz escavação da simulação") and ok
+	world.clear_world()
+	world.set_terrain(4)
+	world.target = Vector3(0,1,0)
+	await physics_frame
+	world.enter_explorer()
+	ok = check(world.camera_mode==4 and is_instance_valid(world.explorer),"personagem explorável") and ok
+	for i in 30:
+		await physics_frame
+	var start16: Vector3 = world.explorer.global_position
+	world.camera_move = Vector3.FORWARD
+	for i in 30:
+		await physics_frame
+	ok = check(world.explorer.global_position.distance_to(start16)>0.5,"movimento físico do personagem") and ok
+	world.leave_explorer()
+	ok = check(world.camera_mode==1 and not is_instance_valid(world.explorer),"retorno à câmera livre") and ok
+	world.weather.mode = 2
+	world.weather.hour = 23
+	world.weather.cycling = true
+	var weather16: Dictionary = world.world_data()
+	world.restore_world(weather16)
+	ok = check(world.weather.mode==2 and is_equal_approx(world.weather.hour,23.0) and world.weather.cycling,"clima persistente") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var a16 = world.spawn("block",Vector3(0,3,0))
+	var b16 = world.spawn("beam",Vector3(2,3,0))
+	world.network.connect_parts(a16,b16,"weld")
+	world.network.links.back().joint = {"breakable":true,"break_impulse":30,"break_distance":0.4}
+	world.set_destruction(false)
+	world.toggle_run()
+	ok = check(world.joint_stress.size()==1 and a16.impact_enabled,"junta monitorada sem destruição de peças") and ok
+	world.queue_impact(a16.uid,null,40)
+	world.consume_impacts()
+	ok = check(world.joints.is_empty() and world.network.links.is_empty() and world.parts.size()==2,"rompimento sem destruir corpos") and ok
+	world.reset_run()
+	ok = check(world.network.links.size()==1 and world.network.links[0].joint.breakable,"reset de junta quebrável") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

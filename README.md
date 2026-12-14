@@ -74,3 +74,8 @@ Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android
 ## Escavação 1.5.0-dev
 - Pincel de escavação/aterro no vale, raio 2–8 m e profundidade por toque configurável. Alturas em grade de 2 m, desnível máximo de −12/+6 m; reconstrói somente setores afetados, incluindo fronteiras, malhas e colisões. A caverna original é protegida. Não permite túneis arbitrários nem overhangs (heightfield, não voxels).
 - Broca rotativa conectável a transmissões, raio/taxa configuráveis, exige RPM e torque e contato com terreno por raio; até duas brocas processadas a cada 250 ms. Alterações persistem, reset da simulação restaura terreno anterior. Rio considera altura editada; sem propagação volumétrica da água. 71 tipos de peças.
+
+## Exploração e ambiente 1.6.0-dev
+- Personagem opcional em primeira pessoa no vale, com cápsula física, caminhar, pular, nadar simplificado e lanterna. Controles separados dos canais das máquinas. Retorno à câmera livre e respawn fora do mapa.
+- Tempo de dia ajustável e ciclo opcional (1–60 min), limpo/nublado/chuva, iluminação dinâmica simples e chuva visual de 160 partículas no perfil fluido. Não é modelo meteorológico, nem modifica aderência ou nível do rio.
+- Juntas quebráveis opcionais com limiar de impulso e separação persistente; deslizante desconsidera deslocamento permitido no eixo. Rompimento preserva os corpos e pode ocorrer sem destruição global. Aproximação por contatos e erro geométrico, não mede forças internas exatas do solver. Reset restaura conexões.

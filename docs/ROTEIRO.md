@@ -70,3 +70,6 @@ Vale aberto finito, rio com correnteza e empuxo, caverna atravessável, elemento
 
 ## Avanço 1.5.0-dev
 Terreno editável por altura, reconstrução localizada de malha/colisão, escavação/aterro manual, broca acionada por transmissão e persistência/reset. Pendentes: terreno volumétrico com túneis, setores sob demanda, avatar, clima, juntas quebráveis e avaliação no aparelho.
+
+## Avanço 1.6.0-dev
+Personagem explorável, ciclo de dia/noite, clima e juntas quebráveis. Terreno volumétrico, streaming, ferramentas de transporte de materiais, lagos e avaliação Android ainda pendentes.
