@@ -48,6 +48,7 @@ var flood
 var flood_enabled := false
 var mine_water
 var underground_enabled := false
+var foliage_range := 80.0
 var sectors := {}
 var dirty := {}
 const MAX_EDITS = 37249
@@ -516,7 +517,10 @@ func sync_scenery() -> void:
 		body.set_meta("scenery_id",id)
 		body.set_meta("scenery_color",color)
 		if row.tree:
-			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
+			var crown := Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
+			crown.set_meta("foliage_detail",true)
+			crown.visibility_range_end = foliage_range
+			crown.visibility_range_end_margin = 8.0
 		scenery[id] = body
 
 func start_prefetch(candidates: Array) -> void:
@@ -582,3 +586,10 @@ func pump_transfer(intake: Vector3,outlet: Vector3,requested: float) -> float:
 	if to_mine:
 		return mine_water.add(outlet,taken)
 	return flood.add_at(self,outlet,taken)
+
+func set_foliage_range(value: float) -> void:
+	foliage_range = maxf(0,value)
+	for body in scenery.values():
+		for child in body.get_children():
+			if child is MeshInstance3D and child.has_meta("foliage_detail"):
+				child.visibility_range_end = foliage_range

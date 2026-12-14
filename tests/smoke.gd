@@ -762,5 +762,21 @@ func run() -> void:
 	ok = check(drained26>0 and absf(world.valley.mine_water.volume()-(6.0-drained26))<0.001,"drenagem da mina para rio") and ok
 	world.set_underground_water(false)
 	ok = check(world.valley.river_sample(below26).is_empty(),"água subterrânea desativável") and ok
+	world.set_graphics_profile(0)
+	ok = check(world.weather.rain_detail==0 and not world.sun_light.shadow_enabled and world.valley.foliage_range==40.0,"perfil gráfico leve") and ok
+	world.set_graphics_profile(2)
+	ok = check(world.sun_light.shadow_enabled and world.weather.rain_detail==160 and world.valley.foliage_range==160.0,"perfil gráfico detalhado") and ok
+	world.set_graphics_profile(1)
+	var Touch26 = preload("res://src/touch_controls.gd")
+	ok = check(Touch26.filter_axis(Vector2(0.05,0),0.1)==Vector2.ZERO and Touch26.filter_axis(Vector2.RIGHT,0.1).is_equal_approx(Vector2.RIGHT),"zona morta com alcance completo") and ok
+	world.control_deadzone = 0.12
+	world.control_scale = 1.2
+	world.interface_margin = 32
+	world.save_touch_style()
+	ok = check(is_equal_approx(world.touch_panel.deadzone,0.12) and is_equal_approx(world.touch_panel.size_multiplier,1.2) and world.safe_top.offset_left>=32,"ergonomia local aplicada") and ok
+	world.control_deadzone = 0
+	world.control_scale = 1
+	world.interface_margin = 24
+	world.save_touch_style()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

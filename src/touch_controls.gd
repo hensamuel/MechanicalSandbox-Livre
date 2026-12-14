@@ -8,6 +8,9 @@ var editing := false
 var active := false
 var blocked := false
 var selected := -1
+var size_multiplier := 1.0
+var deadzone := 0.0
+var control_opacity := 1.0
 
 static func defaults() -> Array:
 	return [{"x":0.13,"y":0.76,"size":0.40},{"x":0.87,"y":0.76,"size":0.40},{"x":0.08,"y":0.20,"size":0.22},{"x":0.26,"y":0.20,"size":0.22},{"x":0.74,"y":0.20,"size":0.22},{"x":0.92,"y":0.20,"size":0.22}]
@@ -40,7 +43,7 @@ func set_active(value: bool, edit: bool) -> void:
 	queue_redraw()
 
 func radius_at(i: int) -> float:
-	return maxf(24,minf(size.x,size.y)*float(layout[i].size)*0.5)
+	return clampf(minf(size.x,size.y)*float(layout[i].size)*0.5*size_multiplier,24,maxf(24,minf(size.x,size.y)*0.24))
 
 func center_at(i: int) -> Vector2:
 	var r := radius_at(i)
@@ -94,7 +97,7 @@ func move_touch(id: int,pos: Vector2) -> void:
 		layout[i].y = clampf((pos.y-r)/maxf(1,size.y-r*2),0,1)
 		layout_changed.emit()
 	elif i<2:
-		var axis := ((pos-center_at(i))/r).limit_length()
+		var axis := filter_axis(((pos-center_at(i))/r).limit_length(),deadzone)
 		send_axis(i*2,axis.x)
 		send_axis(i*2+1,-axis.y)
 	elif int(configs[i+2].mode)<3:
@@ -160,3 +163,18 @@ func _draw() -> void:
 			draw_circle(c,r*0.62,accent if absf(float(row.value)-float(row.rest))>0.02 else Color("#536173"))
 			draw_string(font,c+Vector2(-r,-r-4),str(row.name),HORIZONTAL_ALIGNMENT_CENTER,2*r,12)
 			draw_string(font,c+Vector2(-r,5),"%.0f%%" % (float(row.value)*100),HORIZONTAL_ALIGNMENT_CENTER,2*r,12)
+
+static func filter_axis(axis: Vector2,zone: float) -> Vector2:
+	var length := minf(axis.length(),1.0)
+	var threshold := clampf(zone,0,0.4)
+	if length<=threshold:
+		return Vector2.ZERO
+	return axis.normalized()*((length-threshold)/(1.0-threshold))
+
+func set_device_style(multiplier: float,zone: float,opacity: float) -> void:
+	release_all()
+	size_multiplier = clampf(multiplier,0.75,1.35)
+	deadzone = clampf(zone,0,0.4)
+	control_opacity = clampf(opacity,0.35,1)
+	self_modulate.a = control_opacity
+	queue_redraw()

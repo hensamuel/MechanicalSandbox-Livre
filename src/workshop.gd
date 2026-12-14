@@ -144,6 +144,11 @@ var mining_drop := true
 var selective_terrain := false
 var wide_valley := false
 var cpu_profile := 0
+var graphics_profile := 1
+var control_scale := 1.0
+var control_deadzone := 0.0
+var control_alpha := 1.0
+var interface_margin := 24.0
 var safe_top: PanelContainer
 var safe_bottom: VBoxContainer
 var ui_root: Control
@@ -232,6 +237,7 @@ func _ready() -> void:
 	recent_keys = prefs.recent
 	preview_place = prefs.preview
 	make_ui()
+	apply_device_style()
 	line_material = Catalog.material(Color.WHITE)
 	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	line_material.vertex_color_use_as_albedo = true
@@ -389,7 +395,7 @@ func make_ui() -> void:
 		["Aproximar",zoom_by.bind(-2.0)],["Afastar",zoom_by.bind(2.0)]])
 	camera_mode_button = button(top,"Câmera: órbita",cycle_camera)
 	add_menu(top,"Controle",[
-		["Painel multitoque",toggle_touch_panel],["Editar layout",toggle_touch_edit],
+		["Painel multitoque",toggle_touch_panel],["Editar layout",toggle_touch_edit],["Ergonomia dos controles",open_touch_style],
 		["Configurar canais",open_panel_settings],["Controle local",open_manual_control]])
 	add_menu(top,"Ajustes",[
 		["Ambiente",open_environment],["Clima e horário",open_weather],["Desempenho",open_performance],["Benchmark de 20 s",start_benchmark],["Último benchmark",open_benchmark_report],["Sobre",open_about],
@@ -898,7 +904,7 @@ func _process(delta: float) -> void:
 		update_safe_layout()
 	var view_camera := get_viewport().get_camera_3d()
 	if view_camera!=null:
-		weather.tick(delta,world_env,sun_light,view_camera.global_position,terrain_mode==4,running or camera_mode==4,performance_mode==0,explorer_flashlight and camera_mode in [1,4])
+		weather.tick(delta,world_env,sun_light,view_camera.global_position,terrain_mode==4,running or camera_mode==4,graphics_profile==0,explorer_flashlight and camera_mode in [1,4])
 	live_info_timer += delta
 	if live_info_timer>=0.25:
 		live_info_timer = 0
@@ -2369,6 +2375,16 @@ func open_performance() -> void:
 		child.queue_free()
 	button(property_box,"Econômico • 30 FPS",set_performance.bind(0))
 	button(property_box,"Fluido • 60 FPS",set_performance.bind(1))
+	var graphics_picker := OptionButton.new()
+	for title in ["Gráficos: leve","Gráficos: equilibrado","Gráficos: detalhado"]:
+		graphics_picker.add_item(title)
+	graphics_picker.select(graphics_profile)
+	graphics_picker.item_selected.connect(set_graphics_profile)
+	property_box.add_child(graphics_picker)
+	var detail := Label.new()
+	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras, MSAA 2× e maior distância de folhagem."
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(detail)
 	var cpu_label := Label.new()
 	cpu_label.text = "%d processadores lógicos detectados" % OS.get_processor_count()
 	property_box.add_child(cpu_label)
@@ -2632,6 +2648,7 @@ func refresh_diagnostics() -> void:
 				lines.append("Água na mina: %.2f m³ | Células molhadas: %d" % [valley.mine_water.volume(),valley.mine_water.water.size()])
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
+	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
 	lines.append("Memória estática Godot: %.1f MiB" % (Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0))
 	lines.append("Objetos: %d | draw calls: %d" % [int(Performance.get_monitor(Performance.OBJECT_COUNT)),int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
@@ -2659,6 +2676,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flo
 	if terrain_mode==4:
 		valley = OpenValley.new()
 		valley.worker_mode = cpu_profile
+		valley.foliage_range = graphics_foliage_range()
 		terrain_root.add_child(valley)
 		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water,mine_state,underground_water)
 		collision_timer = 0
@@ -3456,6 +3474,11 @@ func load_device_preferences() -> void:
 	var config := ConfigFile.new()
 	config.load("user://dispositivo.cfg")
 	cpu_profile = clampi(int(config.get_value("desempenho","cpu",0)),0,3)
+	graphics_profile = clampi(int(config.get_value("desempenho","grafico",1)),0,2)
+	control_scale = clampf(float(config.get_value("interface","tamanho_controle",1.0)),0.75,1.35)
+	control_deadzone = clampf(float(config.get_value("interface","zona_morta",0.0)),0,0.4)
+	control_alpha = clampf(float(config.get_value("interface","opacidade",1.0)),0.35,1.0)
+	interface_margin = clampf(float(config.get_value("interface","margem",24.0)),16,48)
 
 func set_cpu_profile(value: int) -> void:
 	cpu_profile = clampi(value,0,3)
@@ -3470,8 +3493,8 @@ func set_cpu_profile(value: int) -> void:
 func update_safe_layout() -> void:
 	if not is_instance_valid(safe_top) or not is_instance_valid(safe_bottom) or not is_instance_valid(ui_root):
 		return
-	var left := 24.0
-	var right := 24.0
+	var left := interface_margin
+	var right := interface_margin
 	var top := 8.0
 	var bottom := 10.0
 	if OS.has_feature("android"):
@@ -3769,7 +3792,7 @@ func start_benchmark() -> void:
 	benchmark_ticks = 0
 	benchmark_context = {"versao":str(ProjectSettings.get_setting("application/config/version")),
 		"plataforma":OS.get_name(),"processadores_logicos":OS.get_processor_count(),
-		"perfil_cpu":cpu_profile,"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
+		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
 		"terreno":terrain_mode,"vale_ampliado":wide_valley,"agua_dinamica":dynamic_water,"destruicao":destruction_enabled,
 		"viewport":[get_viewport().get_visible_rect().size.x,get_viewport().get_visible_rect().size.y]}
 	benchmark_active = true
@@ -3809,3 +3832,58 @@ func set_underground_water(value: bool) -> void:
 	if is_instance_valid(valley):
 		valley.set_underground(value)
 	recovery_dirty = true
+
+func graphics_foliage_range() -> float:
+	return [40.0,80.0,160.0][graphics_profile]
+
+func apply_graphics() -> void:
+	sun_light.shadow_enabled = graphics_profile==2
+	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_profile==2 else Viewport.MSAA_DISABLED
+	weather.set_rain_detail([0,80,160][graphics_profile])
+	if is_instance_valid(valley):
+		valley.set_foliage_range(graphics_foliage_range())
+
+func set_graphics_profile(value: int) -> void:
+	graphics_profile = clampi(value,0,2)
+	var config := ConfigFile.new()
+	config.load("user://dispositivo.cfg")
+	config.set_value("desempenho","grafico",graphics_profile)
+	config.save("user://dispositivo.cfg")
+	apply_graphics()
+	message("Perfil gráfico aplicado. Física e CPU não foram alteradas.")
+
+func apply_device_style() -> void:
+	apply_graphics()
+	touch_panel.set_device_style(control_scale,control_deadzone,control_alpha)
+	update_safe_layout()
+
+func save_touch_style() -> void:
+	var config := ConfigFile.new()
+	config.load("user://dispositivo.cfg")
+	config.set_value("interface","tamanho_controle",control_scale)
+	config.set_value("interface","zona_morta",control_deadzone)
+	config.set_value("interface","opacidade",control_alpha)
+	config.set_value("interface","margem",interface_margin)
+	config.save("user://dispositivo.cfg")
+	touch_panel.set_device_style(control_scale,control_deadzone,control_alpha)
+	update_safe_layout()
+
+func open_touch_style() -> void:
+	clear_property_box()
+	property_dialog.title = "Ergonomia dos controles"
+	var help := Label.new()
+	help.text = "Preferências deste aparelho. O layout e os canais da montagem permanecem independentes."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	property_box.add_child(help)
+	property_number("Tamanho dos controles (×)",0.75,1.35,control_scale,0.05,func(v): control_scale = v; save_touch_style())
+	property_number("Zona morta dos joysticks",0,0.4,control_deadzone,0.02,func(v): control_deadzone = v; save_touch_style())
+	property_number("Opacidade",0.35,1,control_alpha,0.05,func(v): control_alpha = v; save_touch_style())
+	property_number("Margem lateral adicional (unidades)",16,48,interface_margin,2,func(v): interface_margin = v; save_touch_style())
+	button(property_box,"Restaurar preferências",func():
+		control_scale = 1
+		control_deadzone = 0
+		control_alpha = 1
+		interface_margin = 24
+		save_touch_style()
+		open_touch_style())
+	property_dialog.popup_centered()

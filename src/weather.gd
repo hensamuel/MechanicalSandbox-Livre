@@ -7,10 +7,11 @@ var day_minutes := 12.0
 var rain: CPUParticles3D
 var lamp: OmniLight3D
 var timer := 0.0
+var rain_detail := 160
 
 func setup(parent: Node3D) -> void:
 	rain = CPUParticles3D.new()
-	rain.amount = 160
+	rain.amount = rain_detail
 	rain.lifetime = 1.25
 	rain.emitting = false
 	rain.local_coords = false
@@ -41,7 +42,7 @@ func tick(delta: float,env: Environment,sun: DirectionalLight3D,position: Vector
 	if cycling and active:
 		hour = fposmod(hour+delta*24.0/maxf(day_minutes*60.0,1.0),24)
 	rain.position = position+Vector3(0,9,0)
-	rain.emitting = open and mode==2 and not low
+	rain.emitting = open and mode==2 and not low and rain_detail>0
 	lamp.position = position
 	lamp.visible = flashlight
 	timer += delta
@@ -73,3 +74,10 @@ func restore(raw) -> void:
 	cycling = bool(row.get("cycling",false))
 	day_minutes = clampf(float(row.get("day_minutes",12)),1,60)
 	timer = 1
+
+func set_rain_detail(amount: int) -> void:
+	rain_detail = clampi(amount,0,240)
+	if is_instance_valid(rain):
+		rain.amount = maxi(1,rain_detail)
+		if rain_detail==0:
+			rain.emitting = false
