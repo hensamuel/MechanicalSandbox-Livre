@@ -110,5 +110,43 @@ func run() -> void:
 	var layout_state: Dictionary = world.world_data()
 	world.restore_world(layout_state)
 	ok = check(is_equal_approx(float(world.touch_layout[0].x),float(layout_state.touch_layout[0].x)),"persistência do layout") and ok
+	world.clear_world()
+	world.fluid_demo()
+	world.channels[0] = 1.0
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	await physics_frame
+	ok = check(world.parts[5].pressure>0.0 and world.parts[5].extension>0.0,"hidráulica pressurizada") and ok
+	ok = check(world.parts[7].screen.text.ends_with("kPa"),"manômetro") and ok
+	world.channels[0] = 0.0
+	await physics_frame
+	await physics_frame
+	ok = check(is_zero_approx(world.parts[5].pressure),"válvula fechada") and ok
+	world.toggle_run()
+	var fluid_state: Dictionary = world.world_data()
+	world.restore_world(fluid_state)
+	ok = check(world.network.links.size()==6 and world.parts[5].kind=="hydraulic","persistência de mangueiras") and ok
+	var air = world.spawn("air_tank",Vector3(5,1,0))
+	ok = check(not world.network.connect_parts(world.parts[3],air,"hose").is_empty(),"mistura de fluido rejeitada") and ok
+	world.clear_world()
+	var key = world.spawn("button",Vector3(0,1,0))
+	var counter = world.spawn("counter",Vector3(1,1,0))
+	var filter = world.spawn("filter",Vector3(2,1,0))
+	world.network.connect_parts(key,counter,"signal")
+	world.network.connect_parts(key,filter,"signal")
+	world.toggle_run()
+	key.set_control(1.0)
+	await physics_frame
+	await physics_frame
+	await physics_frame
+	ok = check(counter.pulse_count==1 and filter.filter_state>0 and filter.filter_state<1,"contador de borda e filtro RC") and ok
+	key.set_control(0.0)
+	await physics_frame
+	await physics_frame
+	key.set_control(1.0)
+	await physics_frame
+	await physics_frame
+	ok = check(counter.pulse_count==2,"segundo pulso") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

@@ -2,9 +2,9 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 0.5.0-dev — desenvolvimento interno, não é versão final
+## 0.6.0-dev — desenvolvimento interno, não é versão final
 
-- Oficina 3D, 44 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
+- Oficina 3D, 56 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
 - Controles ao vivo: oito canais analógicos de −100% a +100%, modo automático, alavancas, retorno ao centro, aceleradores, botões momentâneos e interruptores configuráveis (nome, faixa, repouso e inversão), controles locais e propriedades editáveis durante simulação.
 - Biblioteca local com salvamentos nomeados de mundos e montagens conectadas, inserção de montagens com IDs remapeados, reset.
 - Juntas físicas, rodas com torque, propulsores, cordas, molas, atuadores e transmissão ideal por grafo, engrenagens, polias, correntes, freios, embreagens, volantes.
@@ -21,3 +21,8 @@ Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlice
 
 ## Rodar
 Godot 4.8 Stable, abrir project.godot e F5. Android arm64-v8a via preset Android. GitHub Actions valida e tenta exportar APK experimental com templates 4.8, JDK 17 e Android SDK 36. A exportação da versão anterior foi validada; a versão atual exige novo CI.
+
+## Sistemas de fluido e eletrônica (0.6)
+- Óleo: reservatório → bomba elétrica → válvula → cilindro/manômetro. Retorno de óleo implícito. Ar: compressor → tanque opcional → válvula → cilindro. Pressão, vazão, curso, área e força ajustáveis. Conexão Haste do cilindro transmite força entre corpos; a mangueira não é junta física. Uma entrada por peça, sem ciclos; óleo/ar não se misturam. Modelo simplificado, sem conservação completa de energia ou compressibilidade termodinâmica. Exemplo integrado na barra superior.
+- PWM, contador de borda crescente, filtro RC de sinal (não capacitor elétrico) e diodo direcional com queda aproximada de 0,7 V. Sinais lógicos independentes do circuito de potência.
+- Testes de pressão, válvula, persistência, incompatibilidade de fluido, contador e filtro.

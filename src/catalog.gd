@@ -44,7 +44,19 @@ const ITEMS = {
 	"tilt_sensor": {"name":"Sensor inclinação", "size":Vector3(0.45,0.3,0.45), "mass":0.2, "color":Color("#5ebbc5")},
 	"camera": {"name":"Câmera", "size":Vector3(0.55,0.4,0.6), "mass":0.4, "color":Color("#546779")},
 	"gearbox": {"name":"Caixa de redução", "size":Vector3(0.8,0.55,0.8), "mass":2.0, "color":Color("#9d927a")},
-	"track": {"name":"Esteira de tração", "size":Vector3(0.5,0.65,1.8), "mass":3.0, "color":Color("#46505b")}
+	"track": {"name":"Esteira de tração", "size":Vector3(0.5,0.65,1.8), "mass":3.0, "color":Color("#46505b")},
+	"reservoir": {"name":"Reservatório de óleo", "size":Vector3(0.75,0.8,0.65), "mass":2.0, "color":Color("#537f86")},
+	"air_tank": {"name":"Reservatório de ar", "size":Vector3(0.65,1.0,0.65), "mass":2.0, "color":Color("#7697ad")},
+	"pump": {"name":"Bomba hidráulica", "size":Vector3(0.7,0.55,0.7), "mass":2.0, "color":Color("#537f86")},
+	"compressor": {"name":"Compressor", "size":Vector3(0.7,0.6,0.7), "mass":2.0, "color":Color("#7697ad")},
+	"valve": {"name":"Válvula proporcional", "size":Vector3(0.6,0.35,0.6), "mass":0.6, "color":Color("#a48d66")},
+	"hydraulic": {"name":"Cilindro hidráulico", "size":Vector3(0.4,1.0,0.4), "mass":1.5, "color":Color("#537f86")},
+	"pneumatic": {"name":"Cilindro pneumático", "size":Vector3(0.35,1.0,0.35), "mass":1.0, "color":Color("#7697ad")},
+	"gauge": {"name":"Manômetro", "size":Vector3(0.55,0.55,0.2), "mass":0.3, "color":Color("#596776")},
+	"pwm": {"name":"Gerador PWM", "size":Vector3(0.5,0.25,0.5), "mass":0.2, "color":Color("#8f84ac")},
+	"counter": {"name":"Contador de pulsos", "size":Vector3(0.5,0.3,0.5), "mass":0.2, "color":Color("#8f84ac")},
+	"filter": {"name":"Filtro RC de sinal", "size":Vector3(0.5,0.25,0.5), "mass":0.2, "color":Color("#8f84ac")},
+	"diode": {"name":"Diodo", "size":Vector3(0.45,0.2,0.25), "mass":0.1, "color":Color("#5a626b")}
 
 }
 
@@ -106,9 +118,10 @@ const GROUPS = {
 	"Estrutura": ["block","beam","plate","tube","weight"],
 	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
-	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter"],
-	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math"],
-	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera"]
+	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode"],
+	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter"],
+	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera"],
+	"Fluidos": ["reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge"]
 }
 
 static func manual_control(kind: String) -> bool:

@@ -2,6 +2,7 @@ extends RefCounted
 ## Modelo inicial de transmissão ideal, sem contato entre dentes ou torque sob carga.
 ## Cada componente tem no máximo uma entrada de transmissão. Ciclos são rejeitados.
 const Catalog = preload("res://src/catalog.gd")
+const Fluids = preload("res://src/fluid_network.gd")
 const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft"]
 var links: Array[Dictionary] = []
 
@@ -12,7 +13,7 @@ func connect_parts(a, b, kind: String) -> String:
 		if edge.a == a.uid and edge.b == b.uid and edge.kind == kind:
 			return "Conexão já existe."
 	if kind == "wire":
-		if not a.kind in ["battery","switch","generator","resistor","fuse","relay"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay","led"]:
+		if not a.kind in ["battery","switch","generator","resistor","fuse","relay","diode"] or not b.kind in ["motor","switch","lamp","servo","thruster","piston","resistor","fuse","relay","led","diode","pump","compressor"]:
 			return "Cabo: fonte/interruptor → consumidor."
 		if wire_reaches(b.uid,a.uid,{}):
 			return "Ciclo elétrico não suportado neste modelo."
@@ -27,13 +28,17 @@ func connect_parts(a, b, kind: String) -> String:
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
-		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor"]) or not b.kind in ["display","meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led"]:
+		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic"]) or not b.kind in ["display","meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter"]:
 			return "Sinal: sensor, rotor, bateria ou interruptor → display."
 		if signal_reaches(b.uid,a.uid,{}):
 			return "Ciclo lógico não suportado."
 		for edge in links:
 			if edge.kind == "signal" and edge.b == b.uid and not b.kind in ["logic","signal_math"]:
 				return "Este componente já tem uma entrada de sinal."
+	elif kind in ["hose","fluid_actuator"]:
+		var error := Fluids.validate(a,b,kind,links)
+		if not error.is_empty():
+			return error
 	elif kind not in ["rope","spring","weld","hinge","pin","slider","actuator"]:
 		return "Conexão inválida."
 	links.append({"a":a.uid,"b":b.uid,"kind":kind,"length":maxf(0.25,a.position.distance_to(b.position))})
@@ -98,6 +103,13 @@ func logic_value(id: int, parts: Dictionary, inputs: Dictionary, memo: Dictionar
 				sum += logic_value(source,parts,inputs,memo)
 			value = clampf(sum*part.gain+part.bias,-1,1)
 		"timer": value = 1.0 if fmod(part.elapsed,maxf(part.period,0.1)) < part.period*0.5 else 0.0
+		"pwm":
+			var sources: Array = inputs.get(id,[])
+			var fraction: float = clampf(logic_value(sources[0],parts,inputs,memo),0,1) if not sources.is_empty() else part.duty
+			value = 1.0 if fmod(part.elapsed,maxf(part.period,0.05)) < part.period*fraction else 0.0
+		"counter": value = float(part.pulse_count)/maxi(1,part.count_limit)
+		"filter": value = part.filter_state
+		"gauge","hydraulic","pneumatic": value = clampf(part.pressure/maxf(1.0,part.pressure_limit),0,1)
 		"logic":
 			var values: Array = []
 			for source in inputs.get(id,[]):
@@ -122,7 +134,7 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 		return id
 	if part.kind == "generator" and absf(part.rpm) > 10.0:
 		return id
-	if part.kind in ["switch","fuse","relay","resistor"] and not part.enabled:
+	if part.kind in ["switch","fuse","relay","resistor","diode"] and not part.enabled:
 		return -1
 	if part.kind == "relay" and part.signal_in < 0.5:
 		return -1
@@ -151,7 +163,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	var logic_memo := {}
 	for part in parts.values():
 		part.amps = 0.0
-		if part.kind == "timer" and running:
+		if part.kind in ["timer","pwm"] and running:
 			part.elapsed += delta
 		if Catalog.manual_control(part.kind) and part.channel > 0:
 			part.set_control(lerpf(part.control_min,part.control_max,(clampf(float(channels[clampi(part.channel-1,0,channels.size()-1)]),-1,1)+1.0)*0.5) if part.kind != "button" else (part.control_max if float(channels[clampi(part.channel-1,0,channels.size()-1)])>0.5 else part.control_rest))
@@ -165,6 +177,15 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				var value := logic_value(sources[i],parts,inputs,logic_memo)
 				if absf(value)>absf(part.signal_in):
 					part.signal_in = value
+	if running:
+		for part in parts.values():
+			if part.kind == "counter":
+				var high: bool = part.signal_in>0.5
+				if high and not part.last_high:
+					part.pulse_count = (part.pulse_count+1)%maxi(1,part.count_limit+1)
+				part.last_high = high
+			elif part.kind == "filter":
+				part.filter_state = lerpf(part.filter_state,part.signal_in,1.0-exp(-delta/maxf(part.period,0.01)))
 	for id in parts:
 		var part = parts[id]
 		var source := supply(id,parts,wires,{})
@@ -173,9 +194,9 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			part.live_input = float(channels[clampi(part.channel-1,0,channels.size()-1)])
 		else:
 			part.live_input = 1.0
-		if inputs.has(id) and part.kind in ["motor","servo","thruster","piston","brake","clutch","led"]:
+		if inputs.has(id) and part.kind in ["motor","servo","thruster","piston","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic"]:
 			part.live_input *= part.signal_in
-		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston","led"] and part.enabled:
+		if source >= 0 and running and part.kind in ["motor","servo","lamp","thruster","piston","led","pump","compressor"] and part.enabled:
 			powered[id] = true
 			var battery = parts[source]
 			if battery.kind == "battery":
@@ -186,6 +207,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				for route_id in route:
 					if parts[route_id].kind == "resistor":
 						path_resistance += parts[route_id].resistance
+					elif parts[route_id].kind == "diode":
+						volts = maxf(0.0,volts-0.7)
 				var amps: float = volts/(load+path_resistance)
 				if part.kind != "lamp":
 					amps *= absf(part.live_input)
@@ -213,6 +236,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			part.screen.text = "0 RPM"
 	if not running:
 		return
+	Fluids.solve(parts,links,delta,running)
 	var memo := {}
 	for id in parts:
 		parts[id].rpm = speed(id, parts, incoming, powered, memo)
@@ -252,7 +276,10 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"battery": label.text = "%.0f%%" % (100.0*source.charge/maxf(source.capacity,1.0))
 				"switch": label.text = "ON" if source.enabled else "OFF"
 				"logic","timer","comparator","button": label.text = "ON" if logic_value(source.uid,parts,inputs,logic_memo)>0.5 else "OFF"
-				"lever","pot","signal_math": label.text = "%.2f" % logic_value(source.uid,parts,inputs,logic_memo)
+				"lever","pot","signal_math","filter": label.text = "%.2f" % logic_value(source.uid,parts,inputs,logic_memo)
+				"pwm": label.text = "ON" if logic_value(source.uid,parts,inputs,logic_memo)>0.5 else "OFF"
+				"counter": label.text = "%d" % source.pulse_count
+				"gauge","hydraulic","pneumatic": label.text = "%.0f kPa" % source.pressure
 				"speed_sensor": label.text = "%.1f m/s" % source.linear_velocity.length()
 				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)

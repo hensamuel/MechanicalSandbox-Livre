@@ -7,8 +7,8 @@ const TouchControls = preload("res://src/touch_controls.gd")
 const LinkVisual = preload("res://src/link_visual.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -200,6 +200,7 @@ func make_ui() -> void:
 	button(top,"Abrir",open_library.bind("load"))
 	button(top,"Montagens",open_library.bind("assembly_load"))
 	button(top,"Exemplo",demo)
+	button(top,"Exemplo fluidos",fluid_demo)
 	button(top,"Reset",reset_run)
 	button(top,"− Zoom",zoom_by.bind(2.0))
 	button(top,"+ Zoom",zoom_by.bind(-2.0))
@@ -675,6 +676,19 @@ func restore_world(data) -> void:
 		part.gain = clampf(float(row.get("gain",1)),-20,20)
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
+		part.pressure_limit = clampf(float(row.get("pressure_limit",part.pressure_limit)),10,2000)
+		part.flow_limit = clampf(float(row.get("flow_limit",part.flow_limit)),0.01,2)
+		part.fluid_capacity = clampf(float(row.get("fluid_capacity",2)),0.1,20)
+		part.fluid_volume = clampf(float(row.get("fluid_volume",part.fluid_volume)),0,part.fluid_capacity)
+		if part.kind in ["valve","gauge"]:
+			part.fluid_medium = "air" if row.get("fluid_medium","oil")=="air" else "oil"
+		part.stroke = clampf(float(row.get("stroke",0.7)),0.05,2)
+		part.piston_area = clampf(float(row.get("piston_area",0.001)),0.0001,0.01)
+		part.extension = clampf(float(row.get("extension",0)),0,part.stroke)
+		part.duty = clampf(float(row.get("duty",0.5)),0,1)
+		part.count_limit = clampi(int(row.get("count_limit",10)),1,1000)
+		if part.kind=="air_tank":
+			part.pressure = part.pressure_limit*part.fluid_volume/part.fluid_capacity
 		part.camera_fov = clampf(float(row.get("camera_fov",65)),35,110)
 		part.camera_tilt = clampf(float(row.get("camera_tilt",0)),-80,80)
 		part.animate(0)
@@ -744,6 +758,15 @@ func duplicate_selected() -> void:
 	copy.gain = source.gain
 	copy.bias = source.bias
 	copy.gear_ratio = source.gear_ratio
+	copy.pressure_limit = source.pressure_limit
+	copy.flow_limit = source.flow_limit
+	copy.fluid_capacity = source.fluid_capacity
+	copy.fluid_volume = source.fluid_volume
+	copy.fluid_medium = source.fluid_medium
+	copy.stroke = source.stroke
+	copy.piston_area = source.piston_area
+	copy.duty = source.duty
+	copy.count_limit = source.count_limit
 	copy.camera_fov = source.camera_fov
 	copy.camera_tilt = source.camera_tilt
 	copy.animate(0)
@@ -923,8 +946,28 @@ func open_properties() -> void:
 			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
 	if part.kind == "logic":
 		property_number("0 E / 1 OU / 2 NÃO / 3 XOR",0,3,part.logic_mode,1,func(v): part.logic_mode = int(v))
-	if part.kind == "timer":
-		property_number("Período (s)",0.1,60,part.period,0.1,func(v): part.period = v)
+	if part.kind in ["timer","pwm","filter"]:
+		property_number("Período / constante (s)",0.05,60,part.period,0.05,func(v): part.period = v)
+	if part.kind == "pwm":
+		property_number("Ciclo ativo",0,1,part.duty,0.01,func(v): part.duty = v)
+	if part.kind == "counter":
+		property_number("Contagem máxima",1,1000,part.count_limit,1,func(v): part.count_limit = int(v))
+		button(property_box,"Zerar contagem",func(): part.pulse_count = 0)
+	if part.kind in ["pump","compressor","air_tank"]:
+		property_number("Pressão máxima (kPa)",10,2000,part.pressure_limit,10,func(v): part.pressure_limit = v)
+	if part.kind in ["pump","compressor","reservoir","air_tank","valve"]:
+		property_number("Vazão máxima (L/s)",0.01,2,part.flow_limit,0.01,func(v): part.flow_limit = v)
+	if part.kind in ["reservoir","air_tank"] and not running:
+		property_number("Capacidade (L)",0.1,20,part.fluid_capacity,0.1,func(v): part.fluid_capacity = v; part.fluid_volume = minf(part.fluid_volume,v))
+		property_number("Volume equivalente (L)",0,part.fluid_capacity,part.fluid_volume,0.1,func(v): part.fluid_volume = v)
+	if part.kind in ["valve","gauge"] and not running:
+		property_toggle("Ar (desligado = óleo)",part.fluid_medium=="air",func(v):
+			network.remove(part.uid)
+			part.fluid_medium = "air" if v else "oil"
+			message("Conexões removidas para alterar o fluido."))
+	if part.kind in ["hydraulic","pneumatic"]:
+		property_number("Curso (m)",0.05,2,part.stroke,0.05,func(v): part.stroke = v)
+		property_number("Área (cm²)",1,100,part.piston_area*10000,1,func(v): part.piston_area = v/10000)
 	if part.kind in ["resistor","motor","servo","lamp","thruster","piston"]:
 		property_number("Resistência (Ω)",0.1,1000,part.resistance,0.1,func(v): part.resistance = v)
 	if part.kind == "fuse":
@@ -1345,3 +1388,25 @@ func _notification(what: int) -> void:
 		touch_panel.release_all()
 		camera_move = Vector3.ZERO
 		down = false
+
+func fluid_demo() -> void:
+	checkpoint()
+	clear_world()
+	var battery = spawn("battery",Vector3(-4,0.25,-2))
+	var tank = spawn("reservoir",Vector3(-4,0.4,0))
+	var pump = spawn("pump",Vector3(-2,0.3,0))
+	var valve = spawn("valve",Vector3(0,0.2,0))
+	var cylinder = spawn("hydraulic",Vector3(2,0.5,0))
+	var load_part = spawn("block",Vector3(2,1.65,0))
+	var gauge = spawn("gauge",Vector3(0,0.3,2))
+	network.connect_parts(battery,pump,"wire")
+	network.connect_parts(tank,pump,"hose")
+	network.connect_parts(pump,valve,"hose")
+	network.connect_parts(valve,cylinder,"hose")
+	network.connect_parts(valve,gauge,"hose")
+	network.connect_parts(cylinder,load_part,"fluid_actuator")
+	valve.channel = 1
+	valve.flow_limit = 0.2
+	pump.flow_limit = 0.2
+	cylinder.thrust = 120
+	message("Exemplo: simule e mova o canal 1 para acionar o cilindro.")

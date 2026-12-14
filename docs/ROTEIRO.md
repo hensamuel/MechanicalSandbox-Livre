@@ -40,3 +40,6 @@ Não implementar todos os sistemas de uma vez: cada etapa deve ter uma cena de t
 
 ## Avanço 0.5.0-dev
 Painel multitoque com dois joysticks e quatro controles, posição e tamanho persistentes, caixa de redução, correia cruzada e esteira de tração aproximada. Não simula dentes ou elos de esteira individualmente; usa força limitada em contato com superfície. Próximos: pressão e fluxo, diferencial, servo físico, encaixes, circuitos nodais e usabilidade Android.
+
+## Avanço 0.6.0-dev
+Circuitos simplificados de pressão/vazão de ar e óleo com reservatórios, fontes elétricas, válvulas, cilindros, manômetros e força entre corpos. PWM, contador, filtro RC de sinais e diodo. Ainda pendentes: circuito nodal completo, diferencial, planetária, servo físico, encaixes e refinamento do editor. Não é simulador de engenharia.

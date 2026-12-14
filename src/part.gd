@@ -29,6 +29,21 @@ var current_limit := 5.0
 var amps := 0.0
 var previous_rpm := 0.0
 var gear_ratio := 0.5
+var pressure := 0.0
+var pressure_limit := 600.0
+var flow_limit := 0.12
+var fluid_volume := 2.0
+var fluid_capacity := 2.0
+var fluid_medium := "oil"
+var stroke := 0.7
+var piston_area := 0.001
+var extension := 0.0
+var fluid_force := 0.0
+var duty := 0.5
+var pulse_count := 0
+var count_limit := 10
+var last_high := false
+var filter_state := 0.0
 var track_speed := 0.0
 var track_phase := 0.0
 var track_treads: MultiMeshInstance3D
@@ -58,7 +73,13 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode"]
+	if kind in ["air_tank","compressor","pneumatic"]:
+		fluid_medium = "air"
+		pressure_limit = 300.0
+	if kind == "air_tank":
+		pressure = 0.0
+		fluid_volume = 0.0
 	if kind in ["button","pot"]:
 		control_min = 0.0
 	if kind == "button":
@@ -93,6 +114,33 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 		"brake", "clutch", "flywheel":
 			Catalog.cylinder(spin,0.48 if kind == "flywheel" else 0.35,0.24,data.color)
 			Catalog.box(spin,Vector3(0.6,0.05,0.08),Color("#555e6b"),Vector3(0,0.15,0))
+		"reservoir", "air_tank":
+			Catalog.cylinder(self,0.28,0.78,data.color)
+			for y in [-0.27,0.27]:
+				Catalog.cylinder(self,0.30,0.06,Color("#35434e")).position.y = y
+			Catalog.cylinder(self,0.10,0.14,Color("#b5c2c9")).position.y = 0.44
+		"pump", "compressor":
+			Catalog.box(self,size,data.color)
+			Catalog.cylinder(self,0.17,0.45,Color("#b4c1c8")).rotation.z = PI/2
+			for x in [-0.2,0.2]:
+				Catalog.cylinder(self,0.07,0.15,Color("#303c45")).position = Vector3(x,0.32,0)
+		"valve":
+			Catalog.box(self,size,data.color)
+			Catalog.cylinder(spin,0.12,0.12,Color("#303b45")).position.y = 0.23
+			Catalog.box(spin,Vector3(0.34,0.06,0.08),Color("#d7d1b8"),Vector3(0,0.32,0))
+		"hydraulic", "pneumatic":
+			Catalog.cylinder(self,0.17,0.80,data.color)
+			Catalog.cylinder(self,0.19,0.08,Color("#343f4a")).position.y = 0.4
+			Catalog.cylinder(spin,0.065,0.65,Color("#cbd6df")).position.y = 0.34
+			Catalog.cylinder(spin,0.12,0.08,Color("#8695a2")).position.y = 0.67
+		"diode":
+			Catalog.box(self,size,data.color)
+			Catalog.box(self,Vector3(0.06,0.205,0.26),Color("#c4cad0"),Vector3(0.12,0,0))
+		"pwm","counter","filter":
+			Catalog.box(self,size,data.color)
+			Catalog.box(self,Vector3(0.23,0.035,0.20),Color("#293741"),Vector3(0,size.y/2+0.02,0))
+			for x in [-0.15,0.15]:
+				Catalog.box(self,Vector3(0.06,0.035,0.1),Color("#d4bc81"),Vector3(x,size.y/2+0.02,0.16))
 		"gearbox":
 			Catalog.box(self,size,data.color)
 			Catalog.box(self,Vector3(0.63,0.08,0.63),Color("#4c555f"),Vector3(0,0.3,0))
@@ -194,13 +242,13 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			Catalog.box(self, size, data.color)
 			Catalog.box(self, Vector3(0.13,0.10,0.13), Color("#ff7575"), Vector3(-0.2,0.3,0))
 			Catalog.box(self, Vector3(0.13,0.10,0.13), Color("#303741"), Vector3(0.2,0.3,0))
-		"display", "meter":
+		"display", "meter", "gauge":
 			Catalog.box(self, size, data.color)
 			screen = Label3D.new()
-			screen.text = "0 RPM"
+			screen.text = "0 kPa" if kind == "gauge" else "0 RPM"
 			screen.font_size = 32
 			screen.pixel_size = 0.006
-			screen.position.z = 0.14
+			screen.position.z = size.z*0.5+0.015
 			screen.modulate = Color("#8effbb")
 			add_child(screen)
 		_:
@@ -240,6 +288,10 @@ func animate(delta: float) -> void:
 		spin.rotation.z = -0.5 if enabled else 0.5
 	elif kind == "piston":
 		spin.position.y = live_input * 0.3
+	elif kind in ["hydraulic","pneumatic"]:
+		spin.position.y = extension*scale_factor
+	elif kind == "valve":
+		spin.rotation.y = clampf(live_input,-1,1)*PI/2
 	if kind == "lever":
 		spin.rotation.x = -control_value*0.8
 	elif kind == "button":
@@ -282,7 +334,10 @@ func serialize() -> Dictionary:
 		"control_value":control_value if kind != "button" else control_rest, "control_min":control_min,
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
-		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
+		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "pressure_limit":pressure_limit, "flow_limit":flow_limit,
+		"fluid_volume":fluid_volume, "fluid_capacity":fluid_capacity, "fluid_medium":fluid_medium,
+		"stroke":stroke, "piston_area":piston_area, "extension":extension,
+		"duty":duty, "count_limit":count_limit, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
 		"r":[rotation.x,rotation.y,rotation.z]}
 
 func update_track_mesh() -> void:
