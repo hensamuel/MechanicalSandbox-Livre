@@ -4,8 +4,8 @@ const Part = preload("res://src/part.gd")
 const Network = preload("res://src/network.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "chain":"Corrente", "rope":"Corda", "signal":"Sinal RPM"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -37,11 +37,29 @@ var link_button: Button
 var teeth_button: Button
 var play_button: Button
 var pan := false
+var channels := [0.0,0.0,0.0,0.0]
+var joints: Array[Node] = []
+var snapshot: Dictionary = {}
+var library_dialog: ConfirmationDialog
+var library_name: LineEdit
+var library_list: OptionButton
+var library_mode := "save"
+var live_row: HBoxContainer
+var property_dialog: AcceptDialog
+var property_box: VBoxContainer
+var save_directory := "user://engenhocas"
+var fps_timer := 0.0
+var line_material: StandardMaterial3D
+var touch_points := {}
+var pinch_distance := 0.0
 
 func _ready() -> void:
 	Engine.max_fps = 60
 	make_world()
 	make_ui()
+	line_material = Catalog.material(Color.WHITE)
+	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_material.vertex_color_use_as_albedo = true
 	update_camera()
 	message("Toque no chão para colocar uma peça. Arraste para orbitar.")
 
@@ -127,9 +145,10 @@ func make_ui() -> void:
 	top.offset_top = 10
 	root.add_child(top)
 	play_button = button(top,"▶ Simular",toggle_run)
-	button(top,"Salvar",save_world)
-	button(top,"Abrir",load_world)
+	button(top,"Salvar",open_library.bind("save"))
+	button(top,"Abrir",open_library.bind("load"))
 	button(top,"Exemplo",demo)
+	button(top,"Reset",reset_run)
 	button(top,"− Zoom",func(): distance = minf(distance+2,40); update_camera())
 	button(top,"+ Zoom",func(): distance = maxf(distance-2,3); update_camera())
 	var spacer := Control.new()
@@ -150,8 +169,7 @@ func make_ui() -> void:
 	bottom.add_child(status)
 	selected_label = Label.new()
 	bottom.add_child(selected_label)
-	inspector = HBoxContainer.new()
-	bottom.add_child(inspector)
+	inspector = scroll_row(bottom)
 	button(inspector,"↑ Elevar",func(): move_selected(Vector3(0,0.25,0)))
 	button(inspector,"↓ Baixar",func(): move_selected(Vector3(0,-0.25,0)))
 	button(inspector,"Girar",rotate_selected)
@@ -159,19 +177,45 @@ func make_ui() -> void:
 	button(inspector,"RPM −",func(): change_rpm(-30))
 	button(inspector,"RPM +",func(): change_rpm(30))
 	button(inspector,"Excluir",delete_selected)
-	mode_bar = HBoxContainer.new()
-	bottom.add_child(mode_bar)
+	button(inspector,"Propriedades",open_properties)
+	button(inspector,"Duplicar",duplicate_selected)
+	button(inspector,"X −",func(): move_selected(Vector3(-0.25,0,0)))
+	button(inspector,"X +",func(): move_selected(Vector3(0.25,0,0)))
+	button(inspector,"Z −",func(): move_selected(Vector3(0,0,-0.25)))
+	button(inspector,"Z +",func(): move_selected(Vector3(0,0,0.25)))
+	button(inspector,"Girar X",func(): rotate_axis(Vector3.RIGHT))
+	button(inspector,"Girar Z",func(): rotate_axis(Vector3.BACK))
+	mode_bar = scroll_row(bottom)
 	mode_button = button(mode_bar,"Modo: construir",cycle_mode)
 	button(mode_bar,"Orbitar/mover",func(): pan = not pan; message("Câmera: mover" if pan else "Câmera: orbitar"))
 	link_button = button(mode_bar,"Cabo",cycle_link)
 	teeth_button = button(mode_bar,"12 dentes",cycle_teeth)
 	button(mode_bar,"Desconectar",disconnect_selected)
-	catalog_bar = HBoxContainer.new()
-	bottom.add_child(catalog_bar)
+	button(mode_bar,"Limpar",clear_world)
+	button(mode_bar,"30/60 FPS",func(): Engine.max_fps = 30 if Engine.max_fps == 60 else 60)
+	catalog_bar = scroll_row(bottom)
 	for key in Catalog.ITEMS:
 		var b := button(catalog_bar,Catalog.ITEMS[key].name,choose_item.bind(key))
 		b.toggle_mode = true
 		active_buttons[key] = b
+	live_row = scroll_row(bottom)
+	for i in 4:
+		var column := VBoxContainer.new()
+		column.custom_minimum_size.x = 120
+		live_row.add_child(column)
+		var caption := Label.new()
+		caption.text = "Canal %d" % (i+1)
+		column.add_child(caption)
+		var slider := HSlider.new()
+		slider.min_value = -1.0
+		slider.max_value = 1.0
+		slider.step = 0.01
+		slider.custom_minimum_size = Vector2(130,28)
+		slider.value_changed.connect(func(value: float): channels[i] = value)
+		column.add_child(slider)
+	button(live_row,"Ligar/desligar",live_switch)
+	button(live_row,"Ajustes",open_properties)
+	setup_dialogs(root)
 	refresh_ui()
 
 func refresh_ui() -> void:
@@ -191,7 +235,10 @@ func refresh_ui() -> void:
 		if selected.kind == "motor":
 			description += "  •  alvo %.0f RPM" % selected.target_rpm
 	selected_label.text = description
-	inspector.visible = selected != null and not running
+	inspector.get_parent().visible = selected != null and not running
+	live_row.get_parent().visible = running
+	catalog_bar.get_parent().visible = not running
+	mode_bar.get_parent().visible = not running
 
 func message(value: String) -> void:
 	status.text = value
@@ -321,9 +368,6 @@ func rotate_selected() -> void:
 
 func anchor_selected() -> void:
 	if selected != null and not running:
-		if Catalog.rotor(selected.kind):
-			message("Rotores têm suporte fixo nesta versão.")
-			return
 		selected.anchored = not selected.anchored
 		refresh_ui()
 
@@ -349,27 +393,33 @@ func delete_selected() -> void:
 	refresh_ui()
 
 func toggle_run() -> void:
+	if not running:
+		snapshot = world_data()
 	running = not running
 	link_start = null
+	if running:
+		build_joints()
+	else:
+		clear_joints()
 	for part in parts.values():
 		part.set_running(running)
 	refresh_ui()
 	message("Simulação ativa." if running else "Simulação pausada.")
 
-func _physics_process(_delta: float) -> void:
-	network.solve(parts,running)
+func _physics_process(delta: float) -> void:
+	network.solve(parts,running,delta,channels)
 
 func _process(delta: float) -> void:
 	if running:
 		for part in parts.values():
 			part.animate(delta)
-	fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	fps_timer += delta
+	if fps_timer > 0.5:
+		fps_timer = 0.0
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	line_mesh.clear_surfaces()
 	if not network.links.is_empty():
-		var mat := Catalog.material(Color.WHITE)
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.vertex_color_use_as_albedo = true
-		line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,mat)
+		line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
 		for edge in network.links:
 			line_mesh.surface_set_color(LINK_COLORS[edge.kind])
 			line_mesh.surface_add_vertex(parts[edge.a].position+Vector3(0,0.35,0))
@@ -378,6 +428,7 @@ func _process(delta: float) -> void:
 		line_mesh.surface_end()
 
 func clear_world() -> void:
+	clear_joints()
 	if running:
 		toggle_run()
 	select_part(null)
@@ -406,27 +457,33 @@ func demo() -> void:
 	message("Exemplo: 120 RPM → −60 RPM. Toque em Simular.")
 	refresh_ui()
 
-func save_world() -> void:
+func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	var file := FileAccess.open(SAVE_PATH,FileAccess.WRITE)
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true)}
+
+func save_world(path: String = SAVE_PATH) -> void:
+	var file := FileAccess.open(path,FileAccess.WRITE)
 	if file == null:
 		message("Não foi possível salvar.")
 		return
-	file.store_string(JSON.stringify({"version":1,"parts":rows,"links":network.links}))
+	file.store_string(JSON.stringify(world_data()))
 	file.close()
 	message("Oficina salva no dispositivo.")
 
-func load_world() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+func load_world(path: String = SAVE_PATH) -> void:
+	if not FileAccess.file_exists(path):
 		message("Nenhuma oficina salva.")
 		return
-	var file := FileAccess.open(SAVE_PATH,FileAccess.READ)
+	var file := FileAccess.open(path,FileAccess.READ)
 	if file == null:
 		message("Não foi possível abrir.")
 		return
 	var data = JSON.parse_string(file.get_as_text())
+	restore_world(data)
+
+func restore_world(data) -> void:
 	if not data is Dictionary or data.get("version") != 1 or not data.get("parts") is Array or not data.get("links") is Array:
 		message("Arquivo inválido.")
 		return
@@ -446,7 +503,15 @@ func load_world() -> void:
 	for row in data.parts:
 		var part = spawn(row.kind,Vector3(row.p[0],row.p[1],row.p[2]),int(row.get("teeth",12)),int(row.id))
 		part.rotation = Vector3(row.r[0],row.r[1],row.r[2])
-		part.anchored = bool(row.get("anchored",false)) or Catalog.rotor(part.kind)
+		part.anchored = bool(row.get("anchored",false))
+		part.channel = clampi(int(row.get("channel",0)),0,4)
+		part.enabled = bool(row.get("enabled",true))
+		part.capacity = clampf(float(row.get("capacity",24000)),1,1000000)
+		part.charge = clampf(float(row.get("charge",part.capacity)),0,part.capacity)
+		part.voltage = clampf(float(row.get("voltage",12)),1,48)
+		part.thrust = clampf(float(row.get("thrust",30)),0,250)
+		part.apply_scale(float(row.get("scale",1.0)))
+		part.mass = clampf(float(row.get("mass",part.mass)),0.1,1000)
 		part.target_rpm = clampf(float(row.get("rpm",120)),-600,600)
 	for edge in data.links:
 		if not edge is Dictionary or not edge.has("a") or not edge.has("b") or not edge.has("kind"):
@@ -459,3 +524,193 @@ func load_world() -> void:
 				network.links.back().length = clampf(float(edge.get("length",1)),0.25,100)
 	refresh_ui()
 	message("Oficina restaurada.")
+
+func scroll_row(parent: Control) -> HBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y = 48
+	parent.add_child(scroll)
+	var row := HBoxContainer.new()
+	scroll.add_child(row)
+	return row
+
+func rotate_axis(axis: Vector3) -> void:
+	if selected != null and not running:
+		selected.rotate(axis,PI/4.0)
+
+func duplicate_selected() -> void:
+	if selected == null or running:
+		return
+	var source = selected
+	var copy = spawn(source.kind,source.position+Vector3(0.75,0,0.75),source.teeth)
+	if copy == null:
+		return
+	copy.rotation = source.rotation
+	copy.anchored = source.anchored
+	copy.channel = source.channel
+	copy.target_rpm = source.target_rpm
+	copy.apply_scale(source.scale_factor)
+	copy.mass = source.mass
+	copy.thrust = source.thrust
+	select_part(copy)
+
+func live_switch() -> void:
+	if selected != null and selected.kind in ["switch","motor","battery","lamp","servo","thruster","piston"]:
+		selected.enabled = not selected.enabled
+		message("Ligado" if selected.enabled else "Desligado")
+
+func reset_run() -> void:
+	if not snapshot.is_empty():
+		var state := snapshot.duplicate(true)
+		restore_world(state)
+		snapshot.clear()
+		message("Simulação restaurada ao estado inicial.")
+
+func clear_joints() -> void:
+	for joint in joints:
+		if is_instance_valid(joint):
+			remove_child(joint)
+			joint.queue_free()
+	joints.clear()
+
+func build_joints() -> void:
+	clear_joints()
+	for edge in network.links:
+		if not edge.kind in ["weld","hinge","pin","slider"]:
+			continue
+		var a = parts[edge.a]
+		var b = parts[edge.b]
+		var joint: Joint3D
+		match edge.kind:
+			"weld":
+				var locked := Generic6DOFJoint3D.new()
+				joint = locked
+			"hinge":
+				joint = HingeJoint3D.new()
+			"slider":
+				joint = SliderJoint3D.new()
+			_:
+				joint = PinJoint3D.new()
+		add_child(joint)
+		joint.global_position = (a.global_position+b.global_position)*0.5
+		joint.node_a = joint.get_path_to(a)
+		joint.node_b = joint.get_path_to(b)
+		joint.exclude_nodes_from_collision = true
+		if joint is Generic6DOFJoint3D:
+			joint.set_param_x(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT,0)
+			joint.set_param_x(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT,0)
+			joint.set_param_y(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT,0)
+			joint.set_param_y(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT,0)
+			joint.set_param_z(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT,0)
+			joint.set_param_z(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT,0)
+			joint.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT,0)
+			joint.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT,0)
+			joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT,0)
+			joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT,0)
+			joint.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT,0)
+			joint.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT,0)
+			joint.set_flag_x(Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_LIMIT,true)
+			joint.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_LIMIT,true)
+			joint.set_flag_z(Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_LIMIT,true)
+			joint.set_flag_x(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT,true)
+			joint.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT,true)
+			joint.set_flag_z(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT,true)
+		joints.append(joint)
+
+func setup_dialogs(root: Control) -> void:
+	library_dialog = ConfirmationDialog.new()
+	library_dialog.title = "Biblioteca de engenhocas"
+	library_dialog.min_size = Vector2i(360,180)
+	root.add_child(library_dialog)
+	var content := VBoxContainer.new()
+	library_dialog.add_child(content)
+	library_name = LineEdit.new()
+	library_name.placeholder_text = "Nome da engenhoca"
+	content.add_child(library_name)
+	library_list = OptionButton.new()
+	content.add_child(library_list)
+	library_dialog.confirmed.connect(library_action)
+	property_dialog = AcceptDialog.new()
+	property_dialog.title = "Propriedades da peça"
+	property_dialog.min_size = Vector2i(360,260)
+	root.add_child(property_dialog)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(340,235)
+	property_dialog.add_child(scroll)
+	property_box = VBoxContainer.new()
+	property_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(property_box)
+
+func open_library(mode: String) -> void:
+	library_mode = mode
+	DirAccess.make_dir_recursive_absolute(save_directory)
+	library_list.clear()
+	var dir := DirAccess.open(save_directory)
+	if dir != null:
+		for file in dir.get_files():
+			if file.ends_with(".json"):
+				library_list.add_item(file.trim_suffix(".json"))
+	library_name.visible = mode == "save"
+	library_list.visible = mode == "load"
+	library_dialog.get_ok_button().text = "Salvar" if mode == "save" else "Abrir"
+	library_dialog.popup_centered()
+
+func library_action() -> void:
+	var name_text := library_name.text.strip_edges().validate_filename()
+	if library_mode == "load":
+		if library_list.selected < 0:
+			return
+		name_text = library_list.get_item_text(library_list.selected)
+	if name_text.is_empty() or name_text == "." or name_text == "..":
+		message("Nome inválido.")
+		return
+	var path := save_directory.path_join(name_text+".json")
+	if library_mode == "save":
+		if FileAccess.file_exists(path):
+			message("Já existe. Escolha outro nome para preservar a criação.")
+			return
+		save_world(path)
+	else:
+		load_world(path)
+
+func property_number(title: String, minimum: float, maximum: float, value: float, step: float, callback: Callable) -> void:
+	var row := HBoxContainer.new()
+	property_box.add_child(row)
+	var label := Label.new()
+	label.text = title
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var spin := SpinBox.new()
+	spin.min_value = minimum
+	spin.max_value = maximum
+	spin.step = step
+	spin.value = value
+	spin.custom_minimum_size.x = 110
+	row.add_child(spin)
+	spin.value_changed.connect(callback)
+
+func open_properties() -> void:
+	if selected == null:
+		message("Selecione uma peça.")
+		return
+	for node in property_box.get_children():
+		property_box.remove_child(node)
+		node.queue_free()
+	var part = selected
+	property_number("Canal (0 = automático)",0,4,part.channel,1,func(v): part.channel = int(v))
+	property_number("RPM alvo",-600,600,part.target_rpm,1,func(v): part.target_rpm = v)
+	property_number("Força (N)",0,250,part.thrust,1,func(v): part.thrust = v)
+	if not running:
+		property_number("Escala",0.5,3,part.scale_factor,0.1,func(v): part.apply_scale(v))
+		property_number("Massa (kg)",0.1,1000,part.mass,0.1,func(v): part.mass = v)
+		if part.kind == "battery":
+			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
+			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
+			property_number("Tensão (V)",1,48,part.voltage,1,func(v): part.voltage = v)
+	var check := CheckButton.new()
+	check.text = "Ativado"
+	check.button_pressed = part.enabled
+	check.toggled.connect(func(v): part.enabled = v)
+	property_box.add_child(check)
+	property_dialog.popup_centered()

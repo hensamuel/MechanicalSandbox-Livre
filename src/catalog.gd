@@ -8,11 +8,24 @@ const ITEMS = {
 	"motor": {"name":"Motor", "size":Vector3(0.75,0.5,0.75), "mass":2.0, "color":Color("#789be7")},
 	"battery": {"name":"Bateria", "size":Vector3(0.8,0.5,0.6), "mass":2.0, "color":Color("#69c6a4")},
 	"propeller": {"name":"Hélice", "size":Vector3(1.4,0.25,1.4), "mass":1.0, "color":Color("#c3d4df")},
-	"display": {"name":"Display RPM", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")}
+	"display": {"name":"Display RPM", "size":Vector3(0.85,0.45,0.25), "mass":0.5, "color":Color("#364451")},
+	"plate": {"name":"Placa", "size":Vector3(2,0.15,2), "mass":2.0, "color":Color("#8092a8")},
+	"axle": {"name":"Eixo", "size":Vector3(0.18,1.4,0.18), "mass":0.5, "color":Color("#b5bec9")},
+	"pulley": {"name":"Polia", "size":Vector3(0.8,0.24,0.8), "mass":0.6, "color":Color("#c9a586")},
+	"sprocket": {"name":"Roda dentada", "size":Vector3(1,0.28,1), "mass":1.0, "color":Color("#c0c7ce")},
+	"switch": {"name":"Interruptor", "size":Vector3(0.55,0.25,0.55), "mass":0.25, "color":Color("#e0ad55")},
+	"lamp": {"name":"Lâmpada", "size":Vector3(0.45,0.45,0.45), "mass":0.25, "color":Color("#b6c4ce")},
+	"weight": {"name":"Contrapeso", "size":Vector3(0.8,0.8,0.8), "mass":12.0, "color":Color("#646b77")},
+	"sensor": {"name":"Sensor distância", "size":Vector3(0.45,0.35,0.45), "mass":0.3, "color":Color("#5ebbc5")},
+	"servo": {"name":"Servo", "size":Vector3(0.65,0.45,0.65), "mass":1.0, "color":Color("#bc91e6")},
+	"thruster": {"name":"Propulsor", "size":Vector3(0.55,0.9,0.55), "mass":1.5, "color":Color("#da886f")},
+	"spring": {"name":"Mola", "size":Vector3(0.35,0.85,0.35), "mass":0.5, "color":Color("#b6d1d9")},
+	"piston": {"name":"Atuador", "size":Vector3(0.35,1.2,0.35), "mass":1.5, "color":Color("#95adb9")},
+	"generator": {"name":"Gerador", "size":Vector3(0.7,0.5,0.7), "mass":2.0, "color":Color("#7eb9a3")}
 }
 
 static func rotor(kind: String) -> bool:
-	return kind in ["gear", "motor", "propeller"]
+	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo"]
 
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04

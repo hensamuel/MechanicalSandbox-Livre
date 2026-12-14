@@ -1,28 +1,12 @@
 # MechanicalSandbox Livre
 
-Sandbox mecânico 3D experimental, offline, para Android — by HS_Artist. Licença The Unlicense.
+Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 0.1.0-dev — protótipo
+## 0.2.0-dev — desenvolvimento interno, não é versão final
 
-- Oficina 3D com câmera orbital e deslocamento, zoom e grade de 0,25 m.
-- Catálogo de oito peças com modelos procedurais: bloco, viga, roda, engrenagem, motor, bateria, hélice e display.
-- Engrenagens de 8, 12, 16, 20, 24 ou 32 dentes; transmissão ideal com razão de dentes e inversão no engrenamento.
-- Cabos lógicos bateria → motor, eixos, engrenamento, correias, correntes, cordas sob tensão e sinal de RPM.
-- Corpos rígidos, gravidade, pausa, fixação, exclusão, rotação, elevação e salvamento local de uma oficina.
-- Exemplo de transmissão de 120 RPM para −60 RPM.
-- Controles de toque por emulação de mouse; arrastar orbita a câmera, tocar posiciona ou seleciona.
-- Limite inicial conservador de 180 peças, sem sombras, 60 ticks/s, renderizador Compatibility.
+Oficina com catálogo ampliado, peças procedurais, controles ao vivo de quatro canais (−100% a +100%, canal 0 automático), interruptores, ajustes de RPM/força, massa e escala, junções de solda/pivô/dobradiça/deslizante, rodas acionadas por torque, propulsores, cordas e molas simplificadas, atuador por força elástica, transmissão ideal, bateria com consumo aproximado, sensores e displays, biblioteca local com nomes individuais e reset da simulação. A biblioteca salva toda a oficina como uma engenhoca. Selecione um nome novo para não substituir um arquivo existente.
 
-**Limitações:** rotores fixos com animação cinemática, sem torque físico, dentes em contato, circuito elétrico completo, consumo de bateria, impulso da hélice ou malha de correias/correntes. Conexões explícitas e direcionais; ciclos e múltiplas entradas não são suportados. A roda é um corpo físico passivo. Corda é uma restrição elástica unilateral, não uma corda segmentada. A cena de exemplo substitui o mundo atual; salve antes. Sem testes de desempenho no A15 ainda.
+**Limitações importantes:** esta ainda não é a entrega completa. Não há solver real de circuitos, tensão configurável ainda não afeta corrente, servo anima visualmente sem junta motorizada, gerador simplificado, polias/correntes não têm geometria de transmissão, física de engrenagens ideal, sem fluidos, lógica programável, diferencial, esteiras, histórico, exportação/importação de subconjuntos ou teste de desempenho real. Junções, controles, arquivo e APK precisam ser validados. Consulte docs/ROTEIRO.md para o escopo completo.
 
-## Executar
-
-Godot 4.4.1 (editor padrão, sem .NET). Abra project.godot e execute F6/F5 (F5 usa a cena principal).
-Para exportar APK, instale os templates da mesma versão, configure JDK 17 e SDK Android conforme documentação do Godot 4.4. Use o preset Android, arm64-v8a.
-```sh
-mkdir -p build
-godot --headless --path . --editor --import
-godot --headless --path . --export-debug Android build/MechanicalSandbox-Livre.apk
-```
-No GitHub Actions, o workflow de validação e APK é experimental.
-Veja [roteiro](docs/ROTEIRO.md).
+## Rodar
+Godot 4.4.1, abrir project.godot e F5. Android arm64-v8a via preset Android. GitHub Actions valida e exporta APK experimental; não distribuir.

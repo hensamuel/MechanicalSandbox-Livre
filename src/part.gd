@@ -6,6 +6,20 @@ var teeth := 12
 var anchored := false
 var rpm := 0.0
 var target_rpm := 120.0
+var channel := 0
+var power := 1.0
+var enabled := true
+var capacity := 24000.0
+var charge := 24000.0
+var voltage := 12.0
+var signal_value := 0.0
+var live_input := 0.0
+var thrust := 30.0
+var servo_angle := 0.0
+var rest_transform := Transform3D.IDENTITY
+var lamp_material: StandardMaterial3D
+var scale_factor := 1.0
+var shape_node: CollisionShape3D
 var spin: Node3D
 var screen: Label3D
 var highlight: MeshInstance3D
@@ -17,13 +31,13 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = Catalog.rotor(kind) or kind == "battery" or kind == "display"
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor"]
 	freeze = true
 	var collider := CollisionShape3D.new()
-	if kind == "gear" or kind == "wheel":
+	if kind in ["gear","wheel","sprocket","pulley"]:
 		var shape := CylinderShape3D.new()
-		shape.radius = Catalog.radius(teeth) + 0.06 if kind == "gear" else 0.5
-		shape.height = 0.28 if kind == "gear" else 0.32
+		shape.radius = Catalog.radius(teeth) + 0.06 if kind in ["gear","sprocket"] else (0.4 if kind == "pulley" else 0.5)
+		shape.height = 0.32 if kind == "wheel" else 0.28
 		collider.shape = shape
 		if kind == "wheel":
 			collider.rotation.x = PI / 2.0
@@ -33,12 +47,41 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 		shape.size = size
 		collider.shape = shape
 	add_child(collider)
+	shape_node = collider
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
-		"gear":
+		"gear", "sprocket":
 			Catalog.gear_mesh(spin, teeth)
-		"motor":
+		"pulley":
+			Catalog.cylinder(spin,0.4,0.22,data.color)
+			Catalog.cylinder(spin,0.43,0.04,Color("#596778")).position.y = 0.11
+			Catalog.cylinder(spin,0.43,0.04,Color("#596778")).position.y = -0.11
+			Catalog.box(spin,Vector3(0.3,0.03,0.06),Color("#f4e5b3"),Vector3(0,0.15,0))
+		"axle":
+			Catalog.cylinder(spin,0.09,1.4,data.color)
+			Catalog.box(spin,Vector3(0.15,0.1,0.05),Color("#596778"),Vector3(0,0.65,0))
+		"switch":
+			Catalog.box(self,size,data.color)
+			Catalog.box(spin,Vector3(0.12,0.28,0.12),Color("#e6e9ef"),Vector3(0,0.2,0))
+		"lamp":
+			var bulb := Catalog.cylinder(self,0.21,0.4,data.color)
+			lamp_material = bulb.material_override
+			lamp_material.emission_enabled = true
+			lamp_material.emission = Color("#fff2aa")
+			lamp_material.emission_energy_multiplier = 0.0
+		"sensor":
+			Catalog.box(self,size,data.color)
+			Catalog.box(self,Vector3(0.3,0.12,0.04),Color("#273844"),Vector3(0,0,0.24))
+		"thruster":
+			Catalog.cylinder(self,0.27,0.9,data.color)
+			Catalog.cylinder(self,0.19,0.05,Color("#e3bd91")).position.y = -0.47
+		"spring":
+			Catalog.cylinder(self,0.16,0.85,data.color)
+		"piston":
+			Catalog.cylinder(self,0.17,0.7,data.color)
+			Catalog.cylinder(spin,0.08,0.65,Color("#dde4e8")).position.y = 0.36
+		"motor", "generator", "servo":
 			Catalog.box(self, size, data.color)
 			var shaft := Catalog.cylinder(spin, 0.12, 0.3, Color("#e0e5ee"))
 			shaft.position.y = 0.35
@@ -85,16 +128,32 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	add_child(highlight)
 
 func set_running(active: bool) -> void:
-	freeze = not active or anchored or Catalog.rotor(kind)
+	freeze = not active or anchored
 	if not active:
 		linear_velocity = Vector3.ZERO
 		angular_velocity = Vector3.ZERO
 
 func animate(delta: float) -> void:
-	if Catalog.rotor(kind):
+	if kind == "servo":
+		spin.rotation.y = servo_angle
+	elif Catalog.rotor(kind) and kind != "wheel":
 		spin.rotate_y(rpm * TAU / 60.0 * delta)
+	elif kind == "switch":
+		spin.rotation.z = -0.5 if enabled else 0.5
+	elif kind == "piston":
+		spin.position.y = live_input * 0.3
+	if lamp_material != null:
+		lamp_material.emission_energy_multiplier = 1.8 if power > 0.0 else 0.0
+
+func apply_scale(value: float) -> void:
+	scale_factor = clampf(value,0.5,3.0)
+	for node in get_children():
+		if node is Node3D:
+			node.scale = Vector3.ONE * scale_factor
+	mass = float(Catalog.ITEMS[kind].mass) * pow(scale_factor,3.0)
 
 func serialize() -> Dictionary:
 	return {"id":uid, "kind":kind, "teeth":teeth, "anchored":anchored,
-		"rpm":target_rpm, "p":[position.x,position.y,position.z],
+		"rpm":target_rpm, "channel":channel, "enabled":enabled, "capacity":capacity,
+		"charge":charge, "voltage":voltage, "thrust":thrust, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
 		"r":[rotation.x,rotation.y,rotation.z]}

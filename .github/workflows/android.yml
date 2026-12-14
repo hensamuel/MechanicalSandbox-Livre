@@ -36,12 +36,13 @@ jobs:
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/import.log
           godot --headless --path . --quit-after 20 2>&1 | tee /tmp/smoke.log
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load script' /tmp/smoke.log
+      - uses: android-actions/setup-android@v3
       - name: Configurar Android SDK
         run: |
           set -euxo pipefail
           sdkmanager "platform-tools" "build-tools;34.0.0" "platforms;android-34"
           mkdir -p "$HOME/.config/godot" "$HOME/.android" build
-          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          test -f "$HOME/.android/debug.keystore" || keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-4.4.tres"
       - name: Exportar APK
         run: |
@@ -50,6 +51,6 @@ jobs:
           test -s build/MechanicalSandbox-Livre.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MechanicalSandbox-Livre-0.1.0-dev-arm64
+          name: MechanicalSandbox-Livre-0.2.0-dev-arm64
           path: build/MechanicalSandbox-Livre.apk
           if-no-files-found: error
