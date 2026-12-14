@@ -99,3 +99,5 @@ Pré-cálculo assíncrono especulativo de terreno implementado, com cache limita
 
 ## Avanço 2.4.0-dev
 Desmoronamento por conectividade, cordas segmentadas, bomba ambiental e transferência de volume. Pendentes: estabilidade por tensões, polias reais e cabo de guincho segmentado, água subterrânea, benchmark e interface final para Android.
+
+Exemplos e benchmark de 20 s implementados; primeira rodada de medições físicas ainda pendente.

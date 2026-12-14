@@ -724,5 +724,18 @@ func run() -> void:
 	world.update_water_pumps(0.25)
 	ok = check(pump25.pump_measured>0,"bomba acionada por transmissão transfere água") and ok
 	world.reset_run()
+	world.load_example(6)
+	ok = check(world.terrain_mode==4 and world.dynamic_water and world.parts.size()==5 and world.network.links.size()==4,"exemplo de bombeamento") and ok
+	world.load_example(7)
+	ok = check(world.parts.size()==2 and world.network.links[0].kind=="physical_rope","exemplo de corda") and ok
+	world.load_example(8)
+	ok = check(world.parts.size()==100 and world.terrain_mode==0,"cenário de benchmark") and ok
+	world.toggle_run()
+	world.start_benchmark()
+	world.benchmark_frames.assign([10.0,20.0,30.0,40.0])
+	world.benchmark_elapsed = 0.1
+	world.finish_benchmark()
+	ok = check(is_equal_approx(float(world.benchmark_report.fps_medio),40.0) and float(world.benchmark_report.quadro_p95_ms)==40.0,"cálculo de métricas do benchmark") and ok
+	world.toggle_run()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

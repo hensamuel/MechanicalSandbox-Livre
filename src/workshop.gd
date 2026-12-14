@@ -154,6 +154,13 @@ var transfer_status: Label
 var transfer_file: FileDialog
 var transfer_pending := {}
 var frame_times: Array[float] = []
+var benchmark_active := false
+var benchmark_elapsed := 0.0
+var benchmark_frames: Array[float] = []
+var benchmark_physics := 0.0
+var benchmark_ticks := 0
+var benchmark_report := {}
+var benchmark_context := {}
 var last_physics_usec := 0
 var physics_average_usec := 0.0
 var link_signature := 0
@@ -384,7 +391,7 @@ func make_ui() -> void:
 		["Painel multitoque",toggle_touch_panel],["Editar layout",toggle_touch_edit],
 		["Configurar canais",open_panel_settings],["Controle local",open_manual_control]])
 	add_menu(top,"Ajustes",[
-		["Ambiente",open_environment],["Clima e horário",open_weather],["Desempenho",open_performance],["Sobre",open_about],
+		["Ambiente",open_environment],["Clima e horário",open_weather],["Desempenho",open_performance],["Benchmark de 20 s",start_benchmark],["Último benchmark",open_benchmark_report],["Sobre",open_about],
 		["Diagnóstico",open_diagnostics],["Inspecionar peça",open_live_properties]])
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -786,6 +793,8 @@ func delete_selected() -> void:
 	refresh_ui()
 
 func toggle_run() -> void:
+	if running and benchmark_active:
+		benchmark_active = false
 	handling.clear()
 	release_grab()
 	voxel_progress.clear()
@@ -869,11 +878,19 @@ func _physics_process(delta: float) -> void:
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
 	last_physics_usec = Time.get_ticks_usec()-physics_started
 	physics_average_usec = lerpf(physics_average_usec,float(last_physics_usec),0.08)
+	if benchmark_active:
+		benchmark_physics += last_physics_usec
+		benchmark_ticks += 1
 
 func _process(delta: float) -> void:
 	frame_times.append(delta*1000.0)
 	if frame_times.size()>120:
 		frame_times.pop_front()
+	if benchmark_active:
+		benchmark_elapsed += delta
+		benchmark_frames.append(delta*1000)
+		if benchmark_elapsed>=20.0:
+			finish_benchmark()
 	safe_timer += delta
 	if safe_timer>=1:
 		safe_timer = 0
@@ -2481,7 +2498,7 @@ func setup_finish_dialogs(root: Control) -> void:
 	var content := VBoxContainer.new()
 	examples_dialog.add_child(content)
 	example_picker = OptionButton.new()
-	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática","Veículo de tração independente"]:
+	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática","Veículo de tração independente","Bomba ambiental e reservatório","Pêndulo de corda física","Benchmark: 100 corpos"]:
 		example_picker.add_item(title)
 	content.add_child(example_picker)
 	example_description = Label.new()
@@ -2524,7 +2541,10 @@ func update_example_description(index: int) -> void:
 		"Capacitor, resistor, transistor e controlador. Use o canal 1 para acionar a carga.",
 		"Duas polias e correia cruzada com motor ajustável pelo canal 1. Compare a rotação nos displays.",
 		"Controlador programável alterna duas lâmpadas automaticamente. Use o canal 1 como habilitação.",
-		"Chassi com quatro rodas, dois motores, juntas e câmera. Canais 2 e 4 controlam os lados; use os dois eixos verticais dos joysticks."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
+		"Chassi com quatro rodas, dois motores, juntas e câmera. Canais 2 e 4 controlam os lados; use os dois eixos verticais dos joysticks.",
+		"Motor e bomba levam água do rio a uma depressão escavada. Inicie a simulação e acompanhe o nível e a vazão.",
+		"Uma extremidade fixa e uma carga suspensa por segmentos articulados. Inicie a simulação para observar o balanço e as colisões.",
+		"100 blocos livres, em uma grade regular com quatro níveis. Inicie a simulação e execute Ajustes → Benchmark de 20 s; mantenha a câmera parada para comparar aparelhos."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
 
 func load_example(index: int) -> void:
 	if running:
@@ -2538,6 +2558,9 @@ func load_example(index: int) -> void:
 		3: belt_demo()
 		4: signal_demo()
 		5: vehicle_demo()
+		6: water_pump_demo()
+		7: rope_demo()
+		8: benchmark_demo()
 	recovery_dirty = true
 
 func belt_demo() -> void:
@@ -2984,6 +3007,9 @@ func refresh_live_info() -> void:
 		return
 	live_info.visible = running and selected!=null
 	if not live_info.visible:
+		return
+	if selected.kind=="water_pump":
+		live_info.text = "Bomba ambiental • %.1f RPM • %.1f Nm • %.2f L/s" % [selected.rpm,selected.available_torque,selected.pump_measured*1000]
 		return
 	live_info.text = "%s • %.1f RPM • %.2f V • %.2f A • %.1f Nm • %.1f kPa" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure]
 
@@ -3661,3 +3687,114 @@ func update_water_pumps(delta: float) -> void:
 		if moved>0:
 			pump.delivered_torque = minf(pump.available_torque,pump.pump_measured*1000*maxf(world_gravity,0.1)*head/(0.65*maxf(pump.rpm*TAU/60.0,0.01)))
 			recovery_dirty = true
+
+func water_pump_demo() -> void:
+	clear_world()
+	wide_valley = false
+	dynamic_water = true
+	set_terrain(4)
+	valley.sculpt(Vector3(0,0,0),5,-2)
+	valley.flush_edits(16)
+	var battery = spawn("battery",Vector3(-8,1.5,1))
+	battery.capacity = 1000000
+	battery.charge = battery.capacity
+	var motor = spawn("motor",Vector3(-6,1.5,1))
+	motor.target_rpm = 300
+	motor.motor_torque = 250
+	var pump = spawn("water_pump",Vector3(-4,1.5,1))
+	pump.pump_rate = 0.8
+	var intake = spawn("water_port",Vector3(-27,-1,0))
+	var outlet = spawn("water_port",Vector3(1,0,1))
+	for part in [battery,motor,pump,intake,outlet]:
+		part.anchored = true
+	network.connect_parts(battery,motor,"wire")
+	network.connect_parts(motor,pump,"shaft")
+	network.connect_parts(pump,intake,"water_intake")
+	network.connect_parts(pump,outlet,"water_outlet")
+	target = Vector3(-13,0.3,0)
+	distance = 33
+	update_camera()
+	select_part(pump)
+	message("Simule para bombear água do rio. Selecione a bomba para ver a vazão.")
+
+func rope_demo() -> void:
+	clear_world()
+	set_terrain(0)
+	var anchor = spawn("block",Vector3(0,5,0))
+	anchor.anchored = true
+	var weight = spawn("weight",Vector3(3,4.6,0))
+	weight.anchored = false
+	weight.mass = 2
+	network.connect_parts(anchor,weight,"physical_rope")
+	target = Vector3(1.5,2.8,0)
+	distance = 11
+	update_camera()
+	select_part(weight)
+	message("Simule para observar o pêndulo. A corda física possui segmentos com colisão.")
+
+func benchmark_demo() -> void:
+	clear_world()
+	set_terrain(0)
+	destruction_enabled = false
+	water_enabled = false
+	wind = Vector3.ZERO
+	world_gravity = 9.8
+	for y in 4:
+		for x in 5:
+			for z in 5:
+				var part = spawn("block",Vector3((x-2)*1.2,0.65+y*1.3,(z-2)*1.2))
+				part.anchored = false
+	target = Vector3(0,2.2,0)
+	yaw = 0.65
+	pitch = 0.72
+	distance = 15
+	update_camera()
+	message("100 blocos livres. Simule e inicie o benchmark em Ajustes.")
+
+func start_benchmark() -> void:
+	if not running:
+		message("Inicie a simulação antes do benchmark.")
+		return
+	if benchmark_active:
+		message("Benchmark já está sendo medido.")
+		return
+	benchmark_frames.clear()
+	benchmark_elapsed = 0
+	benchmark_physics = 0
+	benchmark_ticks = 0
+	benchmark_context = {"versao":str(ProjectSettings.get_setting("application/config/version")),
+		"plataforma":OS.get_name(),"processadores_logicos":OS.get_processor_count(),
+		"perfil_cpu":cpu_profile,"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
+		"terreno":terrain_mode,"vale_ampliado":wide_valley,"agua_dinamica":dynamic_water,"destruicao":destruction_enabled,
+		"viewport":[get_viewport().get_visible_rect().size.x,get_viewport().get_visible_rect().size.y]}
+	benchmark_active = true
+	message("Benchmark iniciado: 20 s. Mantenha a câmera e as configurações constantes.")
+
+func finish_benchmark() -> void:
+	benchmark_active = false
+	if benchmark_frames.is_empty():
+		return
+	var sorted := benchmark_frames.duplicate()
+	sorted.sort()
+	var average := benchmark_elapsed*1000.0/benchmark_frames.size()
+	benchmark_report = benchmark_context.duplicate(true)
+	benchmark_report.merge({"duracao_s":benchmark_elapsed,"quadros":benchmark_frames.size(),"fps_medio":1000.0/maxf(average,0.001),
+		"quadro_medio_ms":average,"quadro_p95_ms":sorted[clampi(ceili(sorted.size()*0.95)-1,0,sorted.size()-1)],
+		"quadro_max_ms":sorted.back(),"scripts_fisicos_ms":benchmark_physics/maxi(1,benchmark_ticks)/1000.0,
+		"memoria_estatica_mib":Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0,
+		"setores":valley.sector_count if is_instance_valid(valley) else 0},true)
+	message("Benchmark concluído. Veja Ajustes → Último benchmark.")
+
+func open_benchmark_report() -> void:
+	if benchmark_report.is_empty():
+		message("Nenhuma medição concluída nesta sessão.")
+		return
+	clear_property_box()
+	property_dialog.title = "Resultado do benchmark"
+	var report := TextEdit.new()
+	report.editable = false
+	report.custom_minimum_size = Vector2(420,220)
+	report.text = JSON.stringify(benchmark_report,"  ")
+	property_box.add_child(report)
+	button(property_box,"Copiar resultado",func(): DisplayServer.clipboard_set(JSON.stringify(benchmark_report,"  ")))
+	property_dialog.popup_centered()
