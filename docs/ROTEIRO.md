@@ -43,3 +43,6 @@ Painel multitoque com dois joysticks e quatro controles, posição e tamanho per
 
 ## Avanço 0.6.0-dev
 Circuitos simplificados de pressão/vazão de ar e óleo com reservatórios, fontes elétricas, válvulas, cilindros, manômetros e força entre corpos. PWM, contador, filtro RC de sinais e diodo. Ainda pendentes: circuito nodal completo, diferencial, planetária, servo físico, encaixes e refinamento do editor. Não é simulador de engenharia.
+
+## Avanço 0.7.0-dev
+Diferencial e planetária cinemáticos, servo com articulação física, encaixe por face, atrito/elasticidade e cor. Pendentes: solução completa de torque e eletricidade nodal, gizmos e dimensões independentes, engrenagens especiais, autosave e testes em dispositivo.

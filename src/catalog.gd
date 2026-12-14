@@ -56,12 +56,14 @@ const ITEMS = {
 	"pwm": {"name":"Gerador PWM", "size":Vector3(0.5,0.25,0.5), "mass":0.2, "color":Color("#8f84ac")},
 	"counter": {"name":"Contador de pulsos", "size":Vector3(0.5,0.3,0.5), "mass":0.2, "color":Color("#8f84ac")},
 	"filter": {"name":"Filtro RC de sinal", "size":Vector3(0.5,0.25,0.5), "mass":0.2, "color":Color("#8f84ac")},
-	"diode": {"name":"Diodo", "size":Vector3(0.45,0.2,0.25), "mass":0.1, "color":Color("#5a626b")}
+	"diode": {"name":"Diodo", "size":Vector3(0.45,0.2,0.25), "mass":0.1, "color":Color("#5a626b")},
+	"differential": {"name":"Diferencial", "size":Vector3(1.0,0.55,0.65), "mass":2.0, "color":Color("#9d927a")},
+	"planetary": {"name":"Redutor planetário", "size":Vector3(0.9,0.4,0.9), "mass":2.0, "color":Color("#9d927a")}
 
 }
 
 static func rotor(kind: String) -> bool:
-	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track"]
+	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary"]
 
 static func radius(teeth: int) -> float:
 	return float(teeth) * 0.04
@@ -116,7 +118,7 @@ static func gear_mesh(parent: Node3D, teeth: int) -> void:
 
 const GROUPS = {
 	"Estrutura": ["block","beam","plate","tube","weight"],
-	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox"],
+	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode"],
 	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter"],

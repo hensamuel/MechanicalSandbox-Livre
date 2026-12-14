@@ -7,8 +7,8 @@ const TouchControls = preload("res://src/touch_controls.gd")
 const LinkVisual = preload("res://src/link_visual.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8")}
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -70,6 +70,9 @@ var manual_dialog: AcceptDialog
 var manual_fields: VBoxContainer
 var held_part = null
 var joints: Array[Node] = []
+var servo_joints := []
+var snap_step := 0.25
+var surface_place := false
 var snapshot: Dictionary = {}
 var library_dialog: ConfirmationDialog
 var library_name: LineEdit
@@ -256,6 +259,7 @@ func make_ui() -> void:
 	button(mode_bar,"Refazer",redo)
 	button(mode_bar,"Ambiente",open_environment)
 	button(mode_bar,"Painel",open_panel_settings)
+	button(mode_bar,"Encaixe",open_snap_settings)
 	button(mode_bar,"30/60 FPS",func(): Engine.max_fps = 30 if Engine.max_fps == 60 else 60)
 	group_picker = OptionButton.new()
 	for group in Catalog.GROUPS:
@@ -422,13 +426,24 @@ func tap(pos: Vector2) -> void:
 			var error: String = network.connect_parts(link_start,part,link_kind)
 			message("Conexão criada." if error.is_empty() else error)
 			link_start = null
-	elif part == null:
+	elif part == null or surface_place:
 		var p: Vector3 = hit.position
-		p.x = snappedf(p.x,0.25)
-		p.z = snappedf(p.z,0.25)
-		p.y = Catalog.ITEMS[item].size.y*0.5
+		var normal: Vector3 = hit.normal
+		var new_part = null
+		if parts.size()>=MAX_PARTS:
+			message("Limite de peças atingido.")
+			return
 		checkpoint()
-		select_part(spawn(item,p,tooth_count))
+		new_part = spawn(item,p,tooth_count)
+		var extent: float = new_part.placement_half(normal)
+		if part == null:
+			p.x = snappedf(p.x,snap_step) if snap_step>0 else p.x
+			p.z = snappedf(p.z,snap_step) if snap_step>0 else p.z
+			p.y = extent
+		else:
+			p = snap_on_face(p,normal,extent)
+		new_part.position = p
+		select_part(new_part)
 	else:
 		select_part(part)
 
@@ -441,6 +456,7 @@ func spawn(kind: String, p: Vector3, teeth: int = 12, id: int = -1):
 	next_id = maxi(next_id,id+1)
 	var part = Part.new()
 	part.setup(id,kind,teeth)
+	part.apply_surface()
 	part.gravity_scale = world_gravity/9.8
 	part.position = p
 	add_child(part)
@@ -521,6 +537,7 @@ func toggle_run() -> void:
 func _physics_process(delta: float) -> void:
 	network.solve(parts,running,delta,channels)
 	if running:
+		update_servo_joints()
 		for part in parts.values():
 			if part.freeze:
 				continue
@@ -606,7 +623,7 @@ func world_data() -> Dictionary:
 	for part in parts.values():
 		rows.append(part.serialize())
 	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
-		"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
+		"snap_step":snap_step,"surface_place":surface_place,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic}}
 
 func save_world(path: String = SAVE_PATH) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
@@ -649,6 +666,8 @@ func restore_world(data) -> void:
 	touch_layout = TouchControls.sanitize(data.get("touch_layout",[]))
 	touch_panel_enabled = bool(data.get("touch_enabled",false))
 	touch_edit = false
+	snap_step = clampf(float(data.get("snap_step",0.25)),0,1)
+	surface_place = bool(data.get("surface_place",false))
 	rebuild_panel()
 	var view: Dictionary = data.get("view",{}) if data.get("view") is Dictionary else {}
 	camera_fov = clampf(float(view.get("fov",58)),35,100)
@@ -676,6 +695,15 @@ func restore_world(data) -> void:
 		part.gain = clampf(float(row.get("gain",1)),-20,20)
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
+		part.sun_teeth = clampi(int(row.get("sun_teeth",12)),8,48)
+		part.ring_teeth = clampi(int(row.get("ring_teeth",36)),part.sun_teeth+8,120)
+		part.diff_bias = clampf(float(row.get("diff_bias",0)),-1,1)
+		part.servo_range = clampf(float(row.get("servo_range",90)),5,170)
+		part.servo_torque = clampf(float(row.get("servo_torque",30)),1,150)
+		part.finish_color = str(row.get("finish_color",""))
+		part.surface_friction = clampf(float(row.get("friction",0.8)),0,1)
+		part.surface_bounce = clampf(float(row.get("bounce",0)),0,1)
+		part.apply_surface()
 		part.pressure_limit = clampf(float(row.get("pressure_limit",part.pressure_limit)),10,2000)
 		part.flow_limit = clampf(float(row.get("flow_limit",part.flow_limit)),0.01,2)
 		part.fluid_capacity = clampf(float(row.get("fluid_capacity",2)),0.1,20)
@@ -758,6 +786,23 @@ func duplicate_selected() -> void:
 	copy.gain = source.gain
 	copy.bias = source.bias
 	copy.gear_ratio = source.gear_ratio
+	copy.sun_teeth = source.sun_teeth
+	copy.ring_teeth = source.ring_teeth
+	copy.diff_bias = source.diff_bias
+	copy.servo_range = source.servo_range
+	copy.servo_torque = source.servo_torque
+	copy.finish_color = source.finish_color
+	copy.surface_friction = source.surface_friction
+	copy.surface_bounce = source.surface_bounce
+	copy.apply_surface()
+	copy.enabled = source.enabled
+	copy.capacity = source.capacity
+	copy.charge = source.charge
+	copy.voltage = source.voltage
+	copy.logic_mode = source.logic_mode
+	copy.period = source.period
+	copy.resistance = source.resistance
+	copy.current_limit = source.current_limit
 	copy.pressure_limit = source.pressure_limit
 	copy.flow_limit = source.flow_limit
 	copy.fluid_capacity = source.fluid_capacity
@@ -785,6 +830,7 @@ func reset_run() -> void:
 		message("Simulação restaurada ao estado inicial.")
 
 func clear_joints() -> void:
+	servo_joints.clear()
 	for joint in joints:
 		if is_instance_valid(joint):
 			remove_child(joint)
@@ -794,7 +840,7 @@ func clear_joints() -> void:
 func build_joints() -> void:
 	clear_joints()
 	for edge in network.links:
-		if not edge.kind in ["weld","hinge","pin","slider"]:
+		if not edge.kind in ["weld","hinge","pin","slider","servo_joint"]:
 			continue
 		var a = parts[edge.a]
 		var b = parts[edge.b]
@@ -803,7 +849,7 @@ func build_joints() -> void:
 			"weld":
 				var locked := Generic6DOFJoint3D.new()
 				joint = locked
-			"hinge":
+			"hinge","servo_joint":
 				joint = HingeJoint3D.new()
 			"slider":
 				joint = SliderJoint3D.new()
@@ -811,6 +857,11 @@ func build_joints() -> void:
 				joint = PinJoint3D.new()
 		add_child(joint)
 		joint.global_position = (a.global_position+b.global_position)*0.5
+		if edge.kind=="servo_joint":
+			var axis: Vector3 = a.global_basis.y.normalized()
+			var x: Vector3 = a.global_basis.x.normalized()
+			joint.global_transform = Transform3D(Basis(x,axis.cross(x).normalized(),axis),a.global_position+axis*0.49*a.scale_factor)
+			servo_joints.append({"a":a.uid,"b":b.uid,"reference":b.global_basis.inverse()*x})
 		joint.node_a = joint.get_path_to(a)
 		joint.node_b = joint.get_path_to(b)
 		joint.exclude_nodes_from_collision = true
@@ -940,6 +991,13 @@ func open_properties() -> void:
 	if not running:
 		property_number("Escala",0.5,3,part.scale_factor,0.1,func(v): part.apply_scale(v))
 		property_number("Massa (kg)",0.1,1000,part.mass,0.1,func(v): part.mass = v)
+		property_number("Atrito",0,1,part.surface_friction,0.05,func(v): part.surface_friction = v; part.apply_surface())
+		property_number("Elasticidade",0,1,part.surface_bounce,0.05,func(v): part.surface_bounce = v; part.apply_surface())
+		var color_picker := ColorPickerButton.new()
+		color_picker.color = Color.html(part.finish_color) if Color.html_is_valid(part.finish_color) else Catalog.ITEMS[part.kind].color
+		color_picker.custom_minimum_size = Vector2(180,40)
+		color_picker.color_changed.connect(func(v): part.finish_color = v.to_html(false); part.apply_surface())
+		property_box.add_child(color_picker)
 		if part.kind == "battery":
 			property_number("Capacidade (J)",100,1000000,part.capacity,100,func(v): part.capacity = v; part.charge = minf(part.charge,v))
 			property_number("Carga (J)",0,part.capacity,part.charge,100,func(v): part.charge = v)
@@ -986,6 +1044,14 @@ func open_properties() -> void:
 		property_number("Deslocamento",-1,1,part.bias,0.01,func(v): part.bias = v)
 	if part.kind == "speed_sensor":
 		property_number("Velocidade a 100% (m/s)",0.1,20,part.gain,0.1,func(v): part.gain = v)
+	if part.kind == "planetary":
+		property_number("Dentes do sol",8,48,part.sun_teeth,1,func(v): part.sun_teeth = int(v); part.ring_teeth = maxi(part.ring_teeth,part.sun_teeth+8))
+		property_number("Dentes da coroa",16,120,part.ring_teeth,1,func(v): part.ring_teeth = maxi(int(v),part.sun_teeth+8))
+	if part.kind == "differential":
+		property_number("Viés esquerda/direita",-1,1,part.diff_bias,0.05,func(v): part.diff_bias = v)
+	if part.kind == "servo":
+		property_number("Ângulo máximo (°)",5,170,part.servo_range,1,func(v): part.servo_range = v)
+		property_number("Torque máximo (N·m)",1,150,part.servo_torque,1,func(v): part.servo_torque = v)
 	if part.kind == "gearbox":
 		property_number("Relação saída/entrada",-4,4,part.gear_ratio,0.05,func(v): part.gear_ratio = v)
 	if part.kind == "camera":
@@ -1410,3 +1476,45 @@ func fluid_demo() -> void:
 	pump.flow_limit = 0.2
 	cylinder.thrust = 120
 	message("Exemplo: simule e mova o canal 1 para acionar o cilindro.")
+
+func snap_on_face(point: Vector3,normal: Vector3,extent: float) -> Vector3:
+	var snapped := point
+	if snap_step>0:
+		snapped = point.snapped(Vector3.ONE*snap_step)
+		snapped -= normal*(snapped-point).dot(normal)
+	return snapped+normal*(extent+0.002)
+
+func open_snap_settings() -> void:
+	property_dialog.title = "Encaixe e construção"
+	for node in property_box.get_children():
+		property_box.remove_child(node)
+		node.queue_free()
+	property_toggle("Colocar peças sobre superfícies",surface_place,func(v): surface_place = v)
+	property_number("Passo da grade (m, 0 = livre)",0,1,snap_step,0.05,func(v): snap_step = v)
+	property_dialog.popup_centered()
+
+func update_servo_joints() -> void:
+	for entry in servo_joints:
+		if not parts.has(entry.a) or not parts.has(entry.b):
+			continue
+		var a = parts[entry.a]
+		var b = parts[entry.b]
+		var axis: Vector3 = a.global_basis.y.normalized()
+		var origin: Vector3 = a.global_basis.x.normalized()
+		var reference: Vector3 = b.global_basis*entry.reference
+		reference = (reference-axis*reference.dot(axis)).normalized()
+		if reference.length_squared()<0.01:
+			continue
+		var actual := origin.signed_angle_to(reference,axis)
+		a.servo_measured = actual
+		a.servo_angle = actual
+		if a.power<=0 or not a.enabled:
+			continue
+		var relative: float = (b.angular_velocity-a.angular_velocity).dot(axis)
+		var error := wrapf(float(a.servo_target)-actual,-PI,PI)
+		var limit: float = a.servo_torque*clampf(a.power,0,1)
+		var torque := clampf(error*24.0-relative*3.0,-limit,limit)
+		if not b.freeze:
+			b.apply_torque(axis*torque)
+		if not a.freeze:
+			a.apply_torque(-axis*torque)

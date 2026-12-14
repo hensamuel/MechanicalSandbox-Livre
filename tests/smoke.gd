@@ -148,5 +148,52 @@ func run() -> void:
 	await physics_frame
 	await physics_frame
 	ok = check(counter.pulse_count==2,"segundo pulso") and ok
+	world.clear_world()
+	var cell = world.spawn("battery",Vector3(-6,2,0))
+	var m1 = world.spawn("motor",Vector3(-4,2,0))
+	var m2 = world.spawn("motor",Vector3(-4,2,2))
+	var planetary = world.spawn("planetary",Vector3(-2,2,0))
+	var differential = world.spawn("differential",Vector3(0,2,0))
+	var l = world.spawn("axle",Vector3(2,2,0))
+	var r = world.spawn("axle",Vector3(4,2,0))
+	world.network.connect_parts(cell,m1,"wire")
+	world.network.connect_parts(cell,m2,"wire")
+	world.network.connect_parts(m1,planetary,"shaft")
+	world.network.connect_parts(m2,planetary,"planet_ring")
+	world.network.connect_parts(planetary,differential,"shaft")
+	world.network.connect_parts(differential,l,"diff_left")
+	world.network.connect_parts(differential,r,"diff_right")
+	m2.target_rpm = 40.0
+	differential.diff_bias = 0.5
+	world.toggle_run()
+	await physics_frame
+	await physics_frame
+	ok = check(is_equal_approx(planetary.rpm,60.0),"planetária com duas entradas") and ok
+	ok = check(is_equal_approx(l.rpm,90.0) and is_equal_approx(r.rpm,30.0),"diferencial conserva média") and ok
+	ok = check(not world.network.connect_parts(l,planetary,"planet_ring").is_empty(),"porta ocupada") and ok
+	world.toggle_run()
+	world.clear_world()
+	var power_cell = world.spawn("battery",Vector3(-3,2,0))
+	var servo = world.spawn("servo",Vector3(0,2,0))
+	var arm = world.spawn("beam",Vector3(0.7,2.49,0))
+	arm.gravity_scale = 0
+	world.network.connect_parts(power_cell,servo,"wire")
+	world.network.connect_parts(servo,arm,"servo_joint")
+	servo.servo_range = 60
+	servo.servo_torque = 40
+	world.toggle_run()
+	for i in 35:
+		await physics_frame
+	ok = check(world.servo_joints.size()==1 and absf(servo.servo_measured)>0.05,"servo movimenta corpo físico") and ok
+	world.toggle_run()
+	world.snap_step = 0.25
+	var snap_point: Vector3 = world.snap_on_face(Vector3(0.31,1.1,0.61),Vector3.UP,0.5)
+	ok = check(is_equal_approx(snap_point.y,1.602) and is_equal_approx(snap_point.x,0.25),"encaixe na face") and ok
+	arm.finish_color = "ab83db"
+	arm.surface_friction = 0.4
+	arm.apply_surface()
+	var mechanical_state: Dictionary = world.world_data()
+	world.restore_world(mechanical_state)
+	ok = check(world.parts[3].finish_color=="ab83db" and is_equal_approx(world.parts[3].physics_material_override.friction,0.4),"superfície persistente") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

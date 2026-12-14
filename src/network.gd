@@ -3,7 +3,7 @@ extends RefCounted
 ## Cada componente tem no máximo uma entrada de transmissão. Ciclos são rejeitados.
 const Catalog = preload("res://src/catalog.gd")
 const Fluids = preload("res://src/fluid_network.gd")
-const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft"]
+const DRIVE = ["gear", "belt", "cross_belt", "chain", "shaft", "planet_ring", "diff_left", "diff_right"]
 var links: Array[Dictionary] = []
 
 func connect_parts(a, b, kind: String) -> String:
@@ -22,9 +22,15 @@ func connect_parts(a, b, kind: String) -> String:
 			return "Transmissão: motor/engrenagem → engrenagem/hélice."
 		if kind == "gear" and (not a.kind in ["gear","sprocket"] or not b.kind in ["gear","sprocket"]):
 			return "Engrenamento: duas engrenagens."
+		if kind == "planet_ring" and b.kind != "planetary":
+			return "Entrada de coroa: destino deve ser planetário."
+		if kind in ["diff_left","diff_right"] and a.kind != "differential":
+			return "Saída lateral: origem deve ser diferencial."
 		for edge in links:
-			if edge.kind in DRIVE and edge.b == b.uid:
-				return "Esta peça já tem uma entrada mecânica."
+			if edge.kind in DRIVE and edge.b == b.uid and (edge.kind=="planet_ring")==(kind=="planet_ring"):
+				return "Esta porta já tem uma entrada mecânica."
+			if kind in ["diff_left","diff_right"] and edge.a==a.uid and edge.kind==kind:
+				return "Esta saída do diferencial já está conectada."
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
@@ -35,6 +41,12 @@ func connect_parts(a, b, kind: String) -> String:
 		for edge in links:
 			if edge.kind == "signal" and edge.b == b.uid and not b.kind in ["logic","signal_math"]:
 				return "Este componente já tem uma entrada de sinal."
+	elif kind == "servo_joint":
+		if a.kind != "servo":
+			return "Origem deve ser um servo."
+		for edge in links:
+			if edge.kind == "servo_joint" and (edge.a==a.uid or edge.b==b.uid):
+				return "Servo ou peça já possui articulação acionada."
 	elif kind in ["hose","fluid_actuator"]:
 		var error := Fluids.validate(a,b,kind,links)
 		if not error.is_empty():
@@ -146,6 +158,8 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 
 func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels: Array = [0.0,0.0,0.0,0.0]) -> void:
 	var incoming := {}
+	var ring_inputs := {}
+	var diff_outputs := {}
 	var powered := {}
 	var wires := {}
 	var inputs := {}
@@ -154,8 +168,14 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			if not wires.has(edge.b):
 				wires[edge.b] = []
 			wires[edge.b].append(edge.a)
+		elif edge.kind == "planet_ring":
+			ring_inputs[edge.b] = edge
 		elif edge.kind in DRIVE:
 			incoming[edge.b] = edge
+			if edge.kind in ["diff_left","diff_right"]:
+				if not diff_outputs.has(edge.a):
+					diff_outputs[edge.a] = {}
+				diff_outputs[edge.a][edge.kind] = edge.b
 		elif edge.kind == "signal":
 			if not inputs.has(edge.b):
 				inputs[edge.b] = []
@@ -239,7 +259,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	Fluids.solve(parts,links,delta,running)
 	var memo := {}
 	for id in parts:
-		parts[id].rpm = speed(id, parts, incoming, powered, memo)
+		parts[id].rpm = speed(id, parts, incoming, powered, memo, ring_inputs, diff_outputs)
 	for part in parts.values():
 		if part.kind == "track":
 			part.track_speed = part.rpm*TAU/60.0*0.31*part.scale_factor
@@ -255,7 +275,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 		if part.kind == "thruster" and not part.freeze:
 			part.apply_central_force(part.global_basis.y.normalized()*part.live_input*part.power*part.thrust)
 		if part.kind == "servo" and part.power > 0:
-			part.servo_angle = move_toward(part.servo_angle,part.live_input*PI/2.0,delta*4.0)
+			part.servo_target = part.live_input*deg_to_rad(part.servo_range)
+			part.servo_angle = move_toward(part.servo_angle,part.servo_target,delta*4.0)
 		if part.kind == "sensor":
 			var origin: Vector3 = part.global_position
 			var query := PhysicsRayQueryParameters3D.create(origin,origin+part.global_basis.z*20.0)
@@ -300,7 +321,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				if not b.freeze:
 					b.apply_central_force(-force)
 
-func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary, memo: Dictionary) -> float:
+func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary, memo: Dictionary, ring_inputs: Dictionary = {}, diff_outputs: Dictionary = {}) -> float:
 	if memo.has(id):
 		return memo[id]
 	var part = parts[id]
@@ -310,7 +331,10 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 	elif incoming.has(id):
 		var edge: Dictionary = incoming[id]
 		var source = parts[edge.a]
-		value = speed(edge.a,parts,incoming,powered,memo)
+		value = speed(edge.a,parts,incoming,powered,memo,ring_inputs,diff_outputs)
+		if edge.kind in ["diff_left","diff_right"]:
+			var offset: float = differential_offset(source,parts,diff_outputs,value)
+			value += offset if edge.kind=="diff_left" else -offset
 		if edge.kind in ["gear","belt","cross_belt","chain"] and source.kind in ["gear","sprocket","pulley"] and part.kind in ["gear","sprocket","pulley"]:
 			var source_radius: float = (0.4 if source.kind == "pulley" else Catalog.radius(source.teeth))*source.scale_factor
 			var target_radius: float = (0.4 if part.kind == "pulley" else Catalog.radius(part.teeth))*part.scale_factor
@@ -323,6 +347,11 @@ func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary
 			value *= 1.0-clampf(absf(part.live_input),0,1)
 		if part.kind == "clutch" and (not part.enabled or absf(part.live_input)<0.1):
 			value = 0.0
+	if part.kind == "planetary":
+		part.sun_rpm = value
+		var ring_edge: Dictionary = ring_inputs.get(id,{})
+		part.ring_rpm = speed(ring_edge.a,parts,incoming,powered,memo,ring_inputs,diff_outputs) if not ring_edge.is_empty() else 0.0
+		value = (part.sun_rpm*part.sun_teeth+part.ring_rpm*part.ring_teeth)/float(part.sun_teeth+part.ring_teeth)
 	if part.kind == "flywheel":
 		value = move_toward(part.previous_rpm,value,1.67)
 	memo[id] = value
@@ -359,3 +388,17 @@ func apply_track_force(part) -> void:
 	part.apply_force(force,hit.position-origin)
 	if hit.collider is RigidBody3D and not hit.collider.freeze:
 		hit.collider.apply_force(-force,hit.position-hit.collider.global_position)
+
+func differential_offset(part,parts: Dictionary,outputs: Dictionary,input_rpm: float) -> float:
+	# Cinemática: média das duas saídas = entrada. Bias manual soma/subtrai.
+	# Quando há duas rodas livres, usa diferença medida de rotação como realimentação.
+	var ports: Dictionary = outputs.get(part.uid,{})
+	var bias: float = clampf(part.diff_bias,-1,1)
+	if ports.has("diff_left") and ports.has("diff_right"):
+		var left = parts[ports.diff_left]
+		var right = parts[ports.diff_right]
+		if left.kind=="wheel" and right.kind=="wheel" and not left.freeze and not right.freeze:
+			var left_rpm: float = left.angular_velocity.dot(left.global_basis.z)*60.0/TAU
+			var right_rpm: float = right.angular_velocity.dot(right.global_basis.z)*60.0/TAU
+			bias = clampf(bias+(left_rpm-right_rpm)/maxf(absf(input_rpm)*2.0,1.0)*0.5,-1,1)
+	return absf(input_rpm)*bias

@@ -29,6 +29,22 @@ var current_limit := 5.0
 var amps := 0.0
 var previous_rpm := 0.0
 var gear_ratio := 0.5
+var sun_teeth := 12
+var ring_teeth := 36
+var diff_bias := 0.0
+var servo_range := 90.0
+var servo_torque := 30.0
+var servo_target := 0.0
+var servo_measured := 0.0
+var finish_color := ""
+var surface_friction := 0.8
+var surface_bounce := 0.0
+var planet_carrier: Node3D
+var planet_sun: Node3D
+var planet_gears: Array[Node3D] = []
+var planet_ring: Node3D
+var sun_rpm := 0.0
+var ring_rpm := 0.0
 var pressure := 0.0
 var pressure_limit := 600.0
 var flow_limit := 0.12
@@ -73,7 +89,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var data: Dictionary = Catalog.ITEMS[kind]
 	var size: Vector3 = data.size
 	mass = data.mass
-	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode"]
+	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary"]
 	if kind in ["air_tank","compressor","pneumatic"]:
 		fluid_medium = "air"
 		pressure_limit = 300.0
@@ -141,6 +157,42 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			Catalog.box(self,Vector3(0.23,0.035,0.20),Color("#293741"),Vector3(0,size.y/2+0.02,0))
 			for x in [-0.15,0.15]:
 				Catalog.box(self,Vector3(0.06,0.035,0.1),Color("#d4bc81"),Vector3(x,size.y/2+0.02,0.16))
+		"differential":
+			Catalog.box(self,Vector3(0.64,0.52,0.62),data.color)
+			var housing := Catalog.cylinder(self,0.25,0.9,Color("#59636d"))
+			housing.rotation.z = PI/2
+			for x in [-0.49,0.49]:
+				var shaft := Catalog.cylinder(self,0.10,0.22,Color("#c7d1d8"))
+				shaft.rotation.z = PI/2
+				shaft.position.x = x
+			Catalog.cylinder(spin,0.12,0.22,Color("#c7d1d8")).position.y = 0.32
+			Catalog.box(spin,Vector3(0.23,0.04,0.06),Color("#e9bc70"),Vector3(0,0.45,0))
+		"planetary":
+			Catalog.cylinder(self,0.44,0.14,data.color).position.y = -0.12
+			planet_ring = Node3D.new()
+			add_child(planet_ring)
+			var ring_mesh := TorusMesh.new()
+			ring_mesh.inner_radius = 0.36
+			ring_mesh.outer_radius = 0.45
+			ring_mesh.rings = 32
+			ring_mesh.ring_segments = 8
+			var rim := MeshInstance3D.new()
+			rim.mesh = ring_mesh
+			rim.material_override = Catalog.material(Color("#59636d"))
+			planet_ring.add_child(rim)
+			planet_sun = Node3D.new()
+			add_child(planet_sun)
+			Catalog.cylinder(planet_sun,0.12,0.25,Color("#e1b168"))
+			Catalog.box(planet_sun,Vector3(0.18,0.04,0.045),Color("#394450"),Vector3(0,0.14,0))
+			planet_carrier = spin
+			for i in 3:
+				var planet := Node3D.new()
+				var angle := TAU*float(i)/3.0
+				planet.position = Vector3(cos(angle)*0.24,0,sin(angle)*0.24)
+				planet_carrier.add_child(planet)
+				Catalog.cylinder(planet,0.115,0.19,Color("#b4c0c9"))
+				Catalog.box(planet,Vector3(0.17,0.04,0.04),Color("#59636d"),Vector3(0,0.11,0))
+				planet_gears.append(planet)
 		"gearbox":
 			Catalog.box(self,size,data.color)
 			Catalog.box(self,Vector3(0.63,0.08,0.63),Color("#4c555f"),Vector3(0,0.3,0))
@@ -279,6 +331,13 @@ func set_running(active: bool) -> void:
 func animate(delta: float) -> void:
 	if kind == "servo":
 		spin.rotation.y = servo_angle
+	elif kind == "planetary":
+		planet_sun.rotate_y(sun_rpm*TAU/60.0*delta)
+		planet_ring.rotate_y(ring_rpm*TAU/60.0*delta)
+		planet_carrier.rotate_y(rpm*TAU/60.0*delta)
+		var planet_rpm: float = -(sun_rpm-rpm)*float(sun_teeth)/maxf(1.0,float(ring_teeth-sun_teeth)*0.5)
+		for planet in planet_gears:
+			planet.rotate_y(planet_rpm*TAU/60.0*delta)
 	elif kind == "track":
 		track_phase = fposmod(track_phase+track_speed*delta/maxf(scale_factor,0.1),2.4+TAU*0.31)
 		update_track_mesh()
@@ -334,7 +393,9 @@ func serialize() -> Dictionary:
 		"control_value":control_value if kind != "button" else control_rest, "control_min":control_min,
 		"control_max":control_max, "control_rest":control_rest, "control_return":control_return,
 		"control_invert":control_invert, "threshold":threshold, "gain":gain, "bias":bias,
-		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "pressure_limit":pressure_limit, "flow_limit":flow_limit,
+		"camera_fov":camera_fov, "camera_tilt":camera_tilt, "gear_ratio":gear_ratio, "sun_teeth":sun_teeth, "ring_teeth":ring_teeth,
+		"diff_bias":diff_bias, "servo_range":servo_range, "servo_torque":servo_torque,
+		"finish_color":finish_color, "friction":surface_friction, "bounce":surface_bounce, "pressure_limit":pressure_limit, "flow_limit":flow_limit,
 		"fluid_volume":fluid_volume, "fluid_capacity":fluid_capacity, "fluid_medium":fluid_medium,
 		"stroke":stroke, "piston_area":piston_area, "extension":extension,
 		"duty":duty, "count_limit":count_limit, "current_limit":current_limit, "mass":mass, "scale":scale_factor, "p":[position.x,position.y,position.z],
@@ -365,3 +426,32 @@ func update_track_mesh() -> void:
 			pos = Vector3(0,-cos(theta)*radius,-0.6-sin(theta)*radius)
 			angle = PI+theta
 		track_treads.multimesh.set_instance_transform(i,Transform3D(Basis(Vector3.RIGHT,angle),pos))
+
+func apply_surface() -> void:
+	var material := PhysicsMaterial.new()
+	material.friction = surface_friction
+	material.bounce = surface_bounce
+	physics_material_override = material
+	if not finish_color.is_empty() and Color.html_is_valid(finish_color):
+		var color := Color.html(finish_color)
+		for child in get_children():
+			paint_meshes(child,color)
+
+func paint_meshes(node: Node,color: Color) -> void:
+	if node == highlight or node == spin or node == camera_node:
+		return
+	if node is MeshInstance3D and node.material_override is StandardMaterial3D:
+		var material: StandardMaterial3D = node.material_override.duplicate()
+		material.albedo_color = color
+		node.material_override = material
+	for child in node.get_children():
+		paint_meshes(child,color)
+
+func placement_half(normal: Vector3) -> float:
+	var shape: Shape3D = shape_node.shape
+	var axis := (global_basis*shape_node.basis).transposed()*normal
+	if shape is BoxShape3D:
+		return axis.abs().dot(shape.size*0.5)
+	if shape is CylinderShape3D:
+		return absf(axis.y)*shape.height*0.5+Vector2(axis.x,axis.z).length()*shape.radius
+	return 0.5
