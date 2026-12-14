@@ -608,5 +608,46 @@ func run() -> void:
 	world.set_cpu_profile(0)
 	world.update_safe_layout()
 	ok = check(world.safe_top.offset_left>=24 and world.safe_bottom.offset_right<=-24,"margens de interface") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var Portable23 = preload("res://src/portable_save.gd")
+	var p23 = world.spawn("block",Vector3(2,3,4))
+	world.select_part(p23)
+	var raw23: String = Portable23.encode(world.world_data(),"world")
+	var decoded23: Dictionary = Portable23.decode(raw23)
+	ok = check(decoded23.error.is_empty() and decoded23.data.parts.size()==1,"pacote portátil com checksum") and ok
+	var bad23: Dictionary = JSON.parse_string(raw23)
+	bad23.payload += " "
+	ok = check(not Portable23.decode(JSON.stringify(bad23)).error.is_empty(),"checksum rejeita alteração") and ok
+	var invalid23: Dictionary = world.world_data()
+	invalid23.parts[0].p = ["x",0,0]
+	world.restore_world(invalid23)
+	ok = check(world.parts.size()==1 and world.parts[1].position==Vector3(2,3,4),"arquivo inválido preserva oficina") and ok
+	var assembly23: Dictionary = Portable23.decode(Portable23.encode(world.assembly_data(),"assembly"))
+	world.insert_assembly_data(assembly23.data)
+	ok = check(world.parts.size()==2,"importação de montagem com remapeamento") and ok
+	var path23 := "user://teste-portatil-23.msl"
+	if FileAccess.file_exists(path23):
+		DirAccess.remove_absolute(path23)
+	ok = check(Portable23.write_new(path23,raw23) and not Portable23.write_new(path23,raw23),"escrita protegida contra sobrescrita") and ok
+	DirAccess.remove_absolute(path23)
+	world.clear_world()
+	world.wide_valley = true
+	world.set_terrain(4)
+	ok = check(world.valley.scenery_specs.size()>world.valley.scenery.size(),"cenário distante descarregado") and ok
+	var prop23: String = ""
+	for key23 in world.valley.scenery_specs:
+		if not world.valley.scenery.has(key23):
+			prop23 = key23
+			break
+	if not prop23.is_empty():
+		var spec23: Dictionary = world.valley.scenery_specs[prop23]
+		world.valley.update_stream([Vector3(spec23.x,0,spec23.z)],2)
+		ok = check(world.valley.scenery.has(prop23),"objeto de cenário carregado por setor") and ok
+		world.valley.damage_prop(prop23,1.0)
+		world.valley.update_stream([Vector3.ZERO],2)
+		world.valley.update_stream([Vector3(spec23.x,0,spec23.z)],2)
+		ok = check(not world.valley.scenery.has(prop23),"objeto destruído não reaparece") and ok
+	ok = check(world.frame_p95()>=0 and world.valley.last_install_usec>=0,"métricas de diagnóstico") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

@@ -6,6 +6,7 @@ const ControlPanel = preload("res://src/control_panel.gd")
 const TouchControls = preload("res://src/touch_controls.gd")
 const LinkVisual = preload("res://src/link_visual.gd")
 const Recovery = preload("res://src/recovery.gd")
+const PortableSave = preload("res://src/portable_save.gd")
 const TransformGizmo = preload("res://src/transform_gizmo.gd")
 const Diagnostics = preload("res://src/diagnostics.gd")
 const TestTerrain = preload("res://src/test_terrain.gd")
@@ -146,6 +147,16 @@ var safe_top: PanelContainer
 var safe_bottom: VBoxContainer
 var ui_root: Control
 var safe_timer := 0.0
+var transfer_dialog: AcceptDialog
+var transfer_text: TextEdit
+var transfer_status: Label
+var transfer_file: FileDialog
+var transfer_pending := {}
+var frame_times: Array[float] = []
+var last_physics_usec := 0
+var physics_average_usec := 0.0
+var link_signature := 0
+var last_link_render_valid := false
 var dynamic_water := false
 var water_tick := 0.0
 var collision_timer := 0.0
@@ -357,7 +368,7 @@ func make_ui() -> void:
 	play_button = button(top,"▶ Simular",toggle_run)
 	add_menu(top,"Oficina",[
 		["Salvar mundo",open_library.bind("save")],["Abrir mundo",open_library.bind("load")],
-		["Inserir montagem",open_library.bind("assembly_load")],["Recuperação",open_recovery],
+		["Inserir montagem",open_library.bind("assembly_load")],["Compartilhar / importar",open_transfer],["Recuperação",open_recovery],
 		["Exemplos",open_examples],["Limpar mundo",confirm_clear],["Tela inicial",open_home]])
 	button(top,"Reset",reset_run)
 	add_menu(top,"Vista",[
@@ -451,6 +462,7 @@ func make_ui() -> void:
 	grab_button = button(camera_row,"Segurar",toggle_grab)
 	button(camera_row,"Lanterna",toggle_flashlight)
 	setup_dialogs(root)
+	setup_transfer(root)
 	setup_control_dialogs(root)
 	recovery_confirm = ConfirmationDialog.new()
 	recovery_confirm.title = "Recuperar oficina"
@@ -565,7 +577,7 @@ func update_camera() -> void:
 		camera.look_at(target)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if home_panel.visible or catalog_dialog.visible:
+	if modal_blocked or home_panel.visible or catalog_dialog.visible or transfer_dialog.visible or transfer_file.visible:
 		return
 	if handle_gizmo_input(event):
 		return
@@ -801,6 +813,7 @@ func toggle_run() -> void:
 	message("Simulação ativa." if running else "Simulação pausada.")
 
 func _physics_process(delta: float) -> void:
+	var physics_started := Time.get_ticks_usec()
 	if terrain_mode==4 and is_instance_valid(valley):
 		collision_timer += delta
 		if collision_timer>=0.2:
@@ -844,8 +857,13 @@ func _physics_process(delta: float) -> void:
 				var depth := clampf(1.0-float(part.position.y),0,1)
 				var buoyancy: float = 20.0 if part.kind == "float" else 3.0
 				part.apply_central_force(Vector3.UP*depth*buoyancy*part.scale_factor-part.linear_velocity*depth*2.0)
+	last_physics_usec = Time.get_ticks_usec()-physics_started
+	physics_average_usec = lerpf(physics_average_usec,float(last_physics_usec),0.08)
 
 func _process(delta: float) -> void:
+	frame_times.append(delta*1000.0)
+	if frame_times.size()>120:
+		frame_times.pop_front()
 	safe_timer += delta
 	if safe_timer>=1:
 		safe_timer = 0
@@ -871,7 +889,7 @@ func _process(delta: float) -> void:
 		recovery_timer = 0.0
 		if recovery_dirty and not running:
 			write_recovery()
-	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible or recovery_confirm.visible or examples_dialog.visible or diagnostics_dialog.visible or clear_confirm.visible or catalog_dialog.visible or home_panel.visible
+	var modal_open := property_dialog.visible or panel_dialog.visible or library_dialog.visible or manual_dialog.visible or recovery_confirm.visible or examples_dialog.visible or diagnostics_dialog.visible or clear_confirm.visible or catalog_dialog.visible or home_panel.visible or transfer_dialog.visible or transfer_file.visible
 	if modal_open and not touch_panel.blocked:
 		touch_panel.release_all()
 		hide_ghost()
@@ -882,7 +900,7 @@ func _process(delta: float) -> void:
 	modal_blocked = modal_open
 	if camera_mode == 1:
 		var movement := camera_move
-		if not property_dialog.visible and not panel_dialog.visible and not library_dialog.visible and not manual_dialog.visible:
+		if not modal_open:
 			movement += Vector3(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_E))-float(Input.is_physical_key_pressed(KEY_Q)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 		if movement.length_squared() > 0.0:
 			free_position += camera.global_basis * movement.normalized() * camera_speed * delta
@@ -905,6 +923,11 @@ func _process(delta: float) -> void:
 	link_timer += delta
 	if show_links and link_timer >= 1.0/(15.0 if performance_mode==0 else 30.0):
 		link_timer = 0.0
+		var signature := link_state_signature()
+		if not running and last_link_render_valid and signature==link_signature:
+			return
+		link_signature = signature
+		last_link_render_valid = true
 		line_mesh.clear_surfaces()
 		if not network.links.is_empty():
 			line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
@@ -960,28 +983,26 @@ func world_data() -> Dictionary:
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
-	var file := FileAccess.open(path,FileAccess.WRITE)
-	if file == null:
-		message("Não foi possível salvar.")
+	if not PortableSave.write_new(path,JSON.stringify(world_data())):
+		message("Não foi possível salvar. Arquivo existente ou erro de escrita.")
 		return
-	file.store_string(JSON.stringify(world_data()))
-	file.close()
 	message("Oficina salva no dispositivo.")
 
 func load_world(path: String = SAVE_PATH) -> void:
 	if not FileAccess.file_exists(path):
 		message("Nenhuma oficina salva.")
 		return
-	var file := FileAccess.open(path,FileAccess.READ)
-	if file == null:
-		message("Não foi possível abrir.")
+	var result := PortableSave.read_text(path)
+	if not result.error.is_empty():
+		message(result.error)
 		return
-	var data = JSON.parse_string(file.get_as_text())
+	var data = JSON.parse_string(result.text)
 	restore_world(data)
 
 func restore_world(data) -> void:
-	if not data is Dictionary or data.get("version") != 1 or not data.get("parts") is Array or not data.get("links") is Array:
-		message("Arquivo inválido.")
+	var validation := PortableSave.validate(data)
+	if not validation.is_empty():
+		message(validation)
 		return
 	if data.parts.size() > MAX_PARTS:
 		message("Arquivo excede o limite de peças.")
@@ -1025,6 +1046,9 @@ func restore_world(data) -> void:
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
 		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
+	var view_free = view.get("free",[])
+	if view_free is Array and view_free.size()==3:
+		free_position = Vector3(float(view_free[0]),float(view_free[1]),float(view_free[2]))
 	yaw = float(view.get("yaw",0.65))
 	pitch = clampf(float(view.get("pitch",0.72)),-1.45,1.45)
 	distance = clampf(float(view.get("distance",13)),1.5,(220 if wide_valley else 140) if terrain_mode==4 else 60)
@@ -1607,24 +1631,27 @@ func save_assembly(path: String) -> void:
 	var data := assembly_data()
 	if data.is_empty():
 		return
-	var file := FileAccess.open(path,FileAccess.WRITE)
-	if file == null:
-		message("Falha ao salvar montagem.")
+	if not PortableSave.write_new(path,JSON.stringify(data)):
+		message("Falha ao salvar montagem; arquivo existente ou erro de escrita.")
 		return
-	file.store_string(JSON.stringify(data))
-	file.close()
 	message("Montagem conectada salva.")
 
 func insert_assembly(path: String) -> void:
 	if running:
 		message("Pause para inserir uma montagem.")
 		return
-	var file := FileAccess.open(path,FileAccess.READ)
-	if file == null:
+	var result := PortableSave.read_text(path)
+	if not result.error.is_empty():
+		message(result.error)
 		return
-	var data = JSON.parse_string(file.get_as_text())
-	if not data is Dictionary or not data.get("parts") is Array or not data.get("links") is Array:
-		message("Montagem inválida.")
+	insert_assembly_data(JSON.parse_string(result.text))
+
+func insert_assembly_data(data) -> void:
+	if running:
+		return
+	var error := PortableSave.validate(data)
+	if not error.is_empty():
+		message(error)
 		return
 	if parts.size()+data.parts.size() > MAX_PARTS or data.parts.is_empty():
 		message("Limite de peças ou montagem vazia.")
@@ -2278,6 +2305,7 @@ func set_performance(mode: int) -> void:
 	links_visual.visible = show_links
 	if not show_links:
 		line_mesh.clear_surfaces()
+		last_link_render_valid = false
 	link_timer = 1.0
 
 func open_performance() -> void:
@@ -2534,10 +2562,15 @@ func refresh_diagnostics() -> void:
 		lines.append("Nenhum aviso estrutural detectado.")
 	if is_instance_valid(valley):
 		lines.append("CPU: %d lógicos | último lote: %d workers, %d setores, %.2f ms de cálculo" % [OS.get_processor_count(),valley.last_batch_workers,valley.last_batch_count,valley.last_batch_usec/1000.0])
-		lines.append("Setores carregados: %d/%d" % [valley.sector_count,valley.total_sectors])
+		lines.append("Integração do último lote: %.2f ms" % (valley.last_install_usec/1000.0))
+		lines.append("Setores carregados: %d/%d | cenário: %d/%d objetos" % [valley.sector_count,valley.total_sectors,valley.scenery.size(),valley.scenery_specs.size()])
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 		if dynamic_water:
 			lines.append("Água em escavações: %.1f m³ | Células: %d/2048" % [valley.flood.volume(),valley.flood.cells.size()])
+	lines.append("")
+	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
+	lines.append("Memória estática Godot: %.1f MiB" % (Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0))
+	lines.append("Objetos: %d | draw calls: %d" % [int(Performance.get_monitor(Performance.OBJECT_COUNT)),int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
 	diagnostics_label.text = "\n".join(lines)
 
 func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flood_state = {}) -> void:
@@ -3390,3 +3423,150 @@ func update_safe_layout() -> void:
 	touch_panel.offset_right = -right
 	touch_panel.offset_top = top+70
 	touch_panel.offset_bottom = -bottom-160
+
+func link_state_signature() -> int:
+	var value := hash(network.links)
+	for edge in network.links:
+		if parts.has(edge.a) and parts.has(edge.b):
+			var a = parts[edge.a]
+			var b = parts[edge.b]
+			value = hash([value,a.global_transform,b.global_transform,a.scale_factor,b.scale_factor,a.teeth,b.teeth])
+	return value
+
+func frame_p95() -> float:
+	if frame_times.is_empty():
+		return 0.0
+	var sorted := frame_times.duplicate()
+	sorted.sort()
+	return sorted[clampi(ceili(sorted.size()*0.95)-1,0,sorted.size()-1)]
+
+func setup_transfer(root: Control) -> void:
+	transfer_dialog = AcceptDialog.new()
+	transfer_dialog.title = "Compartilhar criações"
+	transfer_dialog.min_size = Vector2i(540,340)
+	root.add_child(transfer_dialog)
+	var column := VBoxContainer.new()
+	transfer_dialog.add_child(column)
+	var explain := Label.new()
+	explain.text = "Pacote offline: mundo completo ou montagem selecionada. Copie o texto ou salve um arquivo .msl. Importe apenas criações de pessoas de confiança."
+	explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(explain)
+	var actions := HBoxContainer.new()
+	column.add_child(actions)
+	button(actions,"Gerar mundo",prepare_transfer.bind("world"))
+	button(actions,"Gerar montagem",prepare_transfer.bind("assembly"))
+	button(actions,"Copiar",copy_transfer)
+	button(actions,"Colar",paste_transfer)
+	transfer_text = TextEdit.new()
+	transfer_text.custom_minimum_size = Vector2(500,130)
+	transfer_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	transfer_text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	column.add_child(transfer_text)
+	var files := HBoxContainer.new()
+	column.add_child(files)
+	button(files,"Salvar .msl",choose_transfer_file.bind(true))
+	button(files,"Abrir .msl",choose_transfer_file.bind(false))
+	button(files,"Validar / importar",validate_transfer)
+	transfer_status = Label.new()
+	transfer_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(transfer_status)
+	transfer_file = FileDialog.new()
+	transfer_file.access = FileDialog.ACCESS_FILESYSTEM
+	transfer_file.use_native_dialog = true
+	transfer_file.add_filter("*.msl","Pacote MechanicalSandbox")
+	transfer_file.file_selected.connect(transfer_file_selected)
+	root.add_child(transfer_file)
+	var confirm := ConfirmationDialog.new()
+	confirm.name = "ConfirmarImportacao"
+	confirm.title = "Importar criação"
+	confirm.dialog_text = "Importar o pacote validado? Um mundo substituirá a oficina atual; uma montagem será adicionada."
+	root.add_child(confirm)
+	confirm.confirmed.connect(apply_transfer)
+
+func open_transfer() -> void:
+	if running:
+		message("Pause a simulação antes de compartilhar.")
+		return
+	transfer_pending.clear()
+	transfer_status.text = "Gere um pacote ou cole o conteúdo recebido."
+	transfer_dialog.popup_centered()
+
+func prepare_transfer(kind: String) -> void:
+	var data := world_data() if kind=="world" else assembly_data()
+	if data.is_empty():
+		transfer_status.text = "Selecione uma peça da montagem."
+		return
+	var raw := PortableSave.encode(data,kind)
+	if raw.to_utf8_buffer().size()>PortableSave.MAX_BYTES:
+		transfer_status.text = "Pacote excede 4 MiB."
+		return
+	transfer_text.text = raw
+	transfer_status.text = "Pacote gerado: %d peças, %d conexões, %.1f KiB." % [data.parts.size(),data.links.size(),raw.to_utf8_buffer().size()/1024.0]
+
+func copy_transfer() -> void:
+	if transfer_text.text.is_empty():
+		return
+	if transfer_text.text.to_utf8_buffer().size()>524288:
+		transfer_status.text = "Pacote grande: prefira salvar arquivo."
+		return
+	DisplayServer.clipboard_set(transfer_text.text)
+	transfer_status.text = "Pacote copiado."
+
+func paste_transfer() -> void:
+	var raw := DisplayServer.clipboard_get()
+	if raw.to_utf8_buffer().size()>PortableSave.MAX_BYTES:
+		transfer_status.text = "Conteúdo muito grande."
+		return
+	transfer_text.text = raw
+	transfer_status.text = "Conteúdo recebido. Valide antes de importar."
+
+func choose_transfer_file(save: bool) -> void:
+	if save and transfer_text.text.is_empty():
+		transfer_status.text = "Gere um pacote primeiro."
+		return
+	transfer_file.file_mode = FileDialog.FILE_MODE_SAVE_FILE if save else FileDialog.FILE_MODE_OPEN_FILE
+	if save:
+		transfer_file.current_file = "criacao.msl"
+	transfer_file.popup_centered_ratio(0.8)
+
+func transfer_file_selected(path: String) -> void:
+	if transfer_file.file_mode==FileDialog.FILE_MODE_SAVE_FILE:
+		if not path.ends_with(".msl"):
+			path += ".msl"
+		var decoded := PortableSave.decode(transfer_text.text)
+		if not decoded.error.is_empty():
+			transfer_status.text = decoded.error
+			return
+		transfer_status.text = "Arquivo salvo." if PortableSave.write_new(path,transfer_text.text) else "Não foi possível salvar; use outro nome ou copie o texto."
+	else:
+		var result := PortableSave.read_text(path)
+		if not result.error.is_empty():
+			transfer_status.text = result.error
+			return
+		transfer_text.text = result.text
+		transfer_status.text = "Arquivo lido. Valide antes de importar."
+
+func validate_transfer() -> void:
+	var decoded := PortableSave.decode(transfer_text.text)
+	if not decoded.error.is_empty():
+		transfer_status.text = decoded.error
+		return
+	if decoded.kind=="assembly" and parts.size()+decoded.data.parts.size()>MAX_PARTS:
+		transfer_status.text = "A montagem excederia o limite de peças."
+		return
+	transfer_pending = decoded
+	transfer_status.text = "Válido: %d peças e %d conexões." % [decoded.data.parts.size(),decoded.data.links.size()]
+	var confirm: ConfirmationDialog = ui_root.get_node("ConfirmarImportacao")
+	confirm.popup_centered()
+
+func apply_transfer() -> void:
+	if transfer_pending.is_empty() or running:
+		return
+	var data: Dictionary = transfer_pending.data
+	if transfer_pending.kind=="world":
+		checkpoint()
+		restore_world(data)
+	else:
+		insert_assembly_data(data)
+	transfer_pending.clear()
+	transfer_dialog.hide()

@@ -15,6 +15,9 @@ const LAKE_LEVEL = -0.1
 const LANDMARKS = [Vector3(0,1,0),Vector3(-19,1,0),Vector3(18,1,0),Vector3(40,1,0),Vector3(64,1,25),Vector3(21,2,35),Vector3(62,1,-28)]
 const LABELS = ["Área de construção","Margem do rio","Entrada da caverna","Interior da caverna","Colinas","Mina volumétrica","Lago"]
 var scenery := {}
+var scenery_specs := {}
+var last_install_usec := 0
+var stream_changed := false
 var damage := {}
 var terrain_material: StandardMaterial3D
 var water_material: StandardMaterial3D
@@ -125,9 +128,11 @@ func build_batch(keys: Array) -> void:
 	var results := batch.calculate(keys,edits,workers)
 	last_batch_usec = Time.get_ticks_usec()-started
 	last_batch_count = keys.size()
+	var install_started := Time.get_ticks_usec()
 	for i in keys.size():
 		var key: Vector2i = keys[i]
 		install_sector(key.x,key.y,results[i])
+	last_install_usec = Time.get_ticks_usec()-install_started
 
 func install_sector(sx: int,sz: int,arrays: Array) -> void:
 	var mesh: ArrayMesh = null
@@ -215,15 +220,8 @@ func build_scenery() -> void:
 		var scale_value := rng.randf_range(0.7,1.5)
 		if float(damage.get(key,0))>=1:
 			continue
-		var y := surface_height(x,z)
-		var tree := i%3!=0
-		var size := Vector3(0.48,3.0,0.48)*scale_value if tree else Vector3(1.7,1.1,1.4)*scale_value
-		var body := solid(Vector3(x,y+size.y*0.5,z),size,Color("#796348") if tree else Color("#8e9188"))
-		body.set_meta("scenery_id",key)
-		body.set_meta("scenery_color",Color("#796348") if tree else Color("#8e9188"))
-		if tree:
-			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
-		scenery[key] = body
+		register_prop(key,x,z,scale_value,i%3!=0)
+	sync_scenery()
 
 func damage_prop(key: String,amount: float) -> Dictionary:
 	if not scenery.has(key):
@@ -235,6 +233,7 @@ func damage_prop(key: String,amount: float) -> Dictionary:
 	var body: StaticBody3D = scenery[key]
 	var result := {"position":body.global_position,"color":body.get_meta("scenery_color")}
 	scenery.erase(key)
+	scenery_specs.erase(key)
 	remove_child(body)
 	body.queue_free()
 	return result
@@ -406,6 +405,7 @@ func update_stream(points: Array,radius: int = 2,machines: Array = []) -> void:
 		if not sectors.has(key):
 			missing.append(key)
 	build_batch(missing)
+	var changed := not missing.is_empty()
 	for key in sectors.keys():
 		if retain.has(key):
 			continue
@@ -414,8 +414,11 @@ func update_stream(points: Array,radius: int = 2,machines: Array = []) -> void:
 		body.queue_free()
 		sectors.erase(key)
 		dirty.erase(key)
+		changed = true
 	sector_count = sectors.size()
-	if flood_enabled and is_instance_valid(flood):
+	if changed:
+		sync_scenery()
+	if changed and flood_enabled and is_instance_valid(flood):
 		flood.rebuild_visual(self)
 
 func build_outer_scenery() -> void:
@@ -428,15 +431,8 @@ func build_outer_scenery() -> void:
 		var id := "outer_%d" % i
 		if (absf(x)<100 and absf(z)<100) or absf(x-river_x(z))<12 or float(damage.get(id,0))>=1:
 			continue
-		var tree := i%3!=0
-		var size := Vector3(0.48,3.0,0.48)*scale_value if tree else Vector3(1.7,1.1,1.4)*scale_value
-		var color := Color("#796348") if tree else Color("#8e9188")
-		var body := solid(Vector3(x,surface_height(x,z)+size.y*0.5,z),size,color)
-		body.set_meta("scenery_id",id)
-		body.set_meta("scenery_color",color)
-		if tree:
-			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
-		scenery[id] = body
+		register_prop(id,x,z,scale_value,i%3!=0)
+	sync_scenery()
 
 func set_flood_enabled(value: bool) -> void:
 	flood_enabled = value
@@ -449,3 +445,30 @@ func set_flood_enabled(value: bool) -> void:
 func water_step(delta: float) -> void:
 	if flood_enabled:
 		flood.step(self,delta)
+
+func register_prop(id: String,x: float,z: float,scale_value: float,tree: bool) -> void:
+	scenery_specs[id] = {"x":x,"z":z,"scale":scale_value,"tree":tree,
+		"sector":Vector2i(floori(x/SECTOR)*SECTOR,floori(z/SECTOR)*SECTOR)}
+
+func sync_scenery() -> void:
+	for id in scenery.keys():
+		if streaming and not sectors.has(scenery_specs[id].sector):
+			var body: StaticBody3D = scenery[id]
+			remove_child(body)
+			body.queue_free()
+			scenery.erase(id)
+	for id in scenery_specs:
+		if scenery.has(id) or float(damage.get(id,0))>=1:
+			continue
+		var row: Dictionary = scenery_specs[id]
+		if streaming and not sectors.has(row.sector):
+			continue
+		var scale_value: float = row.scale
+		var size := Vector3(0.48,3.0,0.48)*scale_value if row.tree else Vector3(1.7,1.1,1.4)*scale_value
+		var color := Color("#796348") if row.tree else Color("#8e9188")
+		var body := solid(Vector3(row.x,surface_height(row.x,row.z)+size.y*0.5,row.z),size,color)
+		body.set_meta("scenery_id",id)
+		body.set_meta("scenery_color",color)
+		if row.tree:
+			Catalog.box(body,Vector3(1.8,1.5,1.8)*scale_value,Color("#567a4d"),Vector3(0,size.y*0.45,0))
+		scenery[id] = body

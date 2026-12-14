@@ -58,20 +58,33 @@ static func generate(key: Vector2i,heights: Dictionary) -> Array:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
+	# One height and color computation per grid vertex, reused by adjacent triangles.
+	var side := int(SECTOR/STEP)+1
+	var grid := PackedVector3Array()
+	var palette := PackedColorArray()
+	grid.resize(side*side)
+	palette.resize(side*side)
+	for i in side:
+		for j in side:
+			var pos := vertex(key.x+i*STEP,key.y+j*STEP,heights)
+			grid[i*side+j] = pos
+			palette[i*side+j] = vertex_color(pos.x,pos.z,pos.y)
 	for x in range(key.x,key.x+SECTOR,STEP):
 		for z in range(key.y,key.y+SECTOR,STEP):
 			if cave_open(x+STEP*0.5,z+STEP*0.5) or quarry_area(x+STEP*0.5,z+STEP*0.5):
 				continue
-			var a := vertex(x,z,heights)
-			var b := vertex(x+STEP,z,heights)
-			var c := vertex(x,z+STEP,heights)
-			var d := vertex(x+STEP,z+STEP,heights)
+			var i := int((x-key.x)/STEP)
+			var j := int((z-key.y)/STEP)
+			var a := i*side+j
+			var b := a+side
+			var c := a+1
+			var d := b+1
 			for triangle in [[a,b,c],[b,d,c]]:
-				var n: Vector3 = (triangle[2]-triangle[0]).cross(triangle[1]-triangle[0]).normalized()
-				for v in triangle:
-					vertices.append(v)
+				var n: Vector3 = (grid[triangle[2]]-grid[triangle[0]]).cross(grid[triangle[1]]-grid[triangle[0]]).normalized()
+				for index in triangle:
+					vertices.append(grid[index])
 					normals.append(n)
-					colors.append(vertex_color(v.x,v.z,v.y))
+					colors.append(palette[index])
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices

@@ -91,3 +91,6 @@ Inundação superficial opcional, água armazenada e fluxo entre células, persi
 
 ## Avanço 2.2.0-dev
 Paralelização de geometria, perfis de CPU locais, diagnóstico, layout adaptativo inspirado em One UI. Pendentes: profiling no G99 e outros SoCs, commit incremental de malhas, desmoronamentos, cordas segmentadas e inundação subterrânea. Manter APK offline e Android arm64 como alvo inicial para uso pessoal/amigos.
+
+## Avanço 2.3.0-dev
+Pacote portátil, validação e escrita protegida, streaming de cenário, reutilização de vértices e métricas. Pendentes: testes em Android físico, compartilhamento nativo, integração incremental de malhas, cordas segmentadas, desmoronamentos e inundação subterrânea.
