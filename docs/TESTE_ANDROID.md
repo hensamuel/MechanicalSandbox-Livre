@@ -57,3 +57,9 @@ No mundo, com as ferramentas recolhidas, use o analógico esquerdo para andar e 
 
 ## Incremento 31 — Prévia dinâmica
 Escolha Construir, uma peça e mova a mira sobre o solo, outra peça e o céu. A prévia deve seguir a superfície sem criar peças sozinha, ficar vermelha quando sobreposta e desaparecer quando não houver superfície. Teste Usar, Cancelar, abrir/fechar catálogo e mudar perspectiva; em sobrevivência tente confirmar sem material. Verifique performance em montagem com centenas de peças e que recursos são debitados somente ao confirmar.
+
+## Incremento 32 — Fauna
+
+1. Aproxime-se de uma vaca, galinha, ovelha e morador. Confira passada ao andar, curvas, patas em repouso, movimento da cabeça e contato com o personagem. Afaste-se e volte ao setor.
+2. Selecione trigo perto de vacas e ovelhas ou sementes perto das galinhas. Em sobrevivência é preciso ter o item. Alimente um par com espaço livre.
+3. O filhote começa menor. Salve e reabra após um minuto. Confira o crescimento restante, a indicação de filhote e o bloqueio temporário de coleta de leite, ovos ou lã. Verifique se a troca de perspectiva ou de qualidade não congela as pernas.

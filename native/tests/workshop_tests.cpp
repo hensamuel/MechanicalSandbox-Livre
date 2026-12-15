@@ -1,4 +1,5 @@
 #include "msl/workshop.hpp"
+#include "msl/creature_geometry.hpp"
 #include "msl/session.hpp"
 #include <algorithm>
 #include "msl/performance.hpp"
@@ -10,6 +11,38 @@
 using namespace msl::app;
 #define CHECK(x) do{if(!(x)){std::cerr<<"FAIL "<<__LINE__<<" "<<#x<<'\n';return 1;}}while(0)
 int main(){
+    {using namespace fauna;
+     for(E k:{E::cow,E::sheep,E::wolf,E::boar,E::chicken,E::villager,E::night_stalker}){
+         auto body=mesh(k);size_t vertices=0,pieces=0;
+         for(int i=0;i<count;++i){
+             auto& part=body[i];if(part.vertices.empty())continue;++pieces;
+             CHECK(part.vertices.size()%3==0&&part.parent<i);
+             if(i>0)CHECK(part.parent>=0&&!body[part.parent].vertices.empty());
+             for(auto v:part.vertices){
+                 CHECK(std::isfinite(v.x+v.y+v.z)&&std::abs(v.nx*v.nx+v.ny*v.ny+v.nz*v.nz-1)<1.e-5);
+                 CHECK(v.r>=0&&v.g>=0&&v.b>=0&&v.r<=1&&v.g<=1&&v.b<=1&&v.a==1);
+                 ++vertices;
+             }
+         }
+         CHECK(pieces>=7&&pieces<=11&&vertices>300&&vertices<12000);
+         CHECK(!body[skull].vertices.empty()&&!body[knee0].vertices.empty());
+         CHECK((k==E::chicken)==!body[wing0].vertices.empty());
+         CHECK(gait_phase(.25,0,k,1)==.25);
+         CHECK(std::abs(gait_phase(0,stride(k)*.5,k,1)-pi)<1.e-8);
+     }}
+    {TerrainState t;t.mode=4;Life l;l.enabled=l.survival=true;l.py=1;l.hotbar[0]=int(Item::wheat);grant(l,Item::wheat,1);
+     WorldEntity calf{1,EntityKind::cow,4,0,5};calf.juvenile=120;
+     auto& young=l.entities.emplace(1,calf).first->second;
+     CHECK(!feed_animal(l,t,1).empty()&&!collect_animal_product(l,1).empty());
+     CHECK(l.items[int(Item::wheat)]==1&&fauna::maturity(young)<.56);
+     for(int i=0;i<15;++i)life_tick(l,t,.2,12,false,false,0);
+     CHECK(young.x<3&&young.x>0&&young.juvenile<118);
+     for(int i=0;i<120;++i)life_tick(l,t,1,12,false,false,0);
+     CHECK(young.juvenile==0&&fauna::maturity(young)==1&&collect_animal_product(l,1).empty());
+     young.juvenile=121;CHECK(!validate_life(l).empty());young.juvenile=0;
+     WorldEntity tree{2,EntityKind::tree,0,0},house{3,EntityKind::house,0,0};
+     CHECK(obstacle_clearance(tree,1,0)>.6&&obstacle_clearance(house,1,0)<0);
+     CHECK(obstacle_clearance(house,2,2)>.2&&obstacle_clearance(house,2,2)<.3);}
     Workshop w(3);std::array<double,8> controls{};controls[0]=1;
     int b=w.add("battery",{0,1,0}),m=w.add("motor",{2,1,0}),g=w.add("gear",{4,1,0}),g2=w.add("gear",{5.325,1,0});
     CHECK(b&&m&&g&&g2);w.find(g2)->teeth=24;
