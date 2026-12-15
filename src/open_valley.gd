@@ -3,6 +3,7 @@ const Catalog = preload("res://src/catalog.gd")
 const Quarry = preload("res://src/voxel_quarry.gd")
 const SurfaceWater = preload("res://src/surface_water.gd")
 const MineWater = preload("res://src/mine_water.gd")
+const CaveWater = preload("res://src/cave_water.gd")
 const TerrainBatch = preload("res://src/terrain_batch.gd")
 const SIZE = 192
 const HALF = 96
@@ -47,6 +48,8 @@ var quarry
 var flood
 var flood_enabled := false
 var mine_water
+var cave_water
+var last_rain_added := 0.0
 var underground_enabled := false
 var foliage_range := 80.0
 var lod_distance := 72.0
@@ -92,7 +95,7 @@ static func water_at(position: Vector3) -> Dictionary:
 static func cave_open(x: float,z: float) -> bool:
 	return absf(z)<4.0 and ((x>19 and x<27) or (x>53 and x<61))
 
-func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {},wide: bool = false,water_state = {},dynamic_water: bool = false,mine_state = {},underground: bool = false) -> void:
+func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},voxel_edits = {},wide: bool = false,water_state = {},dynamic_water: bool = false,mine_state = {},underground: bool = false,cave_state = {}) -> void:
 	flood_enabled = dynamic_water
 	underground_enabled = underground
 	half_extent = WIDE_HALF if wide else HALF
@@ -134,6 +137,10 @@ func build(seed_number: int,removed: Dictionary,terrain_edits: Dictionary = {},v
 	add_child(mine_water)
 	mine_water.setup(quarry,water_material,mine_state)
 	mine_water.visible = flood_enabled and underground_enabled
+	cave_water = CaveWater.new()
+	add_child(cave_water)
+	cave_water.setup(water_material,cave_state)
+	cave_water.visible = flood_enabled and underground_enabled
 	build_scenery()
 	if streaming:
 		build_outer_scenery()
@@ -319,8 +326,11 @@ func surface_height(x: float,z: float) -> float:
 	return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
 
 func river_sample(position: Vector3) -> Dictionary:
-	if flood_enabled and underground_enabled and is_instance_valid(mine_water) and Quarry.inside(Quarry.cell_at(position)):
-		return mine_water.sample(position)
+	if flood_enabled and underground_enabled:
+		if is_instance_valid(mine_water) and Quarry.inside(Quarry.cell_at(position)):
+			return mine_water.sample(position)
+		if is_instance_valid(cave_water) and CaveWater.contains(position):
+			return cave_water.sample(position)
 	var base := base_water_sample(position)
 	if not base.is_empty():
 		return base
@@ -504,16 +514,24 @@ func set_flood_enabled(value: bool) -> void:
 	flood_enabled = value
 	flood.visible = value
 	mine_water.visible = value and underground_enabled
+	cave_water.visible = value and underground_enabled
 	if value:
 		flood.dirty = true
 		flood.refresh_cells(self)
 		flood.rebuild_visual(self)
 
-func water_step(delta: float) -> void:
+func water_step(delta: float,rain_depth: float = 0.0) -> void:
+	last_rain_added = 0.0
 	if flood_enabled:
+		if rain_depth>0:
+			last_rain_added += flood.rain(self,rain_depth)
+			if underground_enabled:
+				last_rain_added += mine_water.rain(rain_depth)
+				last_rain_added += cave_water.rain(rain_depth)
 		flood.step(self,delta)
 		if underground_enabled:
 			mine_water.step(delta)
+			cave_water.step(delta)
 
 func register_prop(id: String,x: float,z: float,scale_value: float,tree: bool) -> void:
 	scenery_specs[id] = {"x":x,"z":z,"scale":scale_value,"tree":tree,
@@ -587,27 +605,51 @@ func _exit_tree() -> void:
 func set_underground(value: bool) -> void:
 	underground_enabled = value
 	mine_water.visible = flood_enabled and value
+	cave_water.visible = flood_enabled and value
+
+func water_region(point: Vector3) -> int:
+	if Quarry.inside(Quarry.cell_at(point)):
+		return 1
+	if CaveWater.contains(point):
+		return 2
+	return 0
 
 func pump_transfer(intake: Vector3,outlet: Vector3,requested: float) -> float:
 	if not flood_enabled or requested<=0:
 		return 0
-	var from_mine := Quarry.inside(Quarry.cell_at(intake))
-	var to_mine := Quarry.inside(Quarry.cell_at(outlet))
-	if not from_mine and not to_mine:
+	var source := water_region(intake)
+	var destination := water_region(outlet)
+	if source==0 and destination==0:
 		return flood.transfer(self,intake,outlet,requested)
 	if not underground_enabled:
 		return 0
-	if from_mine and to_mine and Quarry.cell_at(intake)==Quarry.cell_at(outlet):
-		return 0
-	var available: float = mine_water.available(intake) if from_mine else flood.available_at(self,intake)
-	var capacity: float = mine_water.room(outlet) if to_mine else flood.room_at(self,outlet)
+	if source==destination:
+		if source==1 and Quarry.cell_at(intake)==Quarry.cell_at(outlet):
+			return 0
+		if source==2 and CaveWater.cell_at(intake)==CaveWater.cell_at(outlet):
+			return 0
+	var available: float
+	var capacity: float
+	match source:
+		1: available = mine_water.available(intake)
+		2: available = cave_water.available(intake)
+		_: available = flood.available_at(self,intake)
+	match destination:
+		1: capacity = mine_water.room(outlet)
+		2: capacity = cave_water.room(outlet)
+		_: capacity = flood.room_at(self,outlet)
 	var moved := minf(requested,minf(available,capacity))
 	if moved<=0:
 		return 0
-	var taken: float = mine_water.take(intake,moved) if from_mine else flood.take_at(self,intake,moved)
-	if to_mine:
-		return mine_water.add(outlet,taken)
-	return flood.add_at(self,outlet,taken)
+	var taken: float
+	match source:
+		1: taken = mine_water.take(intake,moved)
+		2: taken = cave_water.take(intake,moved)
+		_: taken = flood.take_at(self,intake,moved)
+	match destination:
+		1: return mine_water.add(outlet,taken)
+		2: return cave_water.add(outlet,taken)
+		_: return flood.add_at(self,outlet,taken)
 
 func set_foliage_range(value: float) -> void:
 	foliage_range = maxf(0,value)

@@ -228,3 +228,18 @@ func add_at(valley,point: Vector3,v: float) -> float:
 	if moved>0 and not sources.has(c):
 		depths[c] = float(depths.get(c,0))+moved/(STEP*STEP)
 	return moved
+
+func rain(valley,depth: float) -> float:
+	if depth<=0:
+		return 0
+	if dirty:
+		refresh_cells(valley)
+	var total := 0.0
+	for c in cells:
+		if sources.has(c):
+			continue
+		var added := minf(depth,24.0-float(depths.get(c,0)))
+		if added>0:
+			depths[c] = float(depths.get(c,0))+added
+			total += added*STEP*STEP
+	return total

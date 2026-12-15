@@ -175,6 +175,8 @@ var link_signature := 0
 var last_link_render_valid := false
 var dynamic_water := false
 var underground_water := false
+var rain_accumulation := false
+var rainfall_mm_min := 20.0
 var geological_stability := false
 var physical_ropes := PhysicalRope.new()
 var variable_cables := VariableCable.new()
@@ -874,7 +876,10 @@ func _physics_process(delta: float) -> void:
 		if water_tick>=0.25:
 			if dynamic_water:
 				update_water_pumps(water_tick)
-			valley.water_step(water_tick)
+			var rain_depth := rainfall_mm_min/60000.0*water_tick if rain_accumulation and weather.mode==2 else 0.0
+			valley.water_step(water_tick,rain_depth)
+			if dynamic_water:
+				recovery_dirty = true
 			water_tick = 0
 		terrain_update_timer += delta
 		if terrain_update_timer>=0.25:
@@ -1061,7 +1066,7 @@ func world_data() -> Dictionary:
 	var rows := []
 	for part in parts.values():
 		rows.append(part.serialize())
-	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"dynamic_water":dynamic_water,"underground_water":underground_water,"mine_water_state":valley.mine_water.serialize() if is_instance_valid(valley) else {},"geological_stability":geological_stability,"flood_state":valley.flood.serialize() if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
+	return {"version":1,"parts":rows,"links":network.links.duplicate(true),"gravity":world_gravity,"terrain":terrain_mode,"valley_seed":valley_seed,"scenery_damage":valley.damage.duplicate(true) if is_instance_valid(valley) else {},"terrain_edits":valley.edits.duplicate(true) if is_instance_valid(valley) else {},"voxel_edits":valley.quarry.removed.duplicate(true) if is_instance_valid(valley) else {},"mining_drop":mining_drop,"selective_terrain":selective_terrain,"wide_valley":wide_valley,"dynamic_water":dynamic_water,"underground_water":underground_water,"rain_accumulation":rain_accumulation,"rainfall_mm_min":rainfall_mm_min,"cave_water_state":valley.cave_water.serialize() if is_instance_valid(valley) else {},"mine_water_state":valley.mine_water.serialize() if is_instance_valid(valley) else {},"geological_stability":geological_stability,"flood_state":valley.flood.serialize() if is_instance_valid(valley) else {},"destruction":destruction_enabled,"weather":weather.serialize(),"water":water_enabled,"wind":[wind.x,wind.y,wind.z],"panel":ControlPanel.reset_transient(panel_config),"touch_layout":touch_layout.duplicate(true),"touch_enabled":touch_panel_enabled,
 		"snap_step":snap_step,"surface_place":surface_place,"performance":performance_mode,"show_grid":show_grid,"show_links":show_links,"show_flow":show_flow,"view":{"fov":camera_fov,"speed":camera_speed,"sensitivity":camera_sensitivity,"ortho":camera_orthographic,"target":[target.x,target.y,target.z],"free":[free_position.x,free_position.y,free_position.z],"yaw":yaw,"pitch":pitch,"distance":distance}}
 
 func save_world(path: String = SAVE_PATH) -> void:
@@ -1125,8 +1130,10 @@ func restore_world(data) -> void:
 	wide_valley = bool(data.get("wide_valley",false))
 	dynamic_water = bool(data.get("dynamic_water",false))
 	underground_water = bool(data.get("underground_water",false))
+	rain_accumulation = bool(data.get("rain_accumulation",false))
+	rainfall_mm_min = clampf(float(data.get("rainfall_mm_min",20)),0,120)
 	geological_stability = bool(data.get("geological_stability",false))
-	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}),data.get("flood_state",{}),data.get("mine_water_state",{}))
+	set_terrain(clampi(int(data.get("terrain",0)),0,4),data.get("scenery_damage",{}),data.get("terrain_edits",{}),data.get("voxel_edits",{}),data.get("flood_state",{}),data.get("mine_water_state",{}),data.get("cave_water_state",{}))
 	var view_target = view.get("target",[])
 	if view_target is Array and view_target.size()==3:
 		target = Vector3(float(view_target[0]),float(view_target[1]),float(view_target[2]))
@@ -1809,7 +1816,9 @@ func open_environment() -> void:
 	property_toggle("Destruição por impacto",destruction_enabled,set_destruction)
 	property_toggle("Gerar fragmentos ao minerar",mining_drop,func(v): mining_drop = v; recovery_dirty = true)
 	property_toggle("Inundação dinâmica (experimental)",dynamic_water,set_dynamic_water)
-	property_toggle("Água na mina (requer inundação dinâmica)",underground_water,set_underground_water)
+	property_toggle("Água na mina e caverna (requer inundação dinâmica)",underground_water,set_underground_water)
+	property_toggle("Chuva acumula água (experimental)",rain_accumulation,func(v): rain_accumulation = v; recovery_dirty = true)
+	property_number("Chuva acelerada (mm/min)",0,120,rainfall_mm_min,1,func(v): rainfall_mm_min = v; recovery_dirty = true)
 	property_toggle("Desmoronamento de rocha sem suporte (experimental)",geological_stability,func(v): geological_stability = v; recovery_dirty = true)
 	button(property_box,"Locais do vale",open_landmarks)
 	if terrain_mode==4 and not wide_valley and not running:
@@ -2589,7 +2598,7 @@ func setup_finish_dialogs(root: Control) -> void:
 	var content := VBoxContainer.new()
 	examples_dialog.add_child(content)
 	example_picker = OptionButton.new()
-	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática","Veículo de tração independente","Bomba ambiental e reservatório","Pêndulo de corda física","Benchmark: 100 corpos"]:
+	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática","Veículo de tração independente","Bomba ambiental e reservatório","Pêndulo de corda física","Benchmark: 100 corpos","Drenagem da caverna"]:
 		example_picker.add_item(title)
 	content.add_child(example_picker)
 	example_description = Label.new()
@@ -2635,7 +2644,8 @@ func update_example_description(index: int) -> void:
 		"Chassi com quatro rodas, dois motores, juntas e câmera. Canais 2 e 4 controlam os lados; use os dois eixos verticais dos joysticks.",
 		"Motor e bomba levam água do rio a uma depressão escavada. Inicie a simulação e acompanhe o nível e a vazão.",
 		"Uma extremidade fixa e uma carga suspensa por segmentos articulados. Inicie a simulação para observar o balanço e as colisões.",
-		"100 blocos livres, em uma grade regular com quatro níveis. Inicie a simulação e execute Ajustes → Benchmark de 20 s; mantenha a câmera parada para comparar aparelhos."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
+		"100 blocos livres, em uma grade regular com quatro níveis. Inicie a simulação e execute Ajustes → Benchmark de 20 s; mantenha a câmera parada para comparar aparelhos.",
+		"Caverna parcialmente inundada, bomba mecânica e saída para escavação superficial. Simule para acompanhar a drenagem; o clima pode repor água pelas aberturas."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
 
 func load_example(index: int) -> void:
 	if running:
@@ -2652,6 +2662,7 @@ func load_example(index: int) -> void:
 		6: water_pump_demo()
 		7: rope_demo()
 		8: benchmark_demo()
+		9: cave_drain_demo()
 	recovery_dirty = true
 
 func belt_demo() -> void:
@@ -2720,6 +2731,9 @@ func refresh_diagnostics() -> void:
 			lines.append("Água em escavações: %.1f m³ | Células: %d/2048" % [valley.flood.volume(),valley.flood.cells.size()])
 			if underground_water:
 				lines.append("Água na mina: %.2f m³ | Células molhadas: %d" % [valley.mine_water.volume(),valley.mine_water.water.size()])
+				lines.append("Água na caverna: %.2f m³ | Células molhadas: %d/88" % [valley.cave_water.volume(),valley.cave_water.water.size()])
+			if rain_accumulation:
+				lines.append("Chuva: %.1f mm/min | entrada no último passo: %.2f L" % [rainfall_mm_min,valley.last_rain_added*1000])
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
 	lines.append("Reconstruções de topologia da rede: %d" % network.topology_rebuilds)
@@ -2730,7 +2744,7 @@ func refresh_diagnostics() -> void:
 	lines.append("Objetos: %d | draw calls: %d" % [int(Performance.get_monitor(Performance.OBJECT_COUNT)),int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
 	diagnostics_label.text = "\n".join(lines)
 
-func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flood_state = {},mine_state = {}) -> void:
+func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flood_state = {},mine_state = {},cave_state = {}) -> void:
 	water_tick = 0
 	collapsed_cells = 0
 	release_grab()
@@ -2755,7 +2769,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flo
 		valley.foliage_range = graphics_foliage_range()
 		valley.configure_lod(terrain_lod,graphics_lod_distance())
 		terrain_root.add_child(valley)
-		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water,mine_state,underground_water)
+		valley.build(valley_seed,removed if removed is Dictionary else {},terrain_edits if terrain_edits is Dictionary else {},voxel_edits,wide_valley,flood_state,dynamic_water,mine_state,underground_water,cave_state)
 		collision_timer = 0
 		update_terrain_collisions()
 	else:
@@ -3250,7 +3264,7 @@ func regenerate_valley() -> void:
 	var voxel_edits: Dictionary = valley.quarry.removed.duplicate(true)
 	var water_state: Dictionary = valley.flood.serialize()
 	valley_seed = (valley_seed+1)%2147483647
-	set_terrain(4,{},terrain_edits,voxel_edits,water_state,valley.mine_water.serialize())
+	set_terrain(4,{},terrain_edits,voxel_edits,water_state,valley.mine_water.serialize(),valley.cave_water.serialize())
 	recovery_dirty = true
 
 func open_landmarks() -> void:
@@ -3540,7 +3554,7 @@ func expand_valley() -> void:
 	var voxels: Dictionary = valley.quarry.removed.duplicate(true)
 	var water_state: Dictionary = valley.flood.serialize()
 	wide_valley = true
-	set_terrain(4,damage,heights,voxels,water_state,valley.mine_water.serialize())
+	set_terrain(4,damage,heights,voxels,water_state,valley.mine_water.serialize(),valley.cave_water.serialize())
 	recovery_dirty = true
 	property_dialog.hide()
 	message("Vale ampliado: 384 × 384 m. Setores carregados conforme a exploração.")
@@ -4195,3 +4209,38 @@ func refresh_library_preview() -> void:
 			return
 	library_preview.text = text
 	library_dialog.get_ok_button().disabled = false
+
+func cave_drain_demo() -> void:
+	clear_world()
+	wide_valley = false
+	dynamic_water = true
+	underground_water = true
+	rain_accumulation = false
+	set_terrain(4)
+	valley.sculpt(Vector3(4,0,0),4,-2)
+	valley.flush_edits(16)
+	for x in range(30,50,2):
+		for z in [-3,-1,1,3]:
+			valley.cave_water.add(Vector3(x+1,0,z),3.0)
+	valley.cave_water.rebuild()
+	var battery = spawn("battery",Vector3(10,1.5,1))
+	battery.capacity = 1000000
+	battery.charge = battery.capacity
+	var motor = spawn("motor",Vector3(12,1.5,1))
+	motor.target_rpm = 300
+	motor.motor_torque = 250
+	var pump = spawn("water_pump",Vector3(14,1.5,1))
+	pump.pump_rate = 0.8
+	var intake = spawn("water_port",Vector3(39,0.1,1))
+	var outlet = spawn("water_port",Vector3(5,0,1))
+	for part in [battery,motor,pump,intake,outlet]:
+		part.anchored = true
+	network.connect_parts(battery,motor,"wire")
+	network.connect_parts(motor,pump,"shaft")
+	network.connect_parts(pump,intake,"water_intake")
+	network.connect_parts(pump,outlet,"water_outlet")
+	target = Vector3(23,1,0)
+	distance = 36
+	update_camera()
+	select_part(pump)
+	message("Caverna inundada. Simule para drenar pela bomba ambiental.")

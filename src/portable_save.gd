@@ -111,7 +111,7 @@ static func validate(data) -> String:
 			return "Configuração de mundo inválida."
 	if data.has("wind") and not vec3(data.wind):
 		return "Vento inválido."
-	for key in ["terrain_edits","voxel_edits","flood_state","mine_water_state","scenery_damage","weather","view"]:
+	for key in ["terrain_edits","voxel_edits","flood_state","mine_water_state","cave_water_state","scenery_damage","weather","view"]:
 		if data.has(key) and not data[key] is Dictionary:
 			return "Dados de ambiente inválidos: "+key
 	for key in ["panel","touch_layout"]:
@@ -135,13 +135,28 @@ static func validate(data) -> String:
 			for field in (["min","max","rest","mode","value"] if key=="panel" else ["x","y","size"]):
 				if row.has(field) and not numeric(row[field]):
 					return "Valor de controle inválido."
+	if data.has("rainfall_mm_min") and (not numeric(data.rainfall_mm_min) or float(data.rainfall_mm_min)<0 or float(data.rainfall_mm_min)>120):
+		return "Intensidade de chuva inválida."
+	if data.has("rain_accumulation") and not data.rain_accumulation is bool:
+		return "Estado de chuva inválido."
+	var cave_table: Dictionary = data.get("cave_water_state",{})
+	if cave_table.size()>88:
+		return "Água da caverna excede o limite."
+	for key in cave_table:
+		if not key is String or not numeric(cave_table[key]) or float(cave_table[key])<0 or float(cave_table[key])>14:
+			return "Volume da caverna inválido."
+		var fields: PackedStringArray = key.split(":")
+		if fields.size()!=2 or not fields[0].is_valid_int() or not fields[1].is_valid_int():
+			return "Célula de caverna inválida."
+		if int(fields[0])<0 or int(fields[0])>=22 or int(fields[1])<0 or int(fields[1])>=4:
+			return "Célula de caverna fora dos limites."
 	var voxel_table: Dictionary = data.get("voxel_edits",{})
 	if voxel_table.size()>1008:
 		return "Alterações da mina excedem o limite."
 	for field in voxel_table:
 		if not field is String or not voxel_table[field] is bool:
 			return "Alteração da mina inválida."
-	for key in ["terrain_edits","flood_state","mine_water_state","scenery_damage"]:
+	for key in ["terrain_edits","flood_state","mine_water_state","cave_water_state","scenery_damage"]:
 		var table: Dictionary = data.get(key,{})
 		if table.size()>37249:
 			return "Dados de ambiente excedem o limite."

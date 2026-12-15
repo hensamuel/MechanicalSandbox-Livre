@@ -121,3 +121,6 @@ Cabo variável experimental com nós de colisão e forças por vão, opção ide
 
 ## Avanço 2.10.0-dev
 Validação semântica prévia, restauração sem perda silenciosa, recuperação com integridade e prévia da biblioteca. Checklist Android físico definido; publicação estável depende de execução em hardware, assinatura estável e correções identificadas.
+
+## Avanço 2.11.0-dev
+Chuva com acúmulo opcional, reservatório finito da caverna, drenagem por bombas entre os três meios e exemplo. Pendentes: escoamento natural pelas entradas, pressão ascendente, infiltração/erosão, estabilidade em aparelhos e assinatura de distribuição.

@@ -975,5 +975,40 @@ func run() -> void:
 	world.open_library("load")
 	ok = check(is_instance_valid(world.library_preview),"prévia da biblioteca") and ok
 	world.library_dialog.hide()
+	world.clear_world()
+	world.set_terrain(4)
+	world.set_dynamic_water(true)
+	world.set_underground_water(true)
+	var cave33 = world.valley.cave_water
+	var inside33 := Vector3(39,0,1)
+	var entrance33 := Vector3(21,0,1)
+	ok = check(is_equal_approx(cave33.add(inside33,4),4.0),"água armazenada na caverna") and ok
+	for i in 12:
+		cave33.step(0.25)
+	ok = check(absf(cave33.volume()-4)<0.0001 and cave33.water.size()>1,"equalização e conservação na caverna") and ok
+	var before33: float = cave33.volume()
+	var rain33: float = cave33.rain(0.01)
+	ok = check(rain33>0 and absf(cave33.volume()-before33-rain33)<0.0001 and cave33.available(entrance33)>0,"chuva nas aberturas") and ok
+	var moved33: float = world.valley.pump_transfer(Vector3(-27,-1,0),inside33,2.0)
+	ok = check(is_equal_approx(moved33,2.0),"bomba rio para caverna") and ok
+	var drained33: float = world.valley.pump_transfer(inside33,Vector3(-27,-1,0),0.5)
+	ok = check(is_equal_approx(drained33,0.5) and absf(cave33.volume()-before33-rain33-1.5)<0.0001,"drenagem da caverna para rio") and ok
+	var mine33: float = world.valley.mine_water.volume()
+	var cave_before33: float = cave33.volume()
+	world.valley.water_step(0.25,0.01)
+	ok = check(world.valley.last_rain_added>0 and world.valley.mine_water.volume()>mine33 and cave33.volume()>cave_before33,"precipitação acumulada na mina e caverna") and ok
+	world.rain_accumulation = true
+	world.rainfall_mm_min = 35
+	var save33: Dictionary = world.world_data()
+	var expected33: float = cave33.volume()
+	world.restore_world(save33)
+	ok = check(world.rain_accumulation and world.rainfall_mm_min==35 and absf(world.valley.cave_water.volume()-expected33)<0.0001,"persistência de água da caverna e chuva") and ok
+	var invalid33: Dictionary = save33.duplicate(true)
+	invalid33.cave_water_state["999:0"] = 1
+	ok = check(not Portable32.validate(invalid33).is_empty(),"rejeição de célula da caverna inválida") and ok
+	world.set_underground_water(false)
+	ok = check(world.valley.river_sample(inside33).is_empty(),"água da caverna desativável") and ok
+	world.load_example(9)
+	ok = check(world.terrain_mode==4 and world.parts.size()==5 and world.valley.cave_water.volume()>100 and world.network.links.size()==4,"exemplo de drenagem da caverna") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

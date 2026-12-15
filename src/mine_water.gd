@@ -32,7 +32,7 @@ func amount(c: Vector3i) -> float:
 	return float(water.get(c,0.0))
 
 func put(c: Vector3i,v: float) -> void:
-	if v<=0.000001:
+	if v<=0:
 		water.erase(c)
 	else:
 		water[c] = v
@@ -124,3 +124,14 @@ func rebuild() -> void:
 			st.add_vertex(v)
 		faces += 1
 	visual.mesh = st.commit() if faces>0 else null
+
+func rain(depth: float) -> float:
+	var total := 0.0
+	if depth<=0:
+		return total
+	for x in Quarry.SIZE.x:
+		for z in Quarry.SIZE.z:
+			var c := Vector3i(x,Quarry.SIZE.y-1,z)
+			if valid(c):
+				total += add(Quarry.cell_center(c),depth*AREA)
+	return total

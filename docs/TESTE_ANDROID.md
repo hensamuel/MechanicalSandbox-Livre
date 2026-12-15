@@ -1,6 +1,6 @@
 # Roteiro de teste Android — MechanicalSandbox Livre
 
-by HS_Artist • 2.10.0-dev • distribuição de teste, não versão estável
+by HS_Artist • 2.11.0-dev • distribuição de teste, não versão estável
 
 ## Instalação
 - Usar APK arm64 da execução aprovada da branch dev. O APK debug pode ter assinatura diferente entre runners; antes de desinstalar, exportar mundos/montagens em .msl e copiar para fora do diretório privado do app. Não apagar dados para resolver atualização sem backup.
@@ -14,7 +14,7 @@ by HS_Artist • 2.10.0-dev • distribuição de teste, não versão estável
 
 ## Física e ambiente
 - Executar os exemplos de engrenagens, correias, circuito RC, hidráulica, veículo, bombeamento e pêndulo. Verificar duas mãos nos joysticks, botões e retorno ao neutro após perder foco.
-- Vale normal e ampliado: percorrer rio, lago, caverna e mina; escavar, desmoronar, carregar/descarregar setores, retornar ao terreno alterado. Bombear água entre rio, superfície e mina. Verificar colisões perto das máquinas.
+- Vale normal e ampliado: percorrer rio, lago, caverna e mina; escavar, desmoronar, carregar/descarregar setores, retornar ao terreno alterado. Bombear água entre rio, superfície, mina e caverna. Executar exemplo de drenagem e ativar chuva acumulável; conferir volume salvo/restaurado e independência da qualidade gráfica. Verificar colisões perto das máquinas.
 - Guincho ideal, guiado e segmentado: recolher/liberar carga, pausar, resetar e destruir extremidade; verificar ausência de nós órfãos. Ativar colisão de cordas somente após teste básico.
 
 ## Benchmark comparável
