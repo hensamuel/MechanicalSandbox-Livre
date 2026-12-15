@@ -1,0 +1,27 @@
+# MSL Core — 0.1.0-dev
+by HS_Artist
+
+Núcleo C++20 independente de engine. Primeira implementação: terreno completo de 2 m, cores, normais, aberturas da caverna e mina, edições, lotes independentes em pool persistente. ABI C v1 permite ligação via GDExtension, JNI ou outro frontend, sem dependência da Godot.
+
+## Compilar no PC
+```sh
+cmake -S native -B build-native -DCMAKE_BUILD_TYPE=Release
+cmake --build build-native --parallel
+ctest --test-dir build-native --output-on-failure
+./build-native/msl_bench
+```
+O benchmark mede somente a geração de terreno (incluindo validação e cópia), não FPS nem solver físico. Perfis 1/2/3/6/8/12 workers conforme CPU disponível, incluindo thread chamadora; resultados de runners compartilhados não representam o G99 ou Xeon.
+
+Android: CI gera biblioteca ARM64 API 26 com NDK fixado. Ainda não há APK nativo, frontend, JNI ou GDExtension conectada. A branch dev conserva o jogo funcional. Não usar bibliotecas desta branch como substituto direto do APK.
+
+## Contrato
+A entrada é imutável durante chamada, saída pertence ao chamador, 864 vértices reservados por setor. Setores independentes escrevem em regiões separadas; resultado serial e paralelo deve ser idêntico na mesma arquitetura. Cores e alturas foram portadas das fórmulas GDScript, mas comparação numérica com Godot ainda precisa ser automatizada. Pool dorme entre lotes, reserva dois processadores nos perfis recomendados; não fixa afinidade ou garante ocupação de todos os núcleos. Limite 32 threads explícitas.
+
+## Decisão de arquitetura
+Prioridade: experiência Android, estabilidade, latência de toque, energia e preservação de mundos. Godot continua frontend de referência, Jolt nativo é candidato para comparar o solver; Filament/SDL3 e frontend próprio só após prova de vantagem. Núcleo independente migrará primeiro terreno e depois grafos de transmissão/circuitos e fluidos, com testes de equivalência e medições A/B; nenhum algoritmo pesado deve chamar objetos da engine por vértice. Não reescrever editor e renderização sem evidência de benefício. Linux e Windows são alvos secundários.
+
+Referências:
+- https://docs.godotengine.org/en/stable/tutorials/performance/cpu_optimization.html
+- https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/about_godot_cpp.html
+- https://github.com/jrouwe/JoltPhysics
+- https://google.github.io/filament/

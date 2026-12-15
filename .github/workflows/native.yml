@@ -1,0 +1,46 @@
+name: Núcleo nativo — testes e Android ARM64
+on:
+  push:
+    branches: [native-core]
+    paths: ['native/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S native -B build-native -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build-native --config Release --parallel
+      - run: ctest --test-dir build-native -C Release --output-on-failure
+      - if: runner.os == 'Linux'
+        run: ./build-native/msl_bench | tee benchmark.csv
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-linux
+          path: benchmark.csv
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar NDK
+        run: sdkmanager "ndk;27.2.12479018"
+      - name: Compilar ARM64
+        run: |
+          set -euxo pipefail
+          cmake -S native -B build-android -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static
+          cmake --build build-android --parallel
+          readelf -h build-android/libmsl_core.so | grep AArch64
+          readelf -Ws build-android/libmsl_core.so | grep msl_terrain_batch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msl-core-android-arm64
+          path: build-android/libmsl_core.so
