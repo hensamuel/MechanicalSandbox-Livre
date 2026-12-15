@@ -21,6 +21,7 @@ protected:
         ClassDB::bind_method(D_METHOD("mechanical_step","indices","values","workers"), &MSLTerrain::mechanical_step);
         ClassDB::bind_method(D_METHOD("circuit_step","initial","endpoints","models","workers"), &MSLTerrain::circuit_step);
         ClassDB::bind_method(D_METHOD("fluid_step","indices","values","delta","workers"), &MSLTerrain::fluid_step);
+        ClassDB::bind_method(D_METHOD("underground_step","volumes","neighbors","wet","gravity","mode","delta","workers"), &MSLTerrain::underground_step);
         ClassDB::bind_method(D_METHOD("last_participants"), &MSLTerrain::last_participants);
         ClassDB::bind_method(D_METHOD("abi_version"), &MSLTerrain::abi_version);
     }
@@ -96,6 +97,15 @@ public:
            indices.size()/3>4096)return {};
         PackedFloat64Array result;result.resize(indices.size());
         if(msl_fluid_step(ctx_,indices.ptr(),values.ptr(),indices.size()/3,dt,result.ptrw(),result.size())!=MSL_OK)return {};
+        participants_=int(msl_last_participants(ctx_));return result;
+    }
+    PackedFloat64Array underground_step(const PackedFloat64Array& volumes,const PackedInt32Array& neighbors,
+            const PackedInt32Array& wet,const PackedInt32Array& gravity,int mode,double dt,int workers){
+        if(!ensure_context(workers)||(mode!=0&&mode!=1)||volumes.size()>4096||
+           neighbors.size()!=volumes.size()*(mode==0?2:5)||wet.size()>volumes.size()||gravity.size()>volumes.size())return {};
+        PackedFloat64Array result;result.resize(volumes.size()*2);
+        if(msl_underground_step(ctx_,volumes.ptr(),volumes.size(),neighbors.ptr(),wet.ptr(),wet.size(),
+           gravity.ptr(),gravity.size(),mode,dt,result.ptrw(),result.size())!=MSL_OK)return {};
         participants_=int(msl_last_participants(ctx_));return result;
     }
     Array generate_batch(const PackedInt32Array& keys,const PackedInt32Array& coords,

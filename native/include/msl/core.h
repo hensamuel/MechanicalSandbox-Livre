@@ -87,6 +87,14 @@ MSL_API int msl_circuit_step(msl_context*, const double* initial, size_t nodes,
    Output [pressure,volume,extension] per row. */
 MSL_API int msl_fluid_step(msl_context*, const int32_t* indices,const double* values,
     size_t count,double delta,double* output,size_t capacity);
+/* Underground water: cave mode 0 has two ordered forward neighbors per cell,
+   mine mode 1 has five [below,right,left,forward,back]. -1 means blocked.
+   Wet order and gravity order are supplied by caller to preserve sparse solver
+   iteration semantics. Output has 2*n doubles: volumes and wet insertion order
+   followed by -1 sentinels. No upward pressurized flow. */
+MSL_API int msl_underground_step(msl_context*,const double* volumes,size_t n,
+    const int32_t* neighbors,const int32_t* wet,size_t wet_count,
+    const int32_t* gravity,size_t gravity_count,int mode,double dt,double* output,size_t capacity);
 #ifdef __cplusplus
 }
 #endif

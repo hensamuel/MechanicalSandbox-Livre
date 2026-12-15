@@ -7,6 +7,7 @@ const SIZE = Vector3i(12,7,12)
 const CHUNK = 4
 const DIRS = [Vector3i.RIGHT,Vector3i.LEFT,Vector3i.UP,Vector3i.DOWN,Vector3i.FORWARD,Vector3i.BACK]
 var removed := {}
+var topology_revision := 0
 var stability_dirty := true
 var unsupported: Array[Vector3i] = []
 var meshes := {}
@@ -33,6 +34,7 @@ func occupied(c: Vector3i) -> bool:
 	return initial_solid(c) and not removed.has(key(c))
 
 func build(raw) -> void:
+	topology_revision += 1
 	removed.clear()
 	if raw is Dictionary:
 		for k in raw:
@@ -70,6 +72,7 @@ func carve(c: Vector3i) -> bool:
 	if c.y<=0 or not occupied(c):
 		return false
 	removed[key(c)] = true
+	topology_revision += 1
 	stability_dirty = true
 	mark(c)
 	for d in DIRS:

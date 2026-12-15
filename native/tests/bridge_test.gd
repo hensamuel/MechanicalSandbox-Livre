@@ -3,6 +3,9 @@ const Terrain = preload("res://src/terrain_batch.gd")
 const Native = preload("res://src/native_terrain.gd")
 const Valley = preload("res://src/open_valley.gd")
 const Workshop = preload("res://src/workshop.gd")
+const Circuit = preload("res://src/circuit.gd")
+const Fluids = preload("res://src/fluid_network.gd")
+const Quarry = preload("res://src/voxel_quarry.gd")
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -115,5 +118,86 @@ func run() -> void:
 			quit(10)
 			return
 	print("BRIDGE MECHANICAL: PASS")
+	for v in [valley,fallback]:
+		v.quarry.carve(Vector3i(3,3,5))
+		v.mine_water.add(Quarry.cell_center(Vector3i(3,4,5)),4.0)
+		v.cave_water.add(Vector3(39,0,1),4.0)
+	for tick in 20:
+		valley.mine_water.step(0.25,native,3)
+		valley.cave_water.step(0.25,native,3)
+		fallback.mine_water.step(0.25)
+		fallback.cave_water.step(0.25)
+		if valley.mine_water.last_backend!="C++" or valley.cave_water.last_backend!="C++":
+			printerr("BRIDGE FAIL: água subterrânea sem núcleo")
+			quit(11)
+			return
+		for pair in [[valley.mine_water,fallback.mine_water],[valley.cave_water,fallback.cave_water]]:
+			if pair[0].water.keys()!=pair[1].water.keys():
+				printerr("BRIDGE FAIL: ordem de células subterrâneas ",tick)
+				quit(12)
+				return
+			for c in pair[0].water:
+				if absf(pair[0].amount(c)-pair[1].amount(c))>0.00000001:
+					printerr("BRIDGE FAIL: volume subterrâneo ",tick," ",c)
+					quit(13)
+					return
+	print("BRIDGE UNDERGROUND: PASS")
+	# Direct comparison on identical scene snapshots. No physics frame between backends.
+	world.circuit_demo()
+	var saved: Dictionary = world.world_data()
+	var ports: Dictionary = world.network.topology().terminals
+	for i in 8:
+		Circuit.solve(world.parts,ports,0.0166667,{})
+	var reference := {}
+	for id in world.parts:
+		var p = world.parts[id]
+		reference[id] = [p.measured_voltage,p.amps,p.cap_voltage,p.charge]
+	world.restore_world(saved)
+	ports = world.network.topology().terminals
+	for i in 8:
+		if not Circuit.solve(world.parts,ports,0.0166667,{},native,3):
+			printerr("BRIDGE FAIL: circuito sem núcleo")
+			quit(14)
+			return
+	for id in world.parts:
+		var p = world.parts[id]
+		var values := [p.measured_voltage,p.amps,p.cap_voltage,p.charge]
+		for j in values.size():
+			if absf(values[j]-reference[id][j])>0.00001:
+				printerr("BRIDGE FAIL: circuito ",id," ",j)
+				quit(15)
+				return
+	print("BRIDGE CIRCUIT: PASS")
+	world.fluid_demo()
+	saved = world.world_data()
+	world.parts[3].power = 1.0
+	world.parts[3].live_input = 1.0
+	world.parts[4].live_input = 0.75
+	world.parts[5].live_input = 1.0
+	for i in 8:
+		Fluids.solve(world.parts,world.network.links,0.0166667,true)
+	reference.clear()
+	for id in world.parts:
+		var p = world.parts[id]
+		reference[id] = [p.pressure,p.fluid_volume,p.extension,p.fluid_force]
+	world.restore_world(saved)
+	world.parts[3].power = 1.0
+	world.parts[3].live_input = 1.0
+	world.parts[4].live_input = 0.75
+	world.parts[5].live_input = 1.0
+	for i in 8:
+		if not Fluids.solve(world.parts,world.network.links,0.0166667,true,native,3):
+			printerr("BRIDGE FAIL: fluidos sem núcleo")
+			quit(16)
+			return
+	for id in world.parts:
+		var p = world.parts[id]
+		var values := [p.pressure,p.fluid_volume,p.extension,p.fluid_force]
+		for j in values.size():
+			if absf(values[j]-reference[id][j])>0.00001:
+				printerr("BRIDGE FAIL: fluidos ",id," ",j)
+				quit(17)
+				return
+	print("BRIDGE FLUID: PASS")
 	print("BRIDGE RESULT: PASS")
 	quit()

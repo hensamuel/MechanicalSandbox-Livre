@@ -107,6 +107,19 @@ int main(){
     CHECK(fa[9]==50&&std::abs(fa[11]-.05)<1e-12&&fa[1]==10);
     fi[0]=3;
     CHECK(msl_fluid_step(a,fi,fv,4,.25,fa,12)==MSL_INVALID);
+    double uv[]={4,0,0,0};
+    int32_t un[]={2,1,3,-1,-1,3,-1,-1};
+    int32_t uw[]={0};
+    double ua[8],ub[8];
+    CHECK(msl_underground_step(a,uv,4,un,uw,1,nullptr,0,0,.25,ua,8)==MSL_OK);
+    CHECK(msl_underground_step(b,uv,4,un,uw,1,nullptr,0,0,.25,ub,8)==MSL_OK);
+    for(int i=0;i<8;++i)CHECK(ua[i]==ub[i]);
+    CHECK(std::abs(ua[0]+ua[1]+ua[2]+ua[3]-4)<1e-12&&ua[3]>0);
+    int32_t mine[]={-1,1,-1,-1,-1, -1,-1,0,-1,-1, 0,3,-1,-1,-1, 1,-1,2,-1,-1};
+    double mv[]={0,0,4,0};int32_t mw[]={2};
+    CHECK(msl_underground_step(a,mv,4,mine,mw,1,mw,1,1,.25,ua,8)==MSL_OK);
+    CHECK(std::abs(ua[0]+ua[1]+ua[2]+ua[3]-4)<1e-12&&ua[0]>0&&ua[2]<4);
+    CHECK(msl_underground_step(a,mv,4,mine,mw,1,nullptr,0,1,.25,ua,8)==MSL_INVALID);
     msl_destroy(a);msl_destroy(b);
     std::cout<<"TEST RESULT: PASS\n";
 }

@@ -2761,6 +2761,7 @@ func refresh_diagnostics() -> void:
 			if underground_water:
 				lines.append("Água na mina: %.2f m³ | Células molhadas: %d" % [valley.mine_water.volume(),valley.mine_water.water.size()])
 				lines.append("Água na caverna: %.2f m³ | Células molhadas: %d/88" % [valley.cave_water.volume(),valley.cave_water.water.size()])
+				lines.append("Subterrâneo: mina %s | caverna %s" % [valley.mine_water.last_backend,valley.cave_water.last_backend])
 			if rain_accumulation:
 				lines.append("Chuva: %.1f mm/min | entrada no último passo: %.2f L" % [rainfall_mm_min,valley.last_rain_added*1000])
 	lines.append("")

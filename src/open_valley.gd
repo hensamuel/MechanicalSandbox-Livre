@@ -544,8 +544,10 @@ func water_step(delta: float,rain_depth: float = 0.0) -> void:
 				last_rain_added += cave_water.rain(rain_depth)
 		flood.step(self,delta)
 		if underground_enabled:
-			mine_water.step(delta)
-			cave_water.step(delta)
+			var adapter = native_terrain if native_terrain_enabled else null
+			var workers := TerrainBatch.worker_count(worker_mode,OS.get_processor_count(),OS.has_feature("mobile"))
+			mine_water.step(delta,adapter,workers)
+			cave_water.step(delta,adapter,workers)
 
 func register_prop(id: String,x: float,z: float,scale_value: float,tree: bool) -> void:
 	scenery_specs[id] = {"x":x,"z":z,"scale":scale_value,"tree":tree,

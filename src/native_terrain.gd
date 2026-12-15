@@ -91,3 +91,15 @@ func fluid_step(indices: PackedInt32Array,values: PackedFloat64Array,delta: floa
 	var result: PackedFloat64Array = backend.fluid_step(indices,values,delta,workers)
 	participants = backend.last_participants()
 	return result
+
+func underground_step(volumes: PackedFloat64Array,neighbors: PackedInt32Array,wet: PackedInt32Array,gravity: PackedInt32Array,mode: int,delta: float,workers: int) -> PackedFloat64Array:
+	participants = 0
+	if not available():
+		return PackedFloat64Array()
+	if backend==null:
+		backend = ClassDB.instantiate("MSLTerrain")
+	if backend==null or backend.abi_version()!=1 or not backend.has_method("underground_step"):
+		return PackedFloat64Array()
+	var result: PackedFloat64Array = backend.underground_step(volumes,neighbors,wet,gravity,mode,delta,workers)
+	participants = backend.last_participants()
+	return result

@@ -7,6 +7,9 @@ var water := {}
 var quarry
 var visual: MeshInstance3D
 var material: StandardMaterial3D
+var last_backend := "GDScript"
+var native_neighbors := PackedInt32Array()
+var native_revision := -1
 
 func setup(region,mat: StandardMaterial3D,raw) -> void:
 	quarry = region
@@ -86,7 +89,12 @@ func move_volume(a: Vector3i,b: Vector3i,v: float) -> void:
 		put(a,amount(a)-moved)
 		put(b,amount(b)+moved)
 
-func step(delta: float) -> void:
+func step(delta: float,native = null,workers: int = 1) -> void:
+	last_backend = "GDScript"
+	if native!=null and native_step(delta,native,workers):
+		last_backend = "C++"
+		rebuild()
+		return
 	# Gravity first, then lateral equalization. No pressurized upward transport.
 	var active: Array = water.keys()
 	active.sort_custom(func(a,b): return a.y<b.y)
@@ -101,6 +109,53 @@ func step(delta: float) -> void:
 			if valid(n) and amount(c)>amount(n):
 				move_volume(c,n,(amount(c)-amount(n))*minf(0.5,delta*0.65))
 	rebuild()
+
+static func native_index(c: Vector3i) -> int:
+	return (c.x*Quarry.SIZE.y+c.y)*Quarry.SIZE.z+c.z
+
+static func native_cell(i: int) -> Vector3i:
+	return Vector3i(i/(Quarry.SIZE.y*Quarry.SIZE.z),(i/Quarry.SIZE.z)%Quarry.SIZE.y,i%Quarry.SIZE.z)
+
+func native_step(delta: float,native,workers: int) -> bool:
+	var count: int = Quarry.SIZE.x*Quarry.SIZE.y*Quarry.SIZE.z
+	if native_revision!=quarry.topology_revision or native_neighbors.size()!=count*5:
+		native_neighbors.resize(count*5)
+		native_neighbors.fill(-1)
+		var dirs := [Vector3i.DOWN,Vector3i.RIGHT,Vector3i.LEFT,Vector3i.FORWARD,Vector3i.BACK]
+		for i in count:
+			var c := native_cell(i)
+			if not valid(c):
+				continue
+			for j in 5:
+				var n: Vector3i = c+dirs[j]
+				if valid(n):
+					native_neighbors[i*5+j] = native_index(n)
+		native_revision = quarry.topology_revision
+	var values := PackedFloat64Array()
+	values.resize(count)
+	var wet := PackedInt32Array()
+	var gravity := PackedInt32Array()
+	var active: Array = water.keys()
+	for c in active:
+		if not valid(c):
+			return false
+		var i := native_index(c)
+		values[i] = amount(c)
+		wet.append(i)
+	active.sort_custom(func(a,b): return a.y<b.y)
+	for c in active:
+		gravity.append(native_index(c))
+	var result: PackedFloat64Array = native.underground_step(values,native_neighbors,wet,gravity,1,delta,workers)
+	if result.size()!=count*2:
+		return false
+	var next := {}
+	for j in count:
+		var i := int(result[count+j])
+		if i<0:
+			break
+		next[native_cell(i)] = result[i]
+	water = next
+	return true
 
 func rebuild() -> void:
 	var st := SurfaceTool.new()

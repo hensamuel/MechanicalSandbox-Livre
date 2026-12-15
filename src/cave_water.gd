@@ -9,6 +9,8 @@ var water := {}
 var visual: MeshInstance3D
 var material: StandardMaterial3D
 var dirty := true
+var last_backend := "GDScript"
+var native_neighbors := PackedInt32Array()
 
 static func cell_at(p: Vector3) -> Vector2i:
 	return Vector2i(floori((p.x-18.0)/2.0),floori((p.z+4.0)/2.0))
@@ -104,7 +106,12 @@ func rain(depth: float) -> float:
 				total += add(p,depth*AREA)
 	return total
 
-func step(delta: float) -> void:
+func step(delta: float,native = null,workers: int = 1) -> void:
+	last_backend = "GDScript"
+	if native!=null and native_step(delta,native,workers):
+		last_backend = "C++"
+		rebuild()
+		return
 	# Each unordered face exactly once; bounded sequential relaxation.
 	for x in WIDTH:
 		for z in DEPTH:
@@ -123,6 +130,47 @@ func step(delta: float) -> void:
 					put(c,amount(c)-moved)
 					put(n,amount(n)+moved)
 	rebuild()
+
+func native_step(delta: float,native,workers: int) -> bool:
+	var count := WIDTH*DEPTH
+	if native_neighbors.size()!=count*2:
+		native_neighbors.resize(count*2)
+		native_neighbors.fill(-1)
+		for x in WIDTH:
+			for z in DEPTH:
+				var i := x*DEPTH+z
+				if x+1<WIDTH:
+					native_neighbors[i*2] = i+DEPTH
+				if z+1<DEPTH:
+					native_neighbors[i*2+1] = i+1
+	var values := PackedFloat64Array()
+	values.resize(count)
+	var wet := PackedInt32Array()
+	for c in water:
+		var i: int = c.x*DEPTH+c.y
+		values[i] = amount(c)
+		wet.append(i)
+	var result: PackedFloat64Array = native.underground_step(values,native_neighbors,wet,PackedInt32Array(),0,delta,workers)
+	if result.size()!=count*2:
+		return false
+	var next := {}
+	for j in count:
+		var i := int(result[count+j])
+		if i<0:
+			break
+		var c := Vector2i(i/DEPTH,i%DEPTH)
+		next[c] = result[i]
+		if absf(amount(c)-result[i])>0.000000001:
+			dirty = true
+	if next.size()!=water.size():
+		dirty = true
+	else:
+		for c in water:
+			if not next.has(c):
+				dirty = true
+				break
+	water = next
+	return true
 
 func rebuild() -> void:
 	if not dirty:

@@ -10,6 +10,7 @@
 #include <numeric>
 #include <vector>
 #include <limits>
+#include <list>
 
 struct msl_context {
     msl::Pool pool;
@@ -355,6 +356,82 @@ int msl_fluid_step(msl_context* ctx,const int32_t* ix,const double* v,size_t n,d
         });
         if(!finite_values(result.data(),result.size()))return MSL_INVALID;
         if(n)std::copy(result.begin(),result.end(),out);
+        return MSL_OK;
+    }catch(...){return MSL_ERROR;}
+}
+
+int msl_underground_step(msl_context* ctx,const double* volumes,size_t n,
+    const int32_t* neighbors,const int32_t* wet,size_t nw,const int32_t* gravity,size_t ng,
+    int mode,double dt,double* out,size_t cap){
+    if(!ctx||n>4096||nw>n||ng>n||cap<2*n||(n&&(!volumes||!neighbors||!out))||
+       (nw&&!wet)||(ng&&!gravity)||(mode!=0&&mode!=1)||!std::isfinite(dt)||dt<0||dt>1||
+       (mode==1?ng!=nw:ng!=0))return MSL_INVALID;
+    try{
+        std::lock_guard lock(ctx->api);
+        const double capacity=mode==0?14.:8.;
+        const size_t stride=mode==0?2:5;
+        std::vector<double> result(n);
+        std::list<uint32_t> order;
+        std::vector<std::list<uint32_t>::iterator> pos(n,order.end());
+        for(size_t i=0;i<n;++i){
+            double v=volumes[i];if(!std::isfinite(v)||v<0||v>capacity)return MSL_INVALID;
+            result[i]=v;
+            for(size_t j=0;j<stride;++j){
+                int p=neighbors[i*stride+j];if(p < -1||p>=int(n)||p==int(i))return MSL_INVALID;
+            }
+        }
+        for(size_t j=0;j<nw;++j){
+            int i=wet[j];if(i<0||i>=int(n)||result[i]<=0||pos[i]!=order.end())return MSL_INVALID;
+            pos[i]=order.insert(order.end(),uint32_t(i));
+        }
+        for(size_t i=0;i<n;++i)if((result[i]>0)!=(pos[i]!=order.end()))return MSL_INVALID;
+        if(mode==1){
+            std::vector<uint8_t> seen(n,0);
+            for(size_t j=0;j<ng;++j){
+                int i=gravity[j];if(i<0||i>=int(n)||pos[i]==order.end()||seen[i])return MSL_INVALID;
+                seen[i]=1;
+            }
+        }
+        auto put=[&](uint32_t i,double v){
+            result[i]=v;
+            if(v<=0){
+                if(pos[i]!=order.end()){order.erase(pos[i]);pos[i]=order.end();}
+            }else if(pos[i]==order.end())pos[i]=order.insert(order.end(),i);
+        };
+        auto move=[&](uint32_t a,uint32_t b,double request){
+            double moved=std::min(std::max(0.,request),std::min(result[a],capacity-result[b]));
+            if(moved>0){put(a,result[a]-moved);put(b,result[b]+moved);}
+        };
+        // These ordered relaxation passes deliberately remain serial. Parallel
+        // writes into adjacent cells would alter propagation and sparse ordering.
+        ctx->pool.run(1,[&](size_t){
+            if(mode==0){
+                const double factor=std::min(.25,dt*.65);
+                for(uint32_t i=0;i<n;++i)for(size_t j=0;j<2;++j){
+                    int b=neighbors[i*2+j];if(b<0)continue;
+                    double moved=(result[i]-result[b])*factor;
+                    if(moved>0)moved=std::min(moved,std::min(result[i],capacity-result[b]));
+                    else moved=-std::min(-moved,std::min(result[b],capacity-result[i]));
+                    if(std::abs(moved)>1e-9){put(i,result[i]-moved);put(uint32_t(b),result[b]+moved);}
+                }
+            }else{
+                for(size_t j=0;j<ng;++j){
+                    uint32_t i=uint32_t(gravity[j]);int b=neighbors[i*5];
+                    if(b>=0)move(i,uint32_t(b),dt*8.);
+                }
+                std::vector<uint32_t> active(order.begin(),order.end());
+                for(auto i:active)for(size_t j=1;j<5;++j){
+                    int b=neighbors[i*5+j];
+                    if(b>=0&&result[i]>result[b])move(i,uint32_t(b),(result[i]-result[b])*std::min(.5,dt*.65));
+                }
+            }
+        });
+        if(!finite_values(result.data(),result.size()))return MSL_INVALID;
+        if(n){
+            std::copy(result.begin(),result.end(),out);
+            std::fill(out+n,out+2*n,-1.);
+            size_t j=n;for(auto i:order)out[j++]=double(i);
+        }
         return MSL_OK;
     }catch(...){return MSL_ERROR;}
 }
