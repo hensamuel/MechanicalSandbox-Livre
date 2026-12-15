@@ -60,3 +60,6 @@ Inventário em grade de 28 tipos de item, seleção e ações de consumo/equipam
 - Cargas gravitacionais e momento aproximado transmitidos por uma floresta de soldas a apoios fixados. Soldas frágeis com limite em N podem romper por sobrecarga, com redução por desgaste. Gamerule optativa; não substitui análise por elementos finitos nem distribui cargas por múltiplos apoios de modo exato. Campo break_force persistido no modelo v14.
 - Sensor de ocupação ferroviária com sinal normalizado, comando de habilitação de segmentos por automação. Permite construir intertravamentos e desviar em bifurcações via sinais; não é roteador automático. Catálogo 138.
 - Sons procedurais originais: hum de máquina conforme RPM/carga, impactos espaciais, limite de vozes próximas (4 mobile/8 PC), opção de desligar áudio.
+
+## Incremento 16 — Física compartilhada
+Protocolo 2: snapshots em alterações de topologia/edição, poses em lotes de até 4096 peças a 10 Hz com descarte quando há fila de envio, interpolação no convidado e simulação no servidor dedicado por opção. Teste de loopback TCP no smoke test (autenticação, snapshot e edição). Não é lockstep; somente host calcula física. Sobrevivência multiplayer permanece pendente.

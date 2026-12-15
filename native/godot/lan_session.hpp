@@ -39,6 +39,7 @@ public:
     std::function<String()> snapshot;
     std::function<String(const Dictionary&)> edit;
     std::function<void(const String&)> received,notice,found;
+    std::function<void(const Dictionary&)> poses;
     bool hosting()const{return server_.is_valid();}
     bool guest()const{return bool(client_);}
     bool connected()const{return client_&&client_->accepted;}
@@ -59,17 +60,18 @@ public:
         if(hosting()||guest())return "Encerre a sessão antes de procurar.";
         if(port<1024||port>65535)return "Porta inválida.";
         if(discovery_.is_valid())discovery_->close();discovery_.instantiate();if(discovery_->bind(0,"0.0.0.0")!=OK){discovery_.unref();return "Falha ao abrir descoberta.";}
-        discovery_->set_broadcast_enabled(true);discovery_->set_dest_address("255.255.255.255",port);auto err=discovery_->put_packet(String("MSL_DISCOVER_1").to_utf8_buffer());discover_client_=err==OK;discover_age_=0;return err==OK?"":"Falha na descoberta.";
+        discovery_->set_broadcast_enabled(true);discovery_->set_dest_address("255.255.255.255",port);auto err=discovery_->put_packet(String("MSL_DISCOVER_2").to_utf8_buffer());discover_client_=err==OK;discover_age_=0;return err==OK?"":"Falha na descoberta.";
     }
     void publish(Peer* only=nullptr){
         if(!snapshot||(!only&&count()==0))return;String raw=snapshot();if(raw.to_utf8_buffer().size()>int64_t(msl::app::session_max_frame)/2){if(notice)notice("Oficina excede o orçamento de sincronização.");return;}
         Dictionary d=message("snapshot");d["world"]=raw;for(auto& p:peers_)if(p->accepted&&!p->dead&&(!only||p.get()==only))p->send(d);
     }
+    void publish_poses(const Array& rows){if(!hosting()||count()==0)return;Dictionary d=message("poses");d["rows"]=rows;for(auto& p:peers_)if(p->accepted&&!p->dead&&p->tx.size()==p->sent)p->send(d);}
     void request(Dictionary d){if(connected()){d["type"]="edit";client_->send(d);}}
     void refresh(){if(connected())client_->send(message("refresh"));}
     void tick(double dt){
         heartbeat_+=dt;rate_+=dt;if(rate_>=1){rate_=0;for(auto& p:peers_)p->requests=0;}
-        if(discovery_.is_valid()){for(int i=0;i<8&&discovery_->get_available_packet_count()>0;++i){auto raw=discovery_->get_packet().get_string_from_utf8();auto ip=discovery_->get_packet_ip();int port=discovery_->get_packet_port();if(hosting()&&raw=="MSL_DISCOVER_1"){discovery_->set_dest_address(ip,port);discovery_->put_packet((String("MSL_HOST_1:")+String::num_int64(port_)).to_utf8_buffer());}else if(discover_client_&&raw.begins_with("MSL_HOST_1:")&&found)found(ip+":"+raw.substr(11));}if(discover_client_&&(discover_age_+=dt)>4){discovery_->close();discovery_.unref();discover_client_=false;}}
+        if(discovery_.is_valid()){for(int i=0;i<8&&discovery_->get_available_packet_count()>0;++i){auto raw=discovery_->get_packet().get_string_from_utf8();auto ip=discovery_->get_packet_ip();int port=discovery_->get_packet_port();if(hosting()&&raw=="MSL_DISCOVER_2"){discovery_->set_dest_address(ip,port);discovery_->put_packet((String("MSL_HOST_2:")+String::num_int64(port_)).to_utf8_buffer());}else if(discover_client_&&raw.begins_with("MSL_HOST_2:")&&found)found(ip+":"+raw.substr(11));}if(discover_client_&&(discover_age_+=dt)>4){discovery_->close();discovery_.unref();discover_client_=false;}}
         if(hosting()){
             while(server_->is_connection_available()&&peers_.size()<8)peers_.push_back(std::make_unique<Peer>(server_->take_connection()));
             if(peers_.size()>=8&&server_->is_connection_available()){auto p=server_->take_connection();p->disconnect_from_host();}
@@ -79,7 +81,7 @@ public:
                 if(type=="refresh"){publish(&peer);return;}if(type=="edit"&&edit){String err=edit(d);Dictionary reply=message("result");reply["text"]=err.is_empty()?String("Alteração aceita pelo anfitrião."):err;peer.send(reply);if(err.is_empty())publish();}else peer.dead=true;
             });std::erase_if(peers_,[](auto& p){return p->dead;});
         }
-        if(client_){client_->poll(dt,[&](Peer& peer,const Dictionary& d){String type=d.get("type","");if(type=="welcome")peer.accepted=true;else if(type=="snapshot"&&peer.accepted){if(received)received(String(d.get("world","")));}else if(type=="result"&&peer.accepted){if(notice)notice(String(d.get("text","")));}else if(type!="pong")peer.dead=true;});if(client_->dead){client_.reset();if(notice)notice("Sessão desconectada.");}else if(heartbeat_>=5)client_->send(message("ping"));}
+        if(client_){client_->poll(dt,[&](Peer& peer,const Dictionary& d){String type=d.get("type","");if(type=="welcome")peer.accepted=true;else if(type=="snapshot"&&peer.accepted){if(received)received(String(d.get("world","")));}else if(type=="poses"&&peer.accepted){if(poses)poses(d);}else if(type=="result"&&peer.accepted){if(notice)notice(String(d.get("text","")));}else if(type!="pong")peer.dead=true;});if(client_->dead){client_.reset();if(notice)notice("Sessão desconectada.");}else if(heartbeat_>=5)client_->send(message("ping"));}
         if(heartbeat_>=5)heartbeat_=0;
     }
 };
