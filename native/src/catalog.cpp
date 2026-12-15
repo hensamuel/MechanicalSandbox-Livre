@@ -117,7 +117,17 @@ const std::vector<PartSpec>& catalog(){
         {"fuel_tank","Reservatório de combustível",{.8,.65,.8},1.2,0xb7884a,false},
         {"variable_propeller","Hélice de passo variável",{1.4,.25,1.4},1.5,0xc3d4df,true},
         {"item_buffer","Armazém industrial",{1.1,1.1,1.1},3,0xad956e,false},
-        {"industrial_processor","Processador industrial",{1.25,1,1},4,0x8298aa,true}
+        {"industrial_processor","Processador industrial",{1.25,1,1},4,0x8298aa,true},
+        {"wood_wall","Parede de madeira",{2,2.5,.18},4,0xa78257,false},
+        {"stone_wall","Parede de pedra",{2,2.5,.3},8,0x8d8e86,false},
+        {"brick_wall","Parede de tijolos",{2,2.5,.25},7,0xb96f51,false},
+        {"wood_floor","Piso de madeira",{2,.15,2},3,0x9f7950,false},
+        {"roof_panel","Painel de telhado",{2,.18,2},4,0x984f41,false},
+        {"wood_door","Folha de porta",{.95,2.1,.13},2,0x9a744f,false},
+        {"glass_window","Janela envidraçada",{1.4,1.2,.14},1.8,0x91bbc5,false},
+        {"steel_beam","Viga de aço",{.25,2.5,.25},5,0x8995a0,false},
+        {"stairs","Escada de degraus",{1.2,1.5,2.4},5,0xb08d64,false},
+        {"fence_panel","Cerca modular",{2,1.2,.18},2,0x9e8058,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){static const auto index=[](){std::unordered_map<std::string_view,const PartSpec*> out;out.reserve(catalog().size());for(const auto& s:catalog())out.emplace(s.kind,&s);return out;}();auto it=index.find(kind);return it==index.end()?nullptr:it->second;}

@@ -18,3 +18,7 @@
 
 ## Correção de integração e compatibilidade
 - Geração aleatória trata falhas de entropia no núcleo C++ (a ponte Godot é compilada sem exceções em Linux/Android). Backup de mundo anterior visível na biblioteca de oficinas. Validação de entidades e setores na extensão escolhida, interrupção da coleta de células hídricas após orçamento, teste de roundtrip do mundo ampliado, estoque industrial e desgaste na aplicação.
+
+## Incremento 5: construção, jogador e pecuária
+- Dez peças civis com colisões compostas onde necessário: paredes de madeira/pedra/tijolo, piso, telhado, porta, janela, viga de aço, escada e cerca. Custos específicos usam vidro, tijolo e aço em vez do custo genérico; folhas de porta ainda precisam de montagem/junta para abertura. Catálogo: 126.
+- Sete itens novos (ovo, leite, lã, couro, carne assada, espada, armadura), três receitas, coleta renovável de produtos animais, espada equipável e armadura com redução de dano de criaturas. Ataque com intervalo e proteção de animal domesticado. Inventário agora 28 tipos; v9 lê 15/21 tipos de arquivos anteriores e estoques industriais de 21. Hotbar de 8 atalhos reconfiguráveis com seleção por toque/teclas 1–8, barras de estado e coordenadas. A hotbar é uma referência ao inventário agregado, não inventário de slots com pilhas independentes.
