@@ -61,6 +61,7 @@
     "CharacterBody3D",
     "OmniLight3D",
     "Input",
-    "SphereShape3D"
+    "SphereShape3D",
+    "ConvexPolygonShape3D"
   ]
 }

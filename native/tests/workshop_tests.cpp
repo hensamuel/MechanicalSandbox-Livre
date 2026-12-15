@@ -1,4 +1,5 @@
 #include "msl/workshop.hpp"
+#include "msl/part_geometry.hpp"
 #include "msl/cable_geometry.hpp"
 #include <cmath>
 #include <iostream>
@@ -99,5 +100,8 @@ int main(){
     guides[0].friction=.2;auto tension=span_tensions(100,guides,moving,true);CHECK(tension[0]==100&&tension[1]>0&&tension[1]<100);
     tension=span_tensions(100,guides,moving,false);CHECK(tension[1]==100&&tension[0]<100);
     CHECK(!routed_cable({0,5,0},{2,0,0},guides).tangent);
+    for(auto& spec:catalog()){Part p;p.kind=spec.kind;p.dimensions=spec.size;auto g=part_geometry(p);CHECK(!g.groups.empty()&&!g.colliders.empty()&&g.colliders.size()<=8);for(auto& group:g.groups){CHECK(!group.vertices.empty()&&group.vertices.size()%3==0);for(auto& v:group.vertices)CHECK(std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::isfinite(v.nx)&&std::isfinite(v.ny)&&std::isfinite(v.nz));}CHECK(g.maximum.x>g.minimum.x&&g.maximum.y>g.minimum.y&&g.maximum.z>g.minimum.z);CHECK(!part_category(p.kind).empty());}
+    Part geom_gear;geom_gear.kind="gear";auto g1=part_geometry(geom_gear);auto geom_key=geometry_key(geom_gear);geom_gear.teeth=36;auto g2=part_geometry(geom_gear);CHECK(geometry_key(geom_gear)!=geom_key&&g2.maximum.x>g1.maximum.x&&g2.groups[0].vertices.size()>g1.groups[0].vertices.size());
+    Part geom_bucket;geom_bucket.kind="bucket";CHECK(part_geometry(geom_bucket).colliders.size()==5);
     std::cout<<"WORKSHOP CORE PASS\n";
 }

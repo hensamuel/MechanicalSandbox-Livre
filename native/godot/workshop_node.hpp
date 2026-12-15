@@ -2,6 +2,8 @@
 #include "msl/workshop.hpp"
 #include "save_codec.hpp"
 #include "msl/cable_geometry.hpp"
+#include "msl/part_geometry.hpp"
+#include <godot_cpp/classes/convex_polygon_shape3d.hpp>
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/directional_light3d.hpp>
@@ -97,7 +99,7 @@ class MSLWorkshop : public Node3D {
     using Part=msl::app::Part;
     using State=msl::app::State;
     using Vec=msl::app::Vec3;
-    struct Visual {MSLImpactBody* body=nullptr;MeshInstance3D* mesh=nullptr;Ref<StandardMaterial3D> material;Node3D* rotor=nullptr;Label3D* display=nullptr;Vector3 previous_velocity;};
+    struct Visual {MSLImpactBody* body=nullptr;MeshInstance3D* mesh=nullptr;Ref<StandardMaterial3D> material;Node3D* rotor=nullptr;Label3D* display=nullptr;Vector3 previous_velocity;std::vector<std::pair<msl::app::Motion,Node3D*>> animated;};
     std::unique_ptr<Model> model_;
     std::unordered_map<int,Visual> visuals_;
     State before_;
@@ -139,8 +141,8 @@ class MSLWorkshop : public Node3D {
     double pinch_distance_=0;
     std::vector<std::pair<RigidBody3D*,double>> debris_;
     bool simulation_dirty_=true;
-    std::unordered_map<std::string,Ref<Mesh>> mesh_cache_;
-    std::unordered_map<std::string,Ref<Shape3D>> shape_cache_;
+    struct GeometryCache {msl::app::PartGeometry geometry;std::vector<Ref<ArrayMesh>> meshes;std::vector<Ref<Shape3D>> shapes;};
+    std::unordered_map<std::string,GeometryCache> geometry_cache_;
     Camera3D* camera_=nullptr;
     Node3D* terrain_root_=nullptr;
     MeshInstance3D* dynamic_water_=nullptr;
@@ -314,7 +316,7 @@ class MSLWorkshop : public Node3D {
         PackedVector3Array pos,norm;PackedColorArray cols;pos.resize(vertices.size());norm.resize(vertices.size());cols.resize(vertices.size());
         for(size_t i=0;i<vertices.size();++i){const auto& x=vertices[i];pos.set(i,Vector3(x.x,x.y,x.z));norm.set(i,Vector3(x.nx,x.ny,x.nz));cols.set(i,Color(x.r,x.g,x.b,x.a));}
         Array arrays;arrays.resize(Mesh::ARRAY_MAX);arrays[Mesh::ARRAY_VERTEX]=pos;arrays[Mesh::ARRAY_NORMAL]=norm;arrays[Mesh::ARRAY_COLOR]=cols;
-        mesh.instantiate();mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES,arrays);mesh->surface_set_material(0,mat);return mesh;
+        mesh.instantiate();mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES,arrays);if(mat.is_valid())mesh->surface_set_material(0,mat);return mesh;
     }
     StaticBody3D* tile(const std::vector<msl_vertex>& verts,const Ref<StandardMaterial3D>& mat){
         auto* body=memnew(StaticBody3D);terrain_root_->add_child(body);body->set_collision_layer(2);
@@ -411,47 +413,28 @@ class MSLWorkshop : public Node3D {
             int id=model_->add(s.kind,plain(p));if(!id){message("Limite de peças atingido.");return;}build_part(*model_->find(id));select(id);
         }
     }
+    GeometryCache& geometry(const Part& p){
+        auto key=msl::app::geometry_key(p);auto it=geometry_cache_.find(key);if(it!=geometry_cache_.end())return it->second;
+        if(geometry_cache_.size()>=192)geometry_cache_.clear();GeometryCache entry;entry.geometry=msl::app::part_geometry(p);
+        for(auto& group:entry.geometry.groups)entry.meshes.push_back(make_mesh(group.vertices,Ref<StandardMaterial3D>()));
+        for(auto& c:entry.geometry.colliders){Ref<Shape3D> shape;if(c.shape==msl::app::Shape::box){Ref<BoxShape3D> x;x.instantiate();x->set_size(v(c.size));shape=x;}else if(c.shape==msl::app::Shape::cylinder){Ref<CylinderShape3D> x;x.instantiate();x->set_radius(c.size.x*.5);x->set_height(c.size.y);shape=x;}else{Ref<ConvexPolygonShape3D> x;x.instantiate();PackedVector3Array pts;for(auto p:c.points)pts.append(v(p));x->set_points(pts);shape=x;}entry.shapes.push_back(shape);}
+        return geometry_cache_.emplace(key,std::move(entry)).first->second;
+    }
     void build_part(const Part& p){
-        auto* s=msl::app::spec(p.kind);if(!s)return;
-        Visual x;x.body=memnew(MSLImpactBody);x.body->set_contact_monitor(true);x.body->set_max_contacts_reported(8);x.body->set_name(String("Peca_")+String::num_int64(p.id));
-        x.body->set_collision_mask(3);x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze_enabled(true);add_child(x.body);
-        x.body->set_position(v(p.position));x.body->set_rotation(v(p.rotation));
-        Vector3 size=v(p.dimensions)*p.scale;
-        bool round=p.kind=="gear"||p.kind=="wheel"||p.kind=="pulley"||p.kind=="sprocket"||p.kind=="flywheel"||p.kind=="axle"||p.kind=="tube"||p.kind=="drill"||p.kind=="spring"||p.kind=="piston"||p.kind=="hydraulic"||p.kind=="pneumatic"||p.kind=="strut";
-        const bool wheel=p.kind=="wheel";
-        std::string key=p.kind+":"+std::to_string(size.x)+":"+std::to_string(size.y)+":"+std::to_string(size.z);
+        auto* s=msl::app::spec(p.kind);if(!s)return;auto& g=geometry(p);
+        Visual x;x.body=memnew(MSLImpactBody);x.body->set_contact_monitor(true);x.body->set_max_contacts_reported(8);x.body->set_name(String("Peca_")+String::num_int64(p.id));x.body->set_meta("part_id",p.id);x.body->set_collision_mask(3);x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze_enabled(true);add_child(x.body);x.body->set_position(v(p.position));x.body->set_rotation(v(p.rotation));
         Ref<PhysicsMaterial> pm;pm.instantiate();pm->set_friction(p.friction);pm->set_bounce(p.bounce);x.body->set_physics_material_override(pm);
-        x.material.instantiate();x.material->set_albedo(p.finish_color.empty()?color(s->color):Color::from_string(gs(p.finish_color),color(s->color)));if(p.roughness>=0)x.material->set_roughness(p.roughness);if(p.metallic>=0)x.material->set_metallic(p.metallic);
-        x.rotor=memnew(Node3D);x.body->add_child(x.rotor);x.mesh=memnew(MeshInstance3D);x.rotor->add_child(x.mesh);
-        auto add_box=[&](Vector3 size,Vector3 position){auto* col=memnew(CollisionShape3D);Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(size);col->set_shape(shape);col->set_position(position);x.body->add_child(col);auto* mesh=memnew(MeshInstance3D);Ref<BoxMesh> box;box.instantiate();box->set_size(size);mesh->set_mesh(box);mesh->set_position(position);mesh->set_material_override(x.material);x.body->add_child(mesh);};
-        if(p.kind=="bucket"){
-            double t=std::min({.12f,size.x*.15f,size.y*.15f,size.z*.15f});add_box(Vector3(size.x,t,size.z),Vector3(0,-size.y/2+t/2,0));
-            for(int side:{-1,1})add_box(Vector3(t,size.y,size.z),Vector3(side*(size.x-t)/2,0,0));
-            add_box(Vector3(size.x,size.y,t),Vector3(0,0,-(size.z-t)/2));
-            add_box(Vector3(size.x,size.y*.25,t),Vector3(0,-size.y*.375,(size.z-t)/2));
-        }else{
-            auto* col=memnew(CollisionShape3D);Ref<Shape3D> shape;Ref<Mesh> mesh;
-            if(auto it=shape_cache_.find(key);it!=shape_cache_.end()){shape=it->second;mesh=mesh_cache_.at(key);}
-            else{
-                if(round){
-                    double radius=wheel?std::min(size.x,size.y)*.5:std::min(size.x,size.z)*.5,height=wheel?size.z:size.y;
-                    Ref<CylinderShape3D> cylinder;cylinder.instantiate();cylinder->set_radius(radius);cylinder->set_height(height);shape=cylinder;
-                    Ref<CylinderMesh> visual;visual.instantiate();visual->set_top_radius(p.kind=="drill"?radius*.15:radius);visual->set_bottom_radius(radius);visual->set_height(height);visual->set_radial_segments(24);mesh=visual;
-                }else{
-                    Ref<BoxShape3D> box;box.instantiate();box->set_size(size);shape=box;Ref<BoxMesh> visual;visual.instantiate();visual->set_size(size);mesh=visual;
-                }
-                if(shape_cache_.size()>=256){shape_cache_.clear();mesh_cache_.clear();}shape_cache_[key]=shape;mesh_cache_[key]=mesh;
-            }
-            col->set_shape(shape);x.body->add_child(col);x.mesh->set_mesh(mesh);x.mesh->set_material_override(x.material);
-            if(wheel){col->set_rotation(Vector3(1.5707963,0,0));x.mesh->set_rotation(Vector3(1.5707963,0,0));}
-        }
-        if(p.kind=="gripper"){for(int side:{-1,1})add_box(Vector3(size.x*.18,size.y*.75,size.z*.55),Vector3(side*size.x*.42,-size.y*.65,size.z*.25));}
-        // A small rotation marker makes RPM visually inspectable on symmetric wheels/gears.
-        if(s->rotor){auto* marker=memnew(MeshInstance3D);Ref<BoxMesh> mesh;mesh.instantiate();mesh->set_size(Vector3(size.x*.35,.045,.06));marker->set_mesh(mesh);marker->set_position(Vector3(size.x*.18,size.y*.5+.025,0));Ref<StandardMaterial3D> mm;mm.instantiate();mm->set_albedo(Color(.92,.94,.98));marker->set_material_override(mm);x.rotor->add_child(marker);}
-        if(p.kind=="display"||p.kind=="meter"||p.kind=="voltmeter"||p.kind=="torque_meter"||p.kind=="gauge"){
-            x.display=memnew(Label3D);x.display->set_text("0");x.display->set_font_size(40);x.display->set_pixel_size(.004);x.display->set_position(Vector3(0,size.y*.6,0));x.display->set_billboard_mode(BaseMaterial3D::BILLBOARD_ENABLED);x.body->add_child(x.display);
-        }
+        x.material.instantiate();x.material->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);x.material->set_albedo(p.finish_color.empty()?color(s->color):Color::from_string(gs(p.finish_color),color(s->color)));if(p.roughness>=0)x.material->set_roughness(p.roughness);if(p.metallic>=0)x.material->set_metallic(p.metallic);
+        x.rotor=memnew(Node3D);x.body->add_child(x.rotor);
+        for(size_t i=0;i<g.geometry.groups.size();++i){auto m=g.geometry.groups[i].motion;auto* mesh=memnew(MeshInstance3D);mesh->set_mesh(g.meshes[i]);mesh->set_material_override(x.material);(m==msl::app::Motion::spin?x.rotor:static_cast<Node3D*>(x.body))->add_child(mesh);if(m!=msl::app::Motion::fixed&&m!=msl::app::Motion::spin)x.animated.push_back({m,mesh});if(!x.mesh)x.mesh=mesh;}
+        for(size_t i=0;i<g.geometry.colliders.size();++i){auto& c=g.geometry.colliders[i];auto* col=memnew(CollisionShape3D);col->set_shape(g.shapes[i]);col->set_position(v(c.position));col->set_rotation(v(c.rotation));x.body->add_child(col);}
+        if(p.kind=="display"||p.kind=="meter"||p.kind=="voltmeter"||p.kind=="torque_meter"||p.kind=="gauge"){x.display=memnew(Label3D);x.display->set_text("0");x.display->set_font_size(40);x.display->set_pixel_size(.004);x.display->set_position(Vector3(0,p.dimensions.y*p.scale*.6,0));x.display->set_billboard_mode(BaseMaterial3D::BILLBOARD_ENABLED);x.body->add_child(x.display);}
         visuals_.emplace(p.id,x);
+    }
+    void animate_part(const Part& p,Visual& x){
+        using M=msl::app::Motion;
+        if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else if(p.kind=="winch")x.rotor->set_rotation(Vector3(p.phase,0,0));else if(p.kind=="servo")x.rotor->set_rotation(Vector3(0,p.sensor_value,0));else x.rotor->set_rotation(Vector3(0,p.phase,0));
+        for(auto [m,node]:x.animated){Vector3 pos;if(m==M::stroke){if(p.kind=="rack")pos.z=p.mechanism_position;else if(p.kind=="piston")pos.y=p.mechanism_position;else if(p.kind=="strut")pos.y=-std::min(p.suspension_travel,p.measured_force/std::max(1.,p.spring_rate));else pos.y=p.extension;}else if(m==M::belt)pos.z=std::remainder(p.phase*.05,p.dimensions.z*p.scale/12);else if(m==M::jaw_left||m==M::jaw_right)pos.x=(m==M::jaw_left?1:-1)*p.dimensions.x*p.scale*.18*std::clamp(p.power*p.live_input,0.,1.);node->set_position(pos);}
     }
     void clear_joints(){ropes_.clear();cables_.clear();for(auto* j:rope_joints_){remove_child(j);j->queue_free();}rope_joints_.clear();for(auto* b:rope_bodies_){remove_child(b);b->queue_free();}rope_bodies_.clear();held_.clear();for(auto& j:joints_){remove_child(j.node);j.node->queue_free();}joints_.clear();}
     void remove_visuals(){
@@ -795,7 +778,7 @@ class MSLWorkshop : public Node3D {
         double added=msl::app::add_water(water,1,0,1,4);bool water_ok=model_->water_step(.1);refresh_water_mesh();State wet;err=decode(package(),wet);UtilityFunctions::print("NATIVE APP WATER DETAIL: ",err);
         check("WATER",added==4&&water_ok&&err.is_empty()&&std::abs(msl::app::water_volume(wet.terrain)-4)<1e-7&&dynamic_water_&&!last_water_mesh_.empty());
         model_->clear();rebuild();for(auto& spec:msl::app::catalog()){int id=model_->add(spec.kind,{double(model_->state().parts.size()%10)*2,2,0});build_part(*model_->find(id));}
-        check("CATALOG",visuals_.size()==85);State complete;err=decode(package(),complete);check("CATALOG SAVE",err.is_empty()&&complete.parts.size()==85);
+        check("CATALOG",visuals_.size()==85&&std::all_of(visuals_.begin(),visuals_.end(),[](auto& row){return row.second.mesh&&row.second.body->get_child_count()>=2;}));State complete;err=decode(package(),complete);check("CATALOG SAVE",err.is_empty()&&complete.parts.size()==85);
         model_->clear();auto& wide=model_->runtime().terrain;wide.mode=4;wide.wide=true;rebuild();State larger;err=decode(package(),larger);check("WIDE",err.is_empty()&&larger.terrain.wide&&terrain_tiles_.size()>0&&terrain_tiles_.size()<256);
         check("ASSEMBLY",model_->insert_assembly(complete,{0,0,1},group_).empty()&&group_.size()==85);
         model_->clear();int winch=model_->add("winch",{0,3,0}),hook=model_->add("hook",{2,3,0});model_->connect(winch,hook,"winch_cable",3);auto& line=model_->runtime().links[0];line.segmented=true;line.cable_nodes=5;rebuild();build_joints();check("VARIABLE CABLE",cables_.size()==1&&rope_bodies_.size()==5);force_link(line,.016);clear_joints();check("CABLE CLEANUP",cables_.empty()&&rope_bodies_.empty());
@@ -877,7 +860,7 @@ public:
             x.previous_velocity=vel;
         }
         if(!model_->step(dt,channels_)){toggle();message("Solver rejeitou o estado. Simulação pausada.");if(physics_test_)finish_test(false);return;}
-        for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
+        for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);animate_part(p,x);
             if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);p.measured_load=p.torque>.001?std::clamp(std::abs(torque)/p.torque,0.,1.):0;}
             if(p.kind=="generator"&&p.torque>.001&&std::abs(p.rpm)>.1){p.measured_load=std::clamp(p.amps*p.voltage/(p.torque*std::abs(p.rpm)*.104719755),0.,1.);}
             if(!p.anchored&&p.kind=="motor"&&(p.load_feedback||p.motor_dynamics)&&std::abs(p.rpm)>.1)x.body->apply_torque(-x.body->get_basis().get_column(1).normalized()*(p.rpm>0?1:-1)*p.torque*p.load_fraction);

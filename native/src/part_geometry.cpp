@@ -1,0 +1,62 @@
+#include "msl/part_geometry.hpp"
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <limits>
+namespace msl::app {
+namespace {
+constexpr double pi=3.141592653589793,tau=2*pi;
+bool is(std::string_view k,std::initializer_list<std::string_view> a){return std::find(a.begin(),a.end(),k)!=a.end();}
+Vec3 add(Vec3 a,Vec3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+Vec3 sub(Vec3 a,Vec3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+Vec3 mul(Vec3 a,double s){return {a.x*s,a.y*s,a.z*s};}
+Vec3 cross(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+Vec3 unit(Vec3 a){double n=std::sqrt(a.x*a.x+a.y*a.y+a.z*a.z);return n>1e-12?mul(a,1/n):Vec3{};}
+Vec3 rotate(Vec3 v,Vec3 r){double c=std::cos(r.x),s=std::sin(r.x);v={v.x,v.y*c-v.z*s,v.y*s+v.z*c};c=std::cos(r.y);s=std::sin(r.y);v={v.x*c+v.z*s,v.y,-v.x*s+v.z*c};c=std::cos(r.z);s=std::sin(r.z);return {v.x*c-v.y*s,v.x*s+v.y*c,v.z};}
+using M=Motion;
+struct Builder{
+ PartGeometry g;
+ Builder(){double inf=std::numeric_limits<double>::infinity();g.minimum={inf,inf,inf};g.maximum={-inf,-inf,-inf};}
+ std::vector<msl_vertex>& group(M m){for(auto& x:g.groups)if(x.motion==m)return x.vertices;g.groups.push_back({m,{}});return g.groups.back().vertices;}
+ void tri(Vec3 a,Vec3 b,Vec3 c,double shade,M m){auto n=unit(cross(sub(b,a),sub(c,a)));auto& out=group(m);for(auto p:{a,c,b}){g.minimum={std::min(g.minimum.x,p.x),std::min(g.minimum.y,p.y),std::min(g.minimum.z,p.z)};g.maximum={std::max(g.maximum.x,p.x),std::max(g.maximum.y,p.y),std::max(g.maximum.z,p.z)};msl_vertex v{};v.x=p.x;v.y=p.y;v.z=p.z;v.nx=n.x;v.ny=n.y;v.nz=n.z;v.r=v.g=v.b=shade;v.a=1;out.push_back(v);}}
+ void quad(Vec3 a,Vec3 b,Vec3 c,Vec3 d,double sh,M m){tri(a,b,c,sh,m);tri(a,c,d,sh,m);}
+ void box(Vec3 s,Vec3 pos={},double sh=1,M m=M::fixed,bool col=false,Vec3 rot={}){std::vector<Vec3> v;for(int z:{-1,1})for(int y:{-1,1})for(int x:{-1,1})v.push_back(add(pos,rotate({x*s.x*.5,y*s.y*.5,z*s.z*.5},rot)));for(auto q:std::initializer_list<std::array<int,4>>{{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3}})quad(v[q[0]],v[q[1]],v[q[2]],v[q[3]],sh,m);if(col)g.colliders.push_back({Shape::box,s,pos,rot,{}});}
+ void cyl(double r,double h,Vec3 pos={},double sh=1,M m=M::fixed,bool col=false,Vec3 rot={},double top=-1){if(top<0)top=r;auto point=[&](double a,double y,double rad){return add(pos,rotate({rad*std::cos(a),y,rad*std::sin(a)},rot));};auto bot=point(0,-h*.5,0),upper=point(0,h*.5,0);for(int i=0;i<20;++i){double a=tau*i/20,b=tau*(i+1)/20;auto l=point(a,-h*.5,r),k=point(b,-h*.5,r),u=point(a,h*.5,top),v=point(b,h*.5,top);quad(l,u,v,k,sh,m);tri(bot,l,k,sh*.84,m);tri(upper,v,u,sh,m);}if(col){if(std::abs(top-r)<1e-6)g.colliders.push_back({Shape::cylinder,{2*r,h,2*r},pos,rot,{}});else{Collider c{Shape::convex,{2*r,h,2*r},pos,rot,{}};for(int i=0;i<12;++i){double a=tau*i/12;c.points.push_back({r*std::cos(a),-h*.5,r*std::sin(a)});c.points.push_back({top*std::cos(a),h*.5,top*std::sin(a)});}g.colliders.push_back(std::move(c));}}}
+ void gear(double r,double depth,double h,int teeth,double top){int n=teeth*4;auto point=[&](int i,double y,double f){double a=tau*i/n;double rad=(i%4==1||i%4==2?r:r-depth)*f;return Vec3{rad*std::cos(a),y,rad*std::sin(a)};};for(int i=0;i<n;++i){int j=(i+1)%n;auto a=point(i,-h*.5,1),b=point(j,-h*.5,1),c=point(j,h*.5,top),d=point(i,h*.5,top);quad(a,d,c,b,1,M::spin);tri({0,-h*.5,0},a,b,.77,M::spin);tri({0,h*.5,0},c,d,1,M::spin);}g.colliders.push_back({Shape::cylinder,{2*r,h,2*r},{},{},{}});cyl(r*.28,h*1.18,{},.52,M::spin);}
+};
+}
+std::string_view part_category(std::string_view k){if(is(k,{"block","beam","plate","weight","tube","rubble","bucket","hook","float","wing"}))return "Estruturas";if(is(k,{"motor","gear","axle","wheel","pulley","sprocket","flywheel","gearbox","brake","clutch","planetary","differential","propeller","bevel","worm","rack","crank","track","winch","conveyor","drill","strut","wheel_hub","spring","damper","piston","servo","thruster","gripper"}))return "Mecânica";if(is(k,{"reservoir","pump","compressor","air_tank","valve","hydraulic","pneumatic","gauge","water_pump","water_port"}))return "Fluidos";if(is(k,{"battery","generator","switch","resistor","fuse","lamp","led","diode","capacitor","circuit_node","ground","relay","transistor"}))return "Eletricidade";if(k.find("sensor")!=std::string_view::npos||is(k,{"camera","display","meter","voltmeter","torque_meter"}))return "Instrumentação";return "Automação";}
+std::string geometry_key(const Part& p){std::ostringstream s;s<<p.kind<<':'<<std::setprecision(17)<<p.dimensions.x<<':'<<p.dimensions.y<<':'<<p.dimensions.z<<':'<<p.scale<<':'<<p.teeth<<':'<<p.tooth_pitch<<':'<<p.gear_thickness<<':'<<p.tooth_depth<<':'<<p.drum_radius;return s.str();}
+PartGeometry part_geometry(const Part& p){
+ Builder b;auto k=std::string_view(p.kind);Vec3 s=mul(p.dimensions,p.scale);double x=s.x,y=s.y,z=s.z,r=std::min(x,z)*.5;auto fixed=M::fixed,spin=M::spin;
+ auto box=[&](double a,double c,double d,Vec3 pos={},double sh=1,M m=M::fixed,bool col=false,Vec3 rot={}){b.box({x*a,y*c,z*d},pos,sh,m,col,rot);};
+ auto cyl=[&](double rad,double h,Vec3 pos={},double sh=1,M m=M::fixed,bool col=false,Vec3 rot={}){b.cyl(rad,h,pos,sh,m,col,rot);};
+ if(is(k,{"gear","sprocket","bevel"})){double outer=std::clamp(p.teeth*p.tooth_pitch*p.scale,.08,8.);b.gear(outer,std::min(outer*.45,p.tooth_depth*p.scale),p.gear_thickness*p.scale,std::clamp(p.teeth,4,128),k=="bevel"?.58:1.);}
+ else if(k=="wheel"){double rr=std::min(x,y)*.5;cyl(rr,z,{},.28,spin,true,{pi*.5,0,0});cyl(rr*.60,z*1.04,{},.82,spin,false,{pi*.5,0,0});for(int i=0;i<5;++i)box(.68,.11,1.05,{},.52,spin,false,{0,0,i*tau/5});}
+ else if(is(k,{"pulley","flywheel","brake","clutch","planetary"})){cyl(r*.8,y*.65,{},.63,spin);for(int side:{-1,1})cyl(r,y*.18,{0,side*y*.4,0},1,spin);cyl(r*.23,y*1.10,{},.42,spin);b.g.colliders.push_back({Shape::cylinder,{2*r,y,2*r},{},{},{}});}
+ else if(k=="worm"){cyl(r*.65,y,{},.65,spin,true);for(int i=0;i<9;++i)cyl(r,y*.065,{0,y*(i/9.-.44),0},1,spin);}
+ else if(is(k,{"axle","tube","water_port","capacitor","led","lamp","water_sensor"})){cyl(r,y,{},.85,k=="axle"?spin:fixed,true);cyl(r*.78,y*.08,{0,y*.51,0},.54,k=="axle"?spin:fixed);}
+ else if(is(k,{"piston","hydraulic","pneumatic","damper","strut","spring"})){cyl(r,y*.63,{0,-y*.185,0},.76,fixed,true);cyl(r*.43,y*.48,{0,y*.22,0},1,M::stroke);cyl(r*.65,y*.10,{0,y*.46,0},.64,M::stroke);if(is(k,{"spring","strut"}))for(int i=0;i<6;++i)cyl(r*1.02,y*.045,{0,y*(i*.105-.32),0},1);cyl(r*.95,y*.10,{0,-y*.46,0},.48);}
+ else if(k=="bucket"){double t=.12;box(1,t,1,{0,-y*(1-t)*.5,0},.86,fixed,true);for(int side:{-1,1})box(t,1,1,{side*x*(1-t)*.5,0,0},1,fixed,true);box(1,1,t,{0,0,-z*(1-t)*.5},.84,fixed,true);box(1,.24,t,{0,-y*.38,z*(1-t)*.5},.65,fixed,true);}
+ else if(k=="hook"){box(.28,1,.55,{-x*.31,0,0},1,fixed,true);box(.9,.22,.55,{0,-y*.39,0},.8,fixed,true);box(.25,.48,.55,{x*.325,-y*.17,0},1,fixed,true);}
+ else if(k=="gripper"){box(1,.5,1,{0,y*.2,0},.65,fixed,true);for(int side:{-1,1})box(.18,1.15,.48,{side*x*.37,-y*.46,0},1,side<0?M::jaw_left:M::jaw_right,true);}
+ else if(is(k,{"motor","generator","pump","compressor","water_pump","servo","gearbox","differential","winch"})){box(1,.18,1,{0,-y*.41,0},.62,fixed,true);if(k=="winch"){for(int side:{-1,1})box(.14,.95,1,{side*x*.43,0,0},.75,fixed,true);double rad=std::min({p.drum_radius*p.scale,y*.43,z*.43});cyl(rad,x*.68,{},.55,spin,false,{0,0,pi*.5});for(int side:{-1,1})cyl(rad*1.17,x*.06,{side*x*.34,0,0},1,spin,false,{0,0,pi*.5});}else{box(.86,.79,.82,{0,y*.03,0},.83,fixed,true);cyl(r*.29,y*.22,{0,y*.47,0},1,spin);for(int i=0;i<4;++i)box(.94,.045,.87,{0,y*(i*.16-.23),0},.55);}}
+ else if(is(k,{"track","conveyor"})){box(.9,.66,.91,{},.48,fixed,true);for(int side:{-1,1})cyl(std::min(y*.34,z*.18),x*.88,{0,0,side*z*.34},.74,fixed,false,{0,0,pi*.5});for(int i=0;i<12;++i)box(.99,.13,.075,{0,y*.43,z*(i/12.-.46)},.85,M::belt);box(1,.13,.96,{0,-y*.43,0},.30,fixed,true);}
+ else if(k=="rack"){box(.76,.45,1,{0,-y*.23,0},.65,M::stroke,true);for(int i=0;i<12;++i)box(.94,.52,.061,{0,y*.23,z*(i/12.-.46)},1,M::stroke);}
+ else if(k=="crank"){cyl(r*.75,y*.7,{},.65,spin,true);box(.85,.25,.23,{x*.13,y*.45,0},1,spin);cyl(r*.16,y*.5,{x*.32,y*.6,0},.8,spin);}
+ else if(k=="drill"||k=="thruster"){b.cyl(r*.92,y,{},.85,k=="drill"?spin:fixed,true,{},r*.16);cyl(r*.46,y*.15,{0,-y*.46,0},.45,k=="drill"?spin:fixed);}
+ else if(k=="propeller"){cyl(r*.19,y,{},.65,spin);for(int i=0;i<3;++i)box(.48,.35,.17,{std::cos(i*tau/3)*x*.28,0,-std::sin(i*tau/3)*x*.28},1,spin,false,{0,i*tau/3,0});b.g.colliders.push_back({Shape::cylinder,{2*r,y,2*r},{},{},{}});}
+ else if(k=="air_tank"||k=="reservoir"){cyl(std::min(x,y)*.48,z*.91,{},.90,fixed,true,{pi*.5,0,0});box(.55,.12,.7,{0,-y*.47,0},.53);cyl(r*.19,y*.16,{0,y*.46,0},.54);}
+ else if(k=="wing"){box(1,1,.74,{0,0,-z*.11},1,fixed,true);box(.88,.64,.27,{0,0,z*.36},.67);}
+ else if(k=="float"){b.cyl(std::min(y,z)*.48,x,{},.86,fixed,true,{0,0,pi*.5},std::min(y,z)*.38);}
+ else if(is(k,{"block","beam","plate","weight","rubble"})){box(1,1,1,{},1,fixed,true);if(k=="beam")for(int side:{-1,1})box(1,.12,.99,{0,side*y*.44,0},.58);}
+ else if(k=="wheel_hub"){box(.85,1,.82,{},.63,fixed,true);cyl(std::min(x,y)*.42,z*.60,{0,0,z*.42},1,fixed,true,{pi*.5,0,0});}
+ else if(k=="battery"){box(1,.84,1,{0,-y*.08,0},.82,fixed,true);for(int side:{-1,1})cyl(r*.17,y*.18,{side*x*.3,y*.43,0},side>0?1:.42);}
+ else if(is(k,{"lever","button","switch","pot","valve"})){box(1,.52,1,{0,-y*.24,0},.52,fixed,true);cyl(r*.48,y*.52,{0,y*.24,0},1);if(k=="lever"||k=="switch")box(.18,1.0,.20,{0,y*.7,0},.92,fixed,false,{0,0,.35});}
+ else if(is(k,{"camera","sensor","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor"})){box(1,.86,.86,{},.64,fixed,true);cyl(std::min(x,y)*.27,z*.23,{0,0,-z*.51},1,fixed,false,{pi*.5,0,0});}
+ else if(is(k,{"display","meter","voltmeter","torque_meter","gauge"})){box(1,1,.85,{},.67,fixed,true);box(.82,.68,.08,{0,0,-z*.47},.23);}
+ else {box(1,.78,1,{0,-y*.11,0},.65,fixed,true);box(.68,.22,.62,{0,y*.39,0},1);for(int side:{-1,1})for(int i=0;i<3;++i)box(.13,.17,.16,{side*x*.43,-y*.14,z*(i*.29-.29)},.46);}
+ return std::move(b.g);
+}
+}
