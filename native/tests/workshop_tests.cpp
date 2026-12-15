@@ -66,5 +66,15 @@ int main(){
     TerrainState unsupported;unsupported.mode=4;CHECK(collapse(unsupported).empty());for(int x=0;x<12;++x)for(int z=0;z<12;++z)carve(unsupported,{x,1,z});
     auto fallen=collapse(unsupported,3);CHECK(fallen.size()==3);for(auto k:fallen)CHECK(!occupied(unsupported,k));
     w.clear();int wr=w.add("winch",{}),hr=w.add("hook",{2,0,0});CHECK(w.connect(wr,hr,"winch_cable",2).empty());auto settings=w.state();settings.links[0].segmented=true;settings.links[0].cable_nodes=12;CHECK(w.replace(settings).empty());settings.links[0].cable_nodes=13;CHECK(!w.replace(settings).empty());CHECK(w.state().links[0].cable_nodes==12);
+    // Cached topology cannot retain dangling IDs, including direct runtime edits.
+    w.clear();b=w.add("battery",{});m=w.add("motor",{});CHECK(w.connect(b,m,"wire").empty());controls.fill(0);CHECK(w.step(.016,controls));auto builds=w.topology_rebuilds();CHECK(w.step(.016,controls));CHECK(w.topology_rebuilds()==builds);
+    w.runtime().links[0].b=999999;CHECK(!w.step(.016,controls));w.runtime().links[0].b=m;CHECK(w.step(.016,controls));CHECK(w.topology_rebuilds()==builds+1);
+    // Two parallel loads exceed the fuse together: neither receives energy on the trip tick.
+    w.clear();b=w.add("battery",{});int fuse=w.add("fuse",{}),la=w.add("lamp",{}),lb=w.add("lamp",{});w.find(fuse)->current_limit=5;CHECK(w.connect(b,fuse,"wire").empty());CHECK(w.connect(fuse,la,"wire").empty());CHECK(w.connect(fuse,lb,"wire").empty());CHECK(w.step(.016,controls));CHECK(!w.find(fuse)->enabled&&w.find(la)->power==0&&w.find(lb)->power==0&&w.find(b)->charge==w.find(b)->capacity);
+    w.clear();b=w.add("battery",{});la=w.add("lamp",{});w.find(b)->charge=.1;CHECK(w.connect(b,la,"wire").empty());CHECK(w.step(.1,controls));CHECK(w.find(b)->charge<1e-9&&w.find(la)->power>0&&w.find(la)->power<1);CHECK(w.step(.1,controls));CHECK(w.find(la)->power==0);
+    CHECK(cable_tension(1,1.1,5,100)==0);CHECK(std::abs(cable_tension(1.2,1,0,100)-20)<1e-8);CHECK(reel_length(2,3,100,2,.2,100,50,true,.5,10,.1)==2);
+    CHECK(reel_length(2,3,0,0,.2,100,0,false,.5,10,.1)==3);CHECK(reel_length(2,3,-100,2,.2,100,50,true,.5,10,.1)>2);
+    CHECK(motor_speed(0,120,1,1,.1,0,.016)>0&&motor_speed(0,120,1,1,.1,0,.016)<120);
+    w.clear();for(int k=0;k<150;++k){int a=w.add("block",{});CHECK(a>0&&w.erase(a));CHECK(w.step(.016,controls));}CHECK(w.state().parts.empty());
     std::cout<<"WORKSHOP CORE PASS\n";
 }

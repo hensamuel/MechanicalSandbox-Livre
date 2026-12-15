@@ -7,6 +7,9 @@
 #include <string_view>
 #include <vector>
 #include <memory>
+#include <unordered_map>
+#include <tuple>
+#include <utility>
 
 namespace msl::app {
 struct Vec3 { double x=0,y=0,z=0; };
@@ -35,7 +38,8 @@ struct Part {
     double drum_radius=.22,cable_min=.5,cable_max=20,cable_strength=250,linear_travel=.8,crank_radius=.25,servo_range=90,servo_torque=30;
     double friction=.8,bounce=0,roughness=-1,metallic=-1,load_fraction=0,mechanism_position=0,measured_force=0;
     int worm_starts=1;
-    bool control_return=false,cable_brake=true,load_feedback=false;
+    bool control_return=false,cable_brake=true,load_feedback=false,motor_dynamics=false;
+    double motor_inertia=.12,motor_drag=.04,measured_load=0,actual_rpm=0;
     bool enabled=true,anchored=true,air=false;
 };
 struct JointSettings {
@@ -51,6 +55,9 @@ struct Link { int a=0,b=0; std::string kind; double length=1; JointSettings join
 };
 bool physical_joint(std::string_view kind);
 double spring_force(double length,double rest,double speed,double stiffness,double damping,double limit,bool tension_only=false);
+double cable_tension(double distance,double rest,double speed,double strength);
+double reel_length(double length,double actual,double rpm,double torque,double drum,double strength,double tension,bool brake,double low,double high,double dt);
+double motor_speed(double rpm,double target,double torque,double inertia,double drag,double load,double dt);
 struct State {
     std::vector<Part> parts;
     std::vector<Link> links;
@@ -71,6 +78,16 @@ class Workshop {
     int next_id_=1;
     std::vector<msl_mech_node> mechanical_;
     std::vector<msl_mech_result> mechanical_out_;
+    struct Topology {
+        bool valid=false;
+        std::vector<std::pair<int,std::string>> parts;
+        std::vector<std::tuple<int,int,std::string>> links;
+        std::unordered_map<int,size_t> ix;
+        std::vector<std::vector<size_t>> wires,inputs,drives;
+        std::vector<int> pos,neg,hose,actuator;
+    } topology_;
+    uint64_t topology_rebuilds_=0;
+    bool refresh_topology();
 public:
     static constexpr size_t max_parts=180,max_links=4096;
     explicit Workshop(unsigned workers=1);
@@ -96,6 +113,8 @@ public:
     bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}
     void set_workers(unsigned n){if(n!=msl_workers(ctx_.get())){auto* next=msl_create(n);if(next)ctx_.reset(next);}}
     unsigned workers()const{return msl_workers(ctx_.get());}
+    uint64_t topology_rebuilds()const{return topology_rebuilds_;}
+    void report_loads();
     unsigned participants() const{return msl_last_participants(ctx_.get());}
 };
 }

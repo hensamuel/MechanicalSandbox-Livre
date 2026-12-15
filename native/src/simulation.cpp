@@ -1,0 +1,218 @@
+#include "workshop_detail.hpp"
+#include <functional>
+#include <numeric>
+#include <limits>
+namespace msl::app {
+using namespace detail;
+bool Workshop::refresh_topology(){
+    auto& t=topology_;auto& p=state_.parts;auto& links=state_.links;
+    bool same=t.valid&&t.parts.size()==p.size()&&t.links.size()==links.size();
+    if(same)for(size_t i=0;i<p.size();++i)if(t.parts[i].first!=p[i].id||t.parts[i].second!=p[i].kind){same=false;break;}
+    if(same)for(size_t i=0;i<links.size();++i){auto& l=links[i];auto& [a,b,k]=t.links[i];if(a!=l.a||b!=l.b||k!=l.kind){same=false;break;}}
+    if(same)return true;
+    t.valid=false;if(!validate(state_).empty())return false;
+    size_t n=p.size();t.parts.clear();t.links.clear();t.ix.clear();t.ix.reserve(n);t.wires.assign(n,{});t.inputs.assign(n,{});t.drives.assign(n,{});
+    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);
+    for(size_t i=0;i<n;++i){t.parts.emplace_back(p[i].id,p[i].kind);t.ix.emplace(p[i].id,i);}
+    for(auto& l:links){t.links.emplace_back(l.a,l.b,l.kind);auto a=t.ix.at(l.a),b=t.ix.at(l.b);
+        if(l.kind=="wire")t.wires[b].push_back(a);
+        if(l.kind=="signal")t.inputs[b].push_back(a);
+        if(l.kind=="terminal_p")t.pos[a]=int(b);
+        if(l.kind=="terminal_n")t.neg[a]=int(b);
+        if(l.kind=="hose")t.hose[b]=int(a);
+        if(l.kind=="fluid_actuator")t.actuator[a]=int(b);
+        if(drive(l.kind))t.drives[a].push_back(b);
+    }
+    t.valid=true;++topology_rebuilds_;return true;
+}
+void Workshop::report_loads(){
+    if(!refresh_topology())return;auto& p=state_.parts;
+    std::vector<double> memo(p.size(),-1);
+    auto visit=[&](auto&& self,size_t i)->double{
+        if(memo[i]>=0)return memo[i];auto& q=p[i];double load=std::clamp(q.measured_load,0.,1.);
+        auto& children=topology_.drives[i];double sum=0;for(auto j:children)sum+=self(self,j);
+        if(!children.empty())load=std::max(load,sum/children.size());return memo[i]=load;
+    };
+    for(size_t i=0;i<p.size();++i)p[i].load_fraction=visit(visit,i);
+}
+bool Workshop::step(double dt,const std::array<double,8>& channels){
+    if(!ctx_||!bounded(dt,0,1))return false;
+    for(auto x:channels)if(!bounded(x,-1,1))return false;
+    auto& p=state_.parts;size_t n=p.size();
+    if(!refresh_topology())return false;
+    auto& ix=topology_.ix;auto& wires=topology_.wires;auto& inputs=topology_.inputs;
+    auto& pos=topology_.pos;auto& neg=topology_.neg;auto& hose=topology_.hose;auto& actuator=topology_.actuator;
+    for(auto& q:p)if(q.channel<0||q.channel>8||!std::isfinite(q.rpm)||!std::isfinite(q.phase)||!std::isfinite(q.sensor_value)||!std::isfinite(q.load_fraction)||!std::isfinite(q.measured_load)||q.capacity<=0||q.resistance<=0||q.period<=0||q.count_limit<=0)return false;
+    for(auto& q:p){
+        q.power=0;q.amps=0;q.measured_voltage=0;q.signal_in=0;
+        if(one(q.kind,{"timer","pwm","controller"}))q.elapsed+=dt;
+        if(q.channel&&one(q.kind,{"lever","button","pot"})){
+            double a=channels[size_t(q.channel-1)];
+            q.control=q.kind=="button"?(a>.5?q.control_max:q.control_rest):q.control_return?(a>=0?std::lerp(q.control_rest,q.control_max,a):std::lerp(q.control_rest,q.control_min,-a)):q.control_min+(q.control_max-q.control_min)*(a+1)*.5;
+        }
+    }
+    std::vector<double> memo(n);std::vector<uint8_t> mark(n,0);
+    std::function<double(size_t)> logic=[&](size_t i)->double{
+        if(mark[i]==2)return memo[i];if(mark[i]==1)return 0;mark[i]=1;
+        auto& q=p[i];auto k=std::string_view(q.kind);double value=q.signal;
+        std::vector<double> in;in.reserve(inputs[i].size());for(auto j:inputs[i])in.push_back(logic(j));
+        double first=in.empty()?0:in[0];
+        if(k=="battery")value=q.charge/q.capacity;
+        else if(k=="switch")value=q.enabled?1:0;
+        else if(one(k,{"lever","button","pot"}))value=q.enabled?q.control*(q.control_invert?-1:1):0;
+        else if(k=="comparator")value=!in.empty()&&first>=q.threshold?1:0;
+        else if(k=="signal_math")value=std::accumulate(in.begin(),in.end(),0.)*q.gain+q.bias;
+        else if(k=="timer")value=std::fmod(q.elapsed,q.period)<q.period*.5?1:0;
+        else if(k=="pwm")value=std::fmod(q.elapsed,q.period)<q.period*(in.empty()?q.duty:std::clamp(first,0.,1.))?1:0;
+        else if(k=="counter")value=double(q.pulse_count)/q.count_limit;
+        else if(k=="filter")value=q.filter;
+        else if(k=="controller"){auto r=evaluate(q.program,in,q.elapsed);q.program_error=r.error;value=q.enabled?r.value:0;}
+        else if(k=="logic"){int on=int(std::count_if(in.begin(),in.end(),[](double x){return x>.5;}));value=q.logic_mode==0?(!in.empty()&&on==int(in.size())):q.logic_mode==1?on>0:q.logic_mode==2?on==0:on%2;}
+        else if(one(k,{"circuit_node","ground"}))value=q.node_voltage/12;
+        else if(k=="capacitor")value=q.cap_voltage/12;
+        else if(k=="transistor")value=q.enabled&&first>=q.threshold?1:0;
+        else if(one(k,{"gauge","hydraulic","pneumatic"}))value=q.pressure/q.pressure_limit;
+        else if(k=="tilt_sensor")value=q.sensor_value;
+        else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor","altitude_sensor","sensor","water_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
+        else if(spec(k)->rotor)value=q.rpm/600;
+        if(!q.enabled)value=0;mark[i]=2;return memo[i]=q.signal=std::clamp(value,-1.,1.);
+    };
+    for(size_t i=0;i<n;++i){
+        for(auto j:inputs[i]){double value=logic(j);if(std::abs(value)>std::abs(p[i].signal_in))p[i].signal_in=value;}
+    }
+    for(size_t i=0;i<n;++i){auto& q=p[i];
+        if(q.kind=="counter"){bool high=q.signal_in>.5;if(high&&!q.last_high)q.pulse_count=(q.pulse_count+1)%(q.count_limit+1);q.last_high=high;}
+        else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
+    }
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?channels[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
+    auto command=[](const Part& q){return q.live_input;};
+    // The directional wire path is re-evaluated after every fuse/charge change.
+    std::function<bool(size_t,std::vector<size_t>&,std::vector<bool>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<bool>& seen){
+        auto& q=p[i];if(seen[i])return false;seen[i]=true;
+        if(!q.enabled||(q.kind=="relay"&&q.signal_in<.5))return false;
+        if((q.kind=="battery"&&q.charge>0)||(q.kind=="generator"&&std::abs(q.rpm)>10)){route.push_back(i);return true;}
+        for(auto j:wires[i])if(path(j,route,seen)){route.push_back(i);return true;}
+        return false;
+    };
+    // Resolve all branches before changing a fuse or a source. A fuse that
+    // trips invalidates every downstream load in the same tick, independent of order.
+    struct WireLoad {size_t dest,source;std::vector<size_t> route;double volts,amps,load_voltage;};
+    std::vector<WireLoad> loads;
+    std::vector<double> branch_current(n),demand_joules(n);
+    for(size_t i=0;i<n;++i)if(load(p[i].kind)&&p[i].enabled&&!wires[i].empty()){
+        std::vector<size_t> route;std::vector<bool> seen(n,false);if(!path(i,route,seen))continue;
+        auto& q=p[i];auto& src=p[route.front()];double volts=src.kind=="battery"?src.voltage:std::clamp(std::abs(src.rpm)*src.voltage/120.,0.,48.);
+        double r=0;for(auto j:route){if(p[j].kind=="resistor")r+=p[j].resistance;if(p[j].kind=="diode")volts=std::max(0.,volts-.7);}
+        double amps=volts/(q.resistance+r)*(q.kind=="lamp"?1.:std::abs(command(q)));
+        for(auto j:route)branch_current[j]+=amps;
+        loads.push_back({i,route.front(),std::move(route),volts,amps,volts*q.resistance/(q.resistance+r)});
+    }
+    for(size_t i=0;i<n;++i)if(p[i].kind=="fuse"&&branch_current[i]>p[i].current_limit)p[i].enabled=false;
+    auto live=[&](const WireLoad& l){return std::all_of(l.route.begin(),l.route.end(),[&](size_t i){return p[i].enabled;});};
+    for(auto& l:loads)if(live(l))demand_joules[l.source]+=l.volts*l.amps*dt;
+    std::vector<double> source_scale(n,1.);
+    for(size_t i=0;i<n;++i)if(p[i].kind=="battery"&&demand_joules[i]>p[i].charge&&demand_joules[i]>0)source_scale[i]=std::sqrt(p[i].charge/demand_joules[i]);
+    for(auto& l:loads)if(live(l)){
+        auto& q=p[l.dest];auto& src=p[l.source];double scale=source_scale[l.source],amps=l.amps*scale;
+        for(auto j:l.route)p[j].amps+=amps;
+        q.measured_voltage=l.load_voltage*scale;q.power=std::clamp(q.measured_voltage/12.,0.,4.);
+        if(q.kind=="led")q.power*=std::clamp(command(q),0.,1.);
+        if(src.kind=="battery")src.charge=std::max(0.,src.charge-l.volts*l.amps*dt*scale*scale);
+    }
+    std::vector<int> nodes(n,-2),ends;std::vector<size_t> elements,non_ground;
+    std::vector<double> initial,models,out;
+    for(size_t i=0;i<n;++i)if(pos[i]>=0&&neg[i]>=0){
+        for(int j:{pos[i],neg[i]})if(nodes[j]==-2){
+            if(p[j].kind=="ground")nodes[j]=-1;
+            else{nodes[j]=int(initial.size());initial.push_back(p[j].node_voltage);non_ground.push_back(size_t(j));}
+        }
+        auto& q=p[i];double g=1e-8,e=0,gon=1e-8,eon=0,threshold=0;
+        if(q.enabled){
+            if(q.kind=="battery"&&q.charge>0){g=1/std::max(q.internal_resistance,.02);e=q.voltage;}
+            else if(q.kind=="generator"&&std::abs(q.rpm)>10){g=1/std::max(q.internal_resistance,.02);e=std::clamp(std::abs(q.rpm)*q.voltage/120.,0.,48.);}
+            else if(q.kind=="capacitor"){g=q.capacitance/std::max(dt,.001);e=q.cap_voltage;}
+            else if(one(q.kind,{"switch","fuse"}))g=50;
+            else if(q.kind=="relay")g=q.signal_in>=.5?50:1e-8;
+            else if(q.kind=="transistor")g=q.signal_in>=q.threshold?1/std::max(q.resistance,.02):1e-8;
+            else if(one(q.kind,{"resistor","lamp"}))g=1/q.resistance;
+            else if(q.kind=="diode"){gon=20;eon=.7;threshold=.7;}
+            else if(q.kind=="led"){gon=1/q.resistance;eon=2;threshold=2;}
+            else if(load(q.kind))g=std::max(std::abs(command(q)),.000001)/q.resistance;
+        }
+        if(!one(q.kind,{"diode","led"})){gon=g;eon=e;}
+        ends.insert(ends.end(),{nodes[pos[i]],nodes[neg[i]]});models.insert(models.end(),{g,e,gon,eon,threshold});elements.push_back(i);
+    }
+    if(!elements.empty()){
+        if(initial.size()>32)return false;
+        out.resize(initial.size()+2*elements.size());
+        for(size_t pass=0;pass<=elements.size();++pass){
+            if(msl_circuit_step(ctx_.get(),initial.data(),initial.size(),ends.data(),models.data(),elements.size(),out.data(),out.size())!=MSL_OK)return false;
+            bool tripped=false;
+            for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(q.kind!="fuse"||!q.enabled)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]);
+                double amps=std::abs(out[initial.size()+2*i]*(voltage-out[initial.size()+2*i+1]));if(amps>q.current_limit){q.enabled=false;models[i*5]=models[i*5+2]=1e-8;tripped=true;}}
+            if(!tripped)break;
+        }
+        for(size_t i=0;i<non_ground.size();++i)p[non_ground[i]].node_voltage=p[non_ground[i]].measured_voltage=out[i];
+        for(size_t i=0;i<elements.size();++i){
+            auto& q=p[elements[i]];int a=ends[2*i],b=ends[2*i+1];double v=(a<0?0:out[a])-(b<0?0:out[b]);
+            double current=out[initial.size()+2*i]*(v-out[initial.size()+2*i+1]);q.measured_voltage=v;q.amps=std::abs(current);
+            if(q.kind=="capacitor"&&q.enabled)q.cap_voltage=std::clamp(v,-48.,48.);
+            else if(q.kind=="battery"&&q.enabled)q.charge=std::clamp(q.charge+current*q.voltage*dt,0.,q.capacity);
+            else if(q.kind=="fuse"&&q.amps>q.current_limit)q.enabled=false;
+            else if(load(q.kind)&&q.enabled)q.power=q.kind=="led"?std::clamp(std::max(0.,current)*q.resistance/10.,0.,1.):(q.amps>1e-5?std::clamp(std::abs(v)/12.,0.,4.):0.);
+        }
+    }
+    std::vector<int> fids(n,-1),fi;std::vector<size_t> fp;std::vector<double> fv,fo;
+    for(size_t i=0;i<n;++i)if(fluid_kind(p[i].kind)>=0){fids[i]=int(fp.size());fp.push_back(i);}
+    for(auto i:fp){
+        auto& q=p[i];int flags=q.enabled?1:0;
+        if(actuator[i]>=0){flags|=2;auto d=p[actuator[i]].position;double dx=d.x-q.position.x,dy=d.y-q.position.y,dz=d.z-q.position.z;if(dx*dx+dy*dy+dz*dz>=1e-6)flags|=4;}
+        fi.insert(fi.end(),{hose[i]<0?-1:fids[hose[i]],fluid_kind(q.kind),flags});
+        fv.insert(fv.end(),{q.fluid_volume,q.fluid_capacity,q.pressure,q.pressure_limit,q.flow_limit,q.power,command(q),q.extension,q.stroke,q.area});
+    }
+    if(!fp.empty()){
+        fo.resize(fp.size()*3);if(msl_fluid_step(ctx_.get(),fi.data(),fv.data(),fp.size(),dt,fo.data(),fo.size())!=MSL_OK)return false;
+        for(size_t i=0;i<fp.size();++i){auto& q=p[fp[i]];q.pressure=fo[i*3];q.fluid_volume=fo[i*3+1];q.extension=fo[i*3+2];}
+    }
+    mechanical_.assign(n,msl_mech_node{});mechanical_out_.resize(n);
+    for(size_t i=0;i<n;++i){
+        auto& q=p[i];auto& m=mechanical_[i];m.parent=m.ring=-1;m.branches=0;m.ratio=1;m.previous_rpm=q.rpm;m.efficiency=q.efficiency;
+        m.sun_teeth=q.sun_teeth;m.ring_teeth=q.ring_teeth;m.diff_bias=q.diff_bias;
+        if(q.kind=="differential"&&q.load_feedback){double left=0,right=0;for(auto& l:state_.links)if(l.a==q.id){if(l.kind=="diff_left")left=p[ix.at(l.b)].actual_rpm;else if(l.kind=="diff_right")right=p[ix.at(l.b)].actual_rpm;}m.wheel_delta=left-right;}
+        if(q.kind=="motor"){m.flags|=MSL_MECH_MOTOR;double target=q.enabled?q.target_rpm*command(q)*q.power:0.;m.motor_torque=q.enabled?q.torque_limit*std::clamp(q.power,0.,4.)*std::abs(command(q)):0.;
+            if(q.motor_dynamics)m.base_rpm=motor_speed(q.rpm,target,m.motor_torque,q.motor_inertia,q.motor_drag,q.load_fraction,dt);
+            else m.base_rpm=target*(q.load_feedback?std::clamp(1.-q.load_fraction*.6,.15,1.):1.);
+        }
+        if(q.kind=="planetary")m.flags|=MSL_MECH_PLANETARY;
+        if(q.kind=="flywheel")m.flags|=MSL_MECH_FLYWHEEL;
+    }
+    for(const auto& l:state_.links)if(drive(l.kind)){
+        size_t a=ix.at(l.a),b=ix.at(l.b);auto& m=mechanical_[b];auto& q=p[b];auto& src=p[a];++mechanical_[a].branches;
+        if(l.kind=="planet_ring"){m.ring=int(a);continue;}
+        m.parent=int(a);
+        if(l.kind=="diff_left")m.diff_sign=1;
+        if(l.kind=="diff_right")m.diff_sign=-1;
+        if(one(l.kind,{"gear","belt","cross_belt","chain"})&&one(src.kind,{"gear","sprocket","pulley"})&&one(q.kind,{"gear","sprocket","pulley"}))
+            m.ratio=double(src.teeth)*src.scale/(double(q.teeth)*q.scale);
+        if(one(l.kind,{"gear","cross_belt","bevel_drive"}))m.ratio*=-1;
+        if(l.kind=="bevel_drive")m.ratio*=double(src.teeth)*src.scale/std::max(1.,double(q.teeth)*q.scale);
+        if(l.kind=="worm_drive")m.ratio*=double(src.worm_starts)/std::max(1,q.teeth);
+        if(q.kind=="gearbox")m.ratio*=q.gear_ratio;
+        if(q.kind=="brake")m.ratio*=1-std::clamp(std::abs(command(q)),0.,1.);
+        if(q.kind=="clutch"&&(!q.enabled||std::abs(command(q))<.1))m.ratio=0;
+    }
+    for(auto& m:mechanical_)m.branches=std::max(1u,m.branches);
+    if(msl_mechanical_step(ctx_.get(),mechanical_.data(),n,mechanical_out_.data(),n)!=MSL_OK)return false;
+    for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
+    for(auto& q:p){if(q.kind=="rack")q.mechanism_position=std::clamp(q.mechanism_position+q.rpm/60*dt*q.tooth_pitch*q.teeth,-q.linear_travel,q.linear_travel);else if(q.kind=="crank")q.mechanism_position=std::sin(q.phase)*q.crank_radius;else if(q.kind=="piston")q.mechanism_position=std::clamp(q.live_input*q.power,-1.,1.)*q.stroke;}
+    for(auto& l:state_.links)if(l.kind=="winch_cable"){auto& q=p[ix.at(l.a)];if(l.runtime_length<=0)l.runtime_length=l.length;/* Reeling occurs against measured span length in the physics adapter. */}
+    for(size_t i=0;i<n;++i)if(one(p[i].kind,{"display","meter","voltmeter","torque_meter"})&&!inputs[i].empty()){
+        auto& source=p[inputs[i][0]];auto& dest=p[i];
+        if(dest.kind=="meter")dest.sensor_value=source.amps;
+        else if(dest.kind=="voltmeter")dest.sensor_value=source.kind=="battery"?source.voltage:source.measured_voltage;
+        else if(dest.kind=="torque_meter")dest.sensor_value=source.torque;
+        else dest.sensor_value=spec(source.kind)->rotor?source.rpm:source.signal;
+    }
+    return true;
+}
+}
