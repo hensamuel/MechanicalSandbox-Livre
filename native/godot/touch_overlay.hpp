@@ -16,7 +16,7 @@ public:
     std::function<void(int,double)> send;
     std::function<void()> changed;
     std::unordered_map<int,int> owners;
-    bool editing=false;int selected=-1;
+    bool editing=false,exploration=false;int selected=-1;
     double radius(int i)const{if(!state)return 24;auto s=get_size();return std::clamp(std::min(s.x,s.y)*state->touch_layout[i].size*.5*state->touch_size,22.,std::max(22.,std::min(s.x,s.y)*.24));}
     Vector2 center(int i)const{double r=radius(i);auto s=get_size();auto& q=state->touch_layout[i];return Vector2(std::lerp(r,std::max(r,double(s.x)-r),q.x),std::lerp(r,std::max(r,double(s.y)-r),q.y));}
     double axis(int i)const{auto& q=state->panel[i];return q.value>=q.rest?std::clamp((q.value-q.rest)/std::max(.001,q.high-q.rest),0.,1.):-std::clamp((q.rest-q.value)/std::max(.001,q.rest-q.low),0.,1.);}
@@ -32,6 +32,6 @@ public:
     String name(int i)const{auto& n=state->panel[i].name;return n.empty()?String::num_int64(i+1):String::utf8(n.c_str());}
     void _draw() override{if(!state)return;auto font=get_theme_default_font();double a=state->touch_opacity;for(int i=0;i<6;++i){auto c=center(i);double r=radius(i);Color accent(.74,.63,.97,a);draw_circle(c,r,Color(.08,.09,.13,a*.84));draw_arc(c,r,0,6.28318530718,40,editing&&selected==i?accent:Color(.65,.68,.76,a),2,true);
             if(i<2){draw_line(c-Vector2(r*.7,0),c+Vector2(r*.7,0),Color(.9,.9,1,a*.25));draw_line(c-Vector2(0,r*.7),c+Vector2(0,r*.7),Color(.9,.9,1,a*.25));auto v=Vector2(axis(i*2),-axis(i*2+1)).limit_length();draw_circle(c+v*r*.7,r*.23,accent);if(font.is_valid())draw_string(font,c+Vector2(-r,-r-3),name(i*2)+" / "+name(i*2+1),HORIZONTAL_ALIGNMENT_CENTER,r*2,12,Color(1,1,1,a));}
-            else{draw_circle(c,r*.60,std::abs(axis(i+2))>.02?accent:Color(.30,.34,.43,a));if(font.is_valid()){draw_string(font,c+Vector2(-r,-r-3),name(i+2),HORIZONTAL_ALIGNMENT_CENTER,r*2,12,Color(1,1,1,a));draw_string(font,c+Vector2(-r,5),String::num(state->panel[i+2].value*100,0)+"%",HORIZONTAL_ALIGNMENT_CENTER,r*2,12,Color(1,1,1,a));}}}}
+            else{draw_circle(c,r*.60,std::abs(axis(i+2))>.02?accent:Color(.30,.34,.43,a));if(font.is_valid()){draw_string(font,c+Vector2(-r,-r-3),name(i+2),HORIZONTAL_ALIGNMENT_CENTER,r*2,12,Color(1,1,1,a));if(!exploration)draw_string(font,c+Vector2(-r,5),String::num(state->panel[i+2].value*100,0)+"%",HORIZONTAL_ALIGNMENT_CENTER,r*2,12,Color(1,1,1,a));}}}}
 };
 }

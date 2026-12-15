@@ -45,3 +45,6 @@ Versão/commit, aparelho, Android, perfil, cena, passos para reproduzir, esperad
 - Host: `./build-native/msl_workshop_bench --stress 216000` executa 60 min simulados (sem renderização). CI executa teste curto de 600 ticks e matriz de benchmarks.
 
 - No vale, acione Explorar: HUD separado para caminhada, olhar, pulo, lanterna, corrida e retorno. Verifique que os canais das máquinas não mudam. Teste flutuador inclinado, corrente, vento e asa em movimento; o modelo de forças é aproximado.
+
+## Controles de exploração — incremento 29
+No mundo, com as ferramentas recolhidas, use o analógico esquerdo para andar e o direito para mirar. Coletar ataca ou colhe sob a mira; Usar interage, come, planta ou confirma uma peça de construção. Pular duas vezes rapidamente alterna voo na criação; enquanto estiver voando, mantenha Subir ou Descer pressionado. A lanterna continua no painel de exploração. Testar os quatro botões simultaneamente com os analógicos, abrir/fechar catálogo e alternar perspectiva. Verificar que a mira não permanece sobre menus. Esses controles precisam de validação física no Android.
