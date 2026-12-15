@@ -1,0 +1,69 @@
+extends SceneTree
+const Terrain = preload("res://src/terrain_batch.gd")
+const Native = preload("res://src/native_terrain.gd")
+const Valley = preload("res://src/open_valley.gd")
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func run() -> void:
+	var native := Native.new()
+	var keys: Array = [Vector2i(0,0),Vector2i(-24,0),Vector2i(-48,0),Vector2i(24,24),Vector2i(24,0),Vector2i(48,-48),Vector2i(-192,168)]
+	var edits := {"0:0":-3.0,"-28:0":-1.0,"62:-42":2.0}
+	var actual := native.calculate(keys,edits,3)
+	if actual.size()!=keys.size():
+		printerr("BRIDGE FAIL: extensão não carregada ou lote inválido")
+		quit(1)
+		return
+	for i in keys.size():
+		var expected := Terrain.generate(keys[i],edits)
+		for field in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_COLOR]:
+			if actual[i][field].size()!=expected[field].size():
+				quit(2)
+				return
+			for j in expected[field].size():
+				if not actual[i][field][j].is_equal_approx(expected[field][j]):
+					printerr("BRIDGE FAIL: divergência ",keys[i]," ",field," ",j)
+					quit(3)
+					return
+	var all_keys: Array = []
+	for x in range(-192,192,24):
+		for z in range(-192,192,24):
+			all_keys.append(Vector2i(x,z))
+	for workers in [1,3]:
+		var native_times: Array[float] = []
+		var script_times: Array[float] = []
+		for i in 6:
+			var start := Time.get_ticks_usec()
+			var packed := native.calculate(all_keys,{},workers)
+			var native_ms := (Time.get_ticks_usec()-start)/1000.0
+			start = Time.get_ticks_usec()
+			var script := Terrain.new().calculate(all_keys,{},workers)
+			var script_ms := (Time.get_ticks_usec()-start)/1000.0
+			if packed.size()!=256 or script.size()!=256:
+				quit(4)
+				return
+			if i>0:
+				native_times.append(native_ms)
+				script_times.append(script_ms)
+		native_times.sort()
+		script_times.sort()
+		print("BRIDGE BENCH workers=",workers," native_ms=",native_times[2]," gdscript_ms=",script_times[2]," participants=",native.participants)
+	var valley := Valley.new()
+	root.add_child(valley)
+	valley.build(2026,{})
+	if valley.native_batches<1 or valley.last_batch_backend!="C++":
+		printerr("BRIDGE FAIL: vale não utilizou núcleo")
+		quit(5)
+		return
+	valley.native_terrain_enabled = false
+	# Direct batch on a new valley exercises fallback without changing saves.
+	var fallback := Valley.new()
+	root.add_child(fallback)
+	fallback.native_terrain_enabled = false
+	fallback.build(2026,{})
+	if fallback.native_batches!=0 or fallback.last_batch_backend!="GDScript":
+		quit(6)
+		return
+	print("BRIDGE RESULT: PASS")
+	quit()

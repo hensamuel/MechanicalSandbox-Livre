@@ -5,6 +5,7 @@ const SurfaceWater = preload("res://src/surface_water.gd")
 const MineWater = preload("res://src/mine_water.gd")
 const CaveWater = preload("res://src/cave_water.gd")
 const TerrainBatch = preload("res://src/terrain_batch.gd")
+const NativeTerrain = preload("res://src/native_terrain.gd")
 const SIZE = 192
 const HALF = 96
 const WIDE_HALF = 192
@@ -39,6 +40,10 @@ var worker_mode := 0
 var last_batch_usec := 0
 var last_batch_count := 0
 var last_batch_workers := 1
+var native_terrain_enabled := true
+var native_terrain := NativeTerrain.new()
+var last_batch_backend := "GDScript"
+var native_batches := 0
 var streaming := false
 var selective_collision := false
 var collision_set := {}
@@ -166,9 +171,18 @@ func build_batch(keys: Array) -> void:
 			missing.append(key)
 			prefetch_misses += 1
 	last_batch_workers = mini(workers,missing.size()) if missing.size()>=4 else (0 if missing.is_empty() else 1)
+	last_batch_backend = "Cache" if missing.is_empty() else "GDScript"
 	if not missing.is_empty():
-		var batch := TerrainBatch.new()
-		var results := batch.calculate(missing,edits,workers)
+		var results: Array = []
+		if native_terrain_enabled:
+			results = native_terrain.calculate(missing,edits,workers)
+			if results.size()==missing.size():
+				last_batch_backend = "C++"
+				last_batch_workers = native_terrain.participants
+				native_batches += 1
+		if results.size()!=missing.size():
+			var batch := TerrainBatch.new()
+			results = batch.calculate(missing,edits,workers)
 		for i in missing.size():
 			ready[missing[i]] = results[i]
 	last_batch_usec = Time.get_ticks_usec()-started

@@ -25,3 +25,6 @@ Referências:
 - https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/about_godot_cpp.html
 - https://github.com/jrouwe/JoltPhysics
 - https://google.github.io/filament/
+
+## Ponte experimental 2.13.0-native-dev
+A branch native-core gera também um APK de teste com GDExtension embutida. godot-cpp 4.5 fixado pelo SHA e ABI compatível com Godot 4.8. O núcleo é compilado estaticamente na ponte, sem dependências de engine nos algoritmos. O caminho de geração imediata de setores chama C++ em lotes, com pool persistente por vale, e converte arrays no chamador. Instalação de malhas, colisões, LOD, pré-cálculo especulativo e restante da simulação continuam como antes. Fallback GDScript se biblioteca/classe ausente ou lote inválido; preferência local em Desempenho. Diagnóstico informa backend e workers participantes. Teste de integração compara dados reais do adaptador e mede tempos incluindo conversões; exportação valida presença da biblioteca ARM64 no APK. Execução física Android ainda precisa ser testada.

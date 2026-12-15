@@ -1,7 +1,7 @@
 name: Validar e gerar APK
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, native-core]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,31 @@ jobs:
           unzip -q /tmp/templates.zip -d /tmp/godot-templates
           mkdir -p "$HOME/.local/share/godot/export_templates"
           mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+      - name: Compilar ponte nativa Linux e Android
+        if: github.ref_name == 'native-core'
+        run: |
+          set -euxo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then
+            sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n1)"
+          fi
+          test -x "$sdkmanager"
+          (set +o pipefail; yes | "$sdkmanager" --licenses >/dev/null)
+          "$sdkmanager" "ndk;27.2.12479018"
+          git clone --depth 1 --branch godot-4.5-stable https://github.com/godotengine/godot-cpp.git "$RUNNER_TEMP/godot-cpp"
+          test "$(git -C "$RUNNER_TEMP/godot-cpp" rev-parse HEAD)" = e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77
+          cmake -S native -B "$RUNNER_TEMP/bridge-linux" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DMSL_GODOT_BRIDGE=ON -DGODOTCPP_DIR="$RUNNER_TEMP/godot-cpp"
+          cmake --build "$RUNNER_TEMP/bridge-linux" --target msl_godot --parallel 3
+          cmake -S native -B "$RUNNER_TEMP/bridge-android" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DMSL_GODOT_BRIDGE=ON -DGODOTCPP_DIR="$RUNNER_TEMP/godot-cpp" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/27.2.12479018/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+          cmake --build "$RUNNER_TEMP/bridge-android" --target msl_godot --parallel 3
+          mkdir -p addons/msl_native
+          cp native/godot/msl.gdextension.in addons/msl_native/msl.gdextension
+          cp "$RUNNER_TEMP/bridge-linux/libmsl_godot.so" addons/msl_native/libmsl_godot.linux.so
+          cp "$RUNNER_TEMP/bridge-android/libmsl_godot.so" addons/msl_native/libmsl_godot.android.so
+          readelf -h addons/msl_native/libmsl_godot.android.so | grep AArch64
       - name: Validar projeto
         run: |
           set -euxo pipefail
@@ -40,6 +65,11 @@ jobs:
           timeout 60 godot --headless --path . --script tests/smoke.gd 2>&1 | tee /tmp/tests.log
           if grep -E 'SCRIPT ERROR|Parse Error|TEST FAILURE' /tmp/tests.log; then exit 1; fi
           grep -q 'TEST RESULT: PASS' /tmp/tests.log
+          if [ "$GITHUB_REF_NAME" = native-core ]; then
+            timeout 90 godot --headless --path . --script native/tests/bridge_test.gd 2>&1 | tee /tmp/bridge.log
+            if grep -E 'SCRIPT ERROR|Parse Error|BRIDGE FAIL' /tmp/bridge.log; then exit 1; fi
+            grep -q 'BRIDGE RESULT: PASS' /tmp/bridge.log
+          fi
       - name: Configurar Android SDK
         run: |
           set -euxo pipefail
@@ -84,6 +114,39 @@ jobs:
           fi
           godot --headless --path . --export-debug Android build/MechanicalSandbox-Livre.apk
           test -s build/MechanicalSandbox-Livre.apk
+          if [ "$GITHUB_REF_NAME" = native-core ]; then
+            unzip -Z1 build/MechanicalSandbox-Livre.apk | grep -E '^lib/arm64-v8a/.*msl_godot.*\.so
+          signer="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+          "$signer" verify --verbose --print-certs build/MechanicalSandbox-Livre.apk > build/assinatura.txt
+          cat build/assinatura.txt
+          (cd build && sha256sum MechanicalSandbox-Livre.apk > SHA256SUMS.txt)
+          {
+            printf 'versao=2.13.0-native-dev\ncommit=%s\nrun=%s\nassinatura=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$signing"
+            printf 'godot='
+            godot --version
+            printf 'arquitetura=arm64-v8a\ncanal=desenvolvimento\n'
+          } > build/compilacao.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MechanicalSandbox-Livre-2.13.0-native-dev-arm64
+          path: |
+            build/MechanicalSandbox-Livre.apk
+            build/SHA256SUMS.txt
+            build/assinatura.txt
+            build/compilacao.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostico-validacao-${{ github.run_number }}
+          path: |
+            /tmp/import.log
+            /tmp/smoke.log
+            /tmp/tests.log
+            /tmp/bridge.log
+          if-no-files-found: ignore
+
+          fi
           signer="$ANDROID_HOME/build-tools/36.1.0/apksigner"
           "$signer" verify --verbose --print-certs build/MechanicalSandbox-Livre.apk > build/assinatura.txt
           cat build/assinatura.txt

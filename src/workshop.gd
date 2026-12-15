@@ -148,6 +148,7 @@ var wide_valley := false
 var cpu_profile := 0
 var graphics_profile := 1
 var terrain_lod := true
+var terrain_native := true
 var paused_network_timer := 0.0
 var control_scale := 1.0
 var control_deadzone := 0.0
@@ -2480,6 +2481,8 @@ func open_performance() -> void:
 	graphics_picker.item_selected.connect(set_graphics_profile)
 	property_box.add_child(graphics_picker)
 	property_toggle("Simplificar terreno distante (LOD visual)",terrain_lod,set_terrain_lod)
+	if ClassDB.class_exists("MSLTerrain"):
+		property_toggle("Terreno nativo C++ (experimental)",terrain_native,set_native_terrain)
 	var detail := Label.new()
 	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras, MSAA 2× e maior distância de folhagem."
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2743,6 +2746,7 @@ func refresh_diagnostics() -> void:
 		lines.append("Nenhum aviso estrutural detectado.")
 	if is_instance_valid(valley):
 		lines.append("CPU: %d lógicos | último lote: %d workers, %d setores, %.2f ms de cálculo" % [OS.get_processor_count(),valley.last_batch_workers,valley.last_batch_count,valley.last_batch_usec/1000.0])
+		lines.append("Backend do último lote: %s | lotes C++: %d" % [valley.last_batch_backend,valley.native_batches])
 		lines.append("Integração do último lote: %.2f ms" % (valley.last_install_usec/1000.0))
 		var triangles: Vector2i = valley.triangle_counts()
 		lines.append("LOD: %d setores simplificados | %d/%d triângulos visuais | %.2f ms" % [valley.lod_low.size(),triangles.x,triangles.y,valley.lod_last_usec/1000.0])
@@ -2788,6 +2792,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flo
 	if terrain_mode==4:
 		valley = OpenValley.new()
 		valley.worker_mode = cpu_profile
+		valley.native_terrain_enabled = terrain_native
 		valley.foliage_range = graphics_foliage_range()
 		valley.configure_lod(terrain_lod,graphics_lod_distance())
 		terrain_root.add_child(valley)
@@ -3603,6 +3608,7 @@ func load_device_preferences() -> void:
 	cpu_profile = clampi(int(config.get_value("desempenho","cpu",0)),0,3)
 	graphics_profile = clampi(int(config.get_value("desempenho","grafico",1)),0,2)
 	terrain_lod = bool(config.get_value("desempenho","lod_terreno",true))
+	terrain_native = bool(config.get_value("desempenho","terreno_nativo",true))
 	control_scale = clampf(float(config.get_value("interface","tamanho_controle",1.0)),0.75,1.35)
 	control_deadzone = clampf(float(config.get_value("interface","zona_morta",0.0)),0,0.4)
 	control_alpha = clampf(float(config.get_value("interface","opacidade",1.0)),0.35,1.0)
@@ -3920,7 +3926,7 @@ func start_benchmark() -> void:
 	benchmark_ticks = 0
 	benchmark_context = {"versao":str(ProjectSettings.get_setting("application/config/version")),
 		"plataforma":OS.get_name(),"processadores_logicos":OS.get_processor_count(),
-		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"lod_terreno":terrain_lod,"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
+		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"lod_terreno":terrain_lod,"terreno_nativo":terrain_native,"extensao_nativa":ClassDB.class_exists("MSLTerrain"),"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
 		"terreno":terrain_mode,"vale_ampliado":wide_valley,"agua_dinamica":dynamic_water,"destruicao":destruction_enabled,
 		"viewport":[get_viewport().get_visible_rect().size.x,get_viewport().get_visible_rect().size.y]}
 	benchmark_active = true
@@ -4362,3 +4368,13 @@ func sensor_demo() -> void:
 	update_camera()
 	select_part(body)
 	message("Inicie a simulação e acompanhe as leituras durante a queda.")
+
+func set_native_terrain(value: bool) -> void:
+	terrain_native = value
+	var config := ConfigFile.new()
+	config.load("user://dispositivo.cfg")
+	config.set_value("desempenho","terreno_nativo",terrain_native)
+	config.save("user://dispositivo.cfg")
+	if is_instance_valid(valley):
+		valley.native_terrain_enabled = value
+	message("Backend dos próximos lotes: "+("C++ (com fallback)" if value else "GDScript"))
