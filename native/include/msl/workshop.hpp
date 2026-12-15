@@ -82,7 +82,7 @@ struct State {
     bool view_ortho=false;
     bool conserve_fluid=true;
     bool surface_place=true,show_grid=true,show_links=true,show_flow=true,selective_terrain=false,water_enabled=false;
-    int performance=0;
+    int performance=0,cpu_profile=0;bool adaptive_graphics=true;
     TerrainState terrain;
 };
 class Workshop {

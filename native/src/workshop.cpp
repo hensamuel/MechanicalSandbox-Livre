@@ -82,7 +82,7 @@ bool Workshop::erase(int id){
 void Workshop::clear(){state_=State{};next_id_=1;topology_.valid=false;}
 std::string Workshop::validate(const State& s){
     if(auto error=validate_terrain(s.terrain);!error.empty())return error;
-    if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30)||!vec_ok(s.wind)||s.weather<0||s.weather>2||!bounded(s.hour,0,24)||!bounded(s.day_minutes,1,60)||!bounded(s.snap_step,0,5)||s.performance<0||s.performance>2||s.extra_json.size()>4194304)return "Limite ou gravidade inválida.";
+    if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30)||!vec_ok(s.wind)||s.weather<0||s.weather>2||!bounded(s.hour,0,24)||!bounded(s.day_minutes,1,60)||!bounded(s.snap_step,0,5)||s.performance<0||s.performance>2||s.cpu_profile<0||s.cpu_profile>3||s.extra_json.size()>4194304)return "Limite ou gravidade inválida.";
     if(!bounded(s.touch_deadzone,0,.4)||!bounded(s.touch_opacity,.35,1)||!bounded(s.touch_size,.75,1.35))return "Estilo de controles inválido.";for(auto& q:s.touch_layout)if(!bounded(q.x,0,1)||!bounded(q.y,0,1)||!bounded(q.size,.14,.48))return "Posição de controle inválida.";
     for(auto& q:s.panel)if(q.name.size()>96||q.mode<0||q.mode>4||!bounded(q.low,-1,1)||!bounded(q.high,q.low,1)||!bounded(q.rest,q.low,q.high)||!bounded(q.value,q.low,q.high))return "Canal inválido.";
     if(!vec_ok(s.view_target)||!vec_ok(s.view_free)||!bounded(s.view_fov,20,120)||!bounded(s.view_speed,.1,50)||!bounded(s.view_sensitivity,.1,5)||!bounded(s.view_yaw,-100000,100000)||!bounded(s.view_pitch,-1.57,1.57)||!bounded(s.view_distance,1,300))return "Câmera inválida.";

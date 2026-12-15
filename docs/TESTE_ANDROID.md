@@ -38,3 +38,8 @@ Versão/commit, aparelho, Android, perfil, cena, passos para reproduzir, esperad
 - Testar retorno ao repouso e inversão de canal; perder foco durante simulação e verificar snapshot de edição.
 - Testar cabo segmentado com carga livre, freio, enrolar/desenrolar, pausar/retomar e destruir a ponta. Verificar ausência de nós órfãos. Validar válvula fechada, reservatório pequeno e dois tanques com compressor compartilhado.
 - O autoteste headless agora percorre 120 ticks físicos; isso não substitui teste interativo, temperatura, FPS, consumo e compatibilidade de atualização no aparelho.
+
+## Fase III: desempenho e estabilidade
+- Em Ajustes, use Diagnóstico e Teste 60 min; simule com oficina real, registre o CSV e encerre manualmente ou após 3600 s ativos. Exportar CSV usa seletor de arquivos. Anote temperatura, RAM e bateria em hardware real; tempos de callbacks não representam GPU isolada.
+- Compare 25/50/100/150/180/250 peças, perfis CPU e gráficos, câmera perto/longe, máquinas móveis fora da câmera, chuva, mineração e reinício com `.msl`. Meta 60 FPS (16,67 ms) ou econômico 30 FPS (33,33 ms), não garantia.
+- Host: `./build-native/msl_workshop_bench --stress 216000` executa 60 min simulados (sem renderização). CI executa teste curto de 600 ticks e matriz de benchmarks.

@@ -10,7 +10,7 @@ using Clock=std::chrono::steady_clock;
 bool run(size_t count,unsigned workers,int ticks,bool stress){
  Workshop w(workers);auto& s=w.runtime();s.terrain.mode=4;s.terrain.wide=true;s.terrain.water.enabled=true;std::array<double,8> controls{};controls.fill(.7);
  for(size_t i=0;i<count;i+=5){
-  int b=w.add("battery",{double(i),2,0});if(!b)return false;w.find(b)->charge=w.find(b)->capacity=1e8;
+  int b=w.add("battery",{double(i),2,0});if(!b)return false;w.find(b)->charge=w.find(b)->capacity=1000000;
   if(i+1>=count)break;int m=w.add("motor",{double(i),2,1});if(!w.connect(b,m,"wire").empty())return false;
   if(i+2>=count)break;int g=w.add("gear",{double(i),2,2});if(!w.connect(m,g,"shaft").empty())return false;
   if(i+3>=count)break;int q=w.add("wheel",{double(i),2,3});if(!w.connect(g,q,"shaft").empty())return false;

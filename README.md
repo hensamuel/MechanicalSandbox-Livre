@@ -1,3 +1,7 @@
+## 2.24.0-phase3-dev — mundo e desempenho
+
+Streaming físico prioritário, LOD visual, cenário persistente, geologia, balanço hídrico, buffers reutilizáveis, 250 peças e perfis de CPU/GPU. Diagnóstico CSV em jogo e benchmark de oficina. Metas de 60/30 FPS são alvos, não resultados medidos no Android.
+
 ## 2.22.0-phase2-dev — experiência de construção
 
 Modelagem procedural do catálogo, cache, colisões compostas, animações, prévia de colocação, editor de grupos, bloqueios, padrões e interface categorizada inspirada em One UI. Versão experimental; veja os testes em Actions e as limitações em [migração C++](docs/MIGRACAO_CPP.md).
