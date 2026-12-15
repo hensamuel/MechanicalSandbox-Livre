@@ -15,3 +15,6 @@
 
 ## Incremento 4: mundo procedural maior
 - Tamanho configurável: 384, 768 ou 1.536 metros por lado, até 4.096 chunks de 24 m (16 vezes a área anterior). A malha passa a usar somente 169 amostras por chunk e mapa esparso de edições, sem alocar a altura do mapa inteiro. O streaming físico/visual e a água utilizam a extensão escolhida. IDs naturais reservam a faixa central legada e uma faixa independente externa; vilas adicionais são determinadas pela semente. Sorteio de recursos de mundos procedurais usa diretamente mt19937 para evitar depender de uniform_real_distribution entre plataformas. Arquivos v8 preservam extensão; legados continuam limitados à extensão anterior. A geração é sob demanda dentro da fronteira, ainda não infinita; o save continua monolítico e as cavernas volumétricas localizadas.
+
+## Correção de integração e compatibilidade
+- Geração aleatória trata falhas de entropia no núcleo C++ (a ponte Godot é compilada sem exceções em Linux/Android). Backup de mundo anterior visível na biblioteca de oficinas. Validação de entidades e setores na extensão escolhida, interrupção da coleta de células hídricas após orçamento, teste de roundtrip do mundo ampliado, estoque industrial e desgaste na aplicação.

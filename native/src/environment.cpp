@@ -25,7 +25,7 @@ int seed_from_text(std::string_view value){
     if(digits)return int(numeric);
     uint32_t hash=2166136261u;for(unsigned char c:value){hash^=c;hash*=16777619u;}return int(hash&0x7fffffffu);
 }
-int random_world_seed(){std::random_device entropy;return int(uint32_t(entropy())&0x7fffffffu);}
+int random_world_seed() noexcept {try{std::random_device entropy;return int(uint32_t(entropy())&0x7fffffffu);}catch(...){return -1;}}
 std::string validate_terrain(const TerrainState& s){
     if(s.generator<0||s.generator>1||s.seed<0||(s.radius!=0&&(s.generator!=1||!s.wide||(s.radius!=192&&s.radius!=384&&s.radius!=768))))return "Gerador ou semente inválidos.";
     int extent=world_radius(s);if(s.mode<0||s.mode>4||s.edits.size()>terrain_edit_budget(s)||s.removed.size()>1008||s.scenery_damage.size()>(s.radius?16384u:1024u))return "Terreno inválido.";
@@ -241,7 +241,7 @@ bool step_water(TerrainState& s,msl_context* ctx,double dt){
     // Wet cells take precedence. Neighbouring dry cells are bounded by the ABI.
     for(auto [k,v]:w.surface)if(v>0)cell(k);
     for(auto [k,v]:w.surface)if(v>0)for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)cell({k[0]+x,k[1]+z});
-    for(auto [k,v]:s.edits)for(int x=-2;x<2;++x)for(int z=-2;z<2;++z)cell({k[0]/2+x,k[1]/2+z});
+    for(auto [k,v]:s.edits){if(active.size()>=2048)break;for(int x=-2;x<2;++x)for(int z=-2;z<2;++z)cell({k[0]/2+x,k[1]/2+z});}
     // Sample catchment cells in rotating deterministic order; bounded sparse water remains authoritative.
     if(w.catchment_rain&&rain>0){int side=world_radius(s),e=side/2;for(int i=0;i<64&&active.size()<2048;++i){unsigned q=w.rain_cursor%unsigned(side*side);w.rain_cursor=(q+1)%unsigned(side*side);SectorKey k{int(q/side)-e,int(q%side)-e};if(surface_valid(k,world_radius(s))&&!base_water(s,k[0]*2+1,k[1]*2+1).present)cell(k);}}
     std::vector<SectorKey> keys(active.begin(),active.end());std::map<SectorKey,uint32_t> index;std::vector<msl_water_cell> cells;std::vector<msl_water_edge> edges;

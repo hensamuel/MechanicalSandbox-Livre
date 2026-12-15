@@ -50,7 +50,7 @@ constexpr int voxel_chunk=4;
 std::string validate_terrain(const TerrainState&);
 double surface_height(const TerrainState&,double x,double z);
 int seed_from_text(std::string_view);
-int random_world_seed();
+int random_world_seed() noexcept;
 std::vector<SectorKey> all_sectors(bool wide=false);
 std::vector<SectorKey> region_sectors(double x,double z,int radius,bool wide);
 std::vector<SectorKey> region_sectors(double x,double z,int radius,int extent);
