@@ -29,7 +29,7 @@ struct Part {
     double control=0,control_min=-1,control_max=1,control_rest=0,sensor_value=0;
     int logic_mode=0,count_limit=10,pulse_count=0;
     bool last_high=false,control_invert=false;
-    std::string program="a",program_error,name,finish_color;
+    std::string program="a",program_error,name,finish_color,extra_json;
     double camera_fov=65,camera_tilt=0,tooth_pitch=.04,gear_thickness=.25,tooth_depth=.115,durability=100,health=100;
     double drill_radius=2.4,drill_rate=.6,pump_rate=.3,pump_head=8,grip_reach=.9,grip_force=180,cargo_limit=12;
     double drum_radius=.22,cable_min=.5,cable_max=20,cable_strength=250,linear_travel=.8,crank_radius=.25,servo_range=90,servo_torque=30;
@@ -44,7 +44,11 @@ struct JointSettings {
     Vec3 pivot;
     double lower=-90,upper=90,break_distance=.4,break_impulse=80;
 };
-struct Link { int a=0,b=0; std::string kind; double length=1; JointSettings joint; double runtime_length=0; };
+struct Link { int a=0,b=0; std::string kind; double length=1; JointSettings joint; double runtime_length=0;
+    int rope_segments=0,cable_nodes=8;double rope_radius=.065,rope_density=.16,cable_radius=.055;
+    bool self_collision=false,segmented=false,route_pending=false;
+    std::string extra_json;
+};
 bool physical_joint(std::string_view kind);
 double spring_force(double length,double rest,double speed,double stiffness,double damping,double limit,bool tension_only=false);
 struct State {
@@ -55,6 +59,10 @@ struct State {
     bool destruction=false,geological_stability=false,mining_drop=false,day_cycle=false;
     int weather=0;
     double hour=14,day_minutes=12;
+    std::string extra_json;
+    double snap_step=.25;
+    bool surface_place=true,show_grid=true,show_links=true,show_flow=true,selective_terrain=false,water_enabled=false;
+    int performance=0;
     TerrainState terrain;
 };
 class Workshop {

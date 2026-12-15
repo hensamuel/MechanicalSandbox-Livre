@@ -151,6 +151,8 @@ class MSLWorkshop : public Node3D {
     VBoxContainer* terrain_controls_=nullptr;
     FileDialog* library_=nullptr;
     bool library_save_=false;
+    bool library_external_=false,editing_link_=false;
+    int property_link_index_=-1;
     int terrain_tool_=0;
     bool pan_=false,pending_tap_=false;
     Vector2 pending_point_;
@@ -251,7 +253,7 @@ class MSLWorkshop : public Node3D {
         terrain_controls_->hide();
         button(file,"Salvar como",39);button(file,"Biblioteca",40);button(edit,"Câmera",41);
         button(edit,"Desfazer",42);button(edit,"Refazer",43);button(edit,"Grupo",44);button(edit,"Duplicar",45);button(edit,"Propriedades",46);button(edit,"Girar X",47);button(edit,"Girar Z",48);button(edit,"Frente",49);button(edit,"Trás",50);button(edit,"Multisseleção",51);
-        button(file,"Salvar montagem",52);button(file,"Inserir montagem",53);button(file,"Recuperar",54);
+        button(file,"Salvar montagem",52);button(file,"Inserir montagem",53);button(file,"Recuperar",54);button(file,"Importar cópia",70);button(file,"Exportar cópia",71);button(edit,"Propriedades da junta",72);button(edit,"Grade",73);button(edit,"Conexões",74);
         library_=memnew(FileDialog);canvas->add_child(library_);library_->set_access(FileDialog::ACCESS_USERDATA);library_->add_filter("*.msl","Oficinas MechanicalSandbox");
         library_->connect("file_selected",Callable(this,"library_selected"));
         property_dialog_=memnew(ConfirmationDialog);canvas->add_child(property_dialog_);property_dialog_->set_title("Propriedades da peça (JSON)");property_text_=memnew(TextEdit);property_text_->set_custom_minimum_size(Vector2(440,300));property_dialog_->add_child(property_text_);property_dialog_->connect("confirmed",Callable(this,"apply_properties"));
@@ -270,12 +272,13 @@ class MSLWorkshop : public Node3D {
         group_=std::move(ids);if(group_.empty()){select(0);return;}select(group_.front());
     }
     void open_properties(){
-        if(!selected_)return;Array parts=encode_state()["parts"];for(int i=0;i<parts.size();++i){Dictionary row=parts[i];if(int(row["id"])==selected_){property_text_->set_text(JSON::stringify(row,"  "));property_dialog_->popup_centered_ratio(.85);return;}}
+        editing_link_=false;property_dialog_->set_title("Propriedades da peça (JSON)");if(!selected_)return;Array parts=encode_state()["parts"];for(int i=0;i<parts.size();++i){Dictionary row=parts[i];if(int(row["id"])==selected_){property_text_->set_text(JSON::stringify(row,"  "));property_dialog_->popup_centered_ratio(.85);return;}}
     }
+    void open_link_properties(){if(!selected_)return;Array links=encode_state()["links"];for(int i=links.size()-1;i>=0;--i){Dictionary row=links[i];if(int(row["a"])==selected_||int(row["b"])==selected_){editing_link_=true;property_link_index_=i;property_dialog_->set_title("Propriedades da conexão (JSON)");property_text_->set_text(JSON::stringify(row,"  "));property_dialog_->popup_centered_ratio(.85);return;}}message("Selecione uma peça conectada.");}
     String envelope(const Dictionary& data,const String& kind="world"){String payload=JSON::stringify(data);Dictionary e;e["format"]="MechanicalSandbox-Livre";e["schema"]=1;e["kind"]=kind;e["payload"]=payload;e["sha256"]=payload.sha256_text();return JSON::stringify(e);}
     void apply_properties(){
         if(running_||!selected_)return;Variant parsed=JSON::parse_string(property_text_->get_text());if(parsed.get_type()!=Variant::DICTIONARY){message("JSON inválido.");return;}
-        Dictionary row=parsed;Variant id=row.get("id",Variant());if(!integer(id)||int(id)!=selected_){message("Não altere o ID da peça.");return;}
+        Dictionary row=parsed;if(editing_link_){Dictionary world=encode_state();Array links=world["links"];if(property_link_index_<0||property_link_index_>=links.size()){message("Conexão inválida.");return;}Dictionary old=links[property_link_index_];for(auto key:{"a","b","kind"})if(row.get(key,Variant())!=old[key]){message("Não altere origem, destino ou tipo da conexão.");return;}links[property_link_index_]=row;world["links"]=links;State next;auto err=decode(envelope(world),next);if(!err.is_empty()){message(err);return;}int selected=selected_;checkpoint();model_->replace(std::move(next));rebuild();select(selected);message("Conexão atualizada.");return;}Variant id=row.get("id",Variant());if(!integer(id)||int(id)!=selected_){message("Não altere o ID da peça.");return;}
         Dictionary world=encode_state();Array parts=world["parts"];for(int i=0;i<parts.size();++i){Dictionary old=parts[i];if(int(old["id"])==selected_){parts[i]=row;break;}}
         world["parts"]=parts;State next;auto err=decode(envelope(world),next);if(!err.is_empty()){message(err);return;}int id_selected=selected_;checkpoint();model_->replace(std::move(next));rebuild();select(id_selected);message("Propriedades atualizadas.");
     }
@@ -286,7 +289,7 @@ class MSLWorkshop : public Node3D {
         Ref<StandardMaterial3D> mat;mat.instantiate();mat->set_albedo(Color(.22,.27,.31));mesh->set_material_override(mat);body->add_child(mesh);
         auto* grid=memnew(MeshInstance3D);Ref<ImmediateMesh> im;im.instantiate();Ref<StandardMaterial3D> gm;gm.instantiate();gm->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);gm->set_albedo(Color(.35,.40,.45));
         im->surface_begin(Mesh::PRIMITIVE_LINES,gm);
-        for(int i=-25;i<=25;++i){im->surface_add_vertex(Vector3(i,.005,-25));im->surface_add_vertex(Vector3(i,.005,25));im->surface_add_vertex(Vector3(-25,.005,i));im->surface_add_vertex(Vector3(25,.005,i));}im->surface_end();grid->set_mesh(im);terrain_root_->add_child(grid);
+        for(int i=-25;i<=25;++i){im->surface_add_vertex(Vector3(i,.005,-25));im->surface_add_vertex(Vector3(i,.005,25));im->surface_add_vertex(Vector3(-25,.005,i));im->surface_add_vertex(Vector3(25,.005,i));}im->surface_end();grid->set_mesh(im);grid->set_visible(model_->state().show_grid);terrain_root_->add_child(grid);
     }
     StaticBody3D* solid(Vector3 pos,Vector3 size,Color color,double rotation=0,double friction=.8){
         auto* body=memnew(StaticBody3D);terrain_root_->add_child(body);body->set_position(pos);body->set_rotation(Vector3(0,0,rotation));body->set_collision_layer(2);
@@ -393,7 +396,7 @@ class MSLWorkshop : public Node3D {
             }else message("Não é uma célula escavável.");return;
         }
         if(placing_){
-            if(catalog_indices_.empty()){message("Nenhuma peça encontrada.");return;}checkpoint();auto& s=msl::app::catalog()[size_t(catalog_indices_[size_t(std::max(0,catalog_->get_selected()))])];p.x=std::round(p.x*4)/4;p.z=std::round(p.z*4)/4;p.y+=s.size.y*.5;
+            if(catalog_indices_.empty()){message("Nenhuma peça encontrada.");return;}checkpoint();auto& s=msl::app::catalog()[size_t(catalog_indices_[size_t(std::max(0,catalog_->get_selected()))])];double snap=model_->state().snap_step;p.x=std::round(p.x/snap)*snap;p.z=std::round(p.z/snap)*snap;p.y+=s.size.y*.5;
             int id=model_->add(s.kind,plain(p));if(!id){message("Limite de peças atingido.");return;}build_part(*model_->find(id));select(id);
         }
     }
@@ -454,7 +457,7 @@ class MSLWorkshop : public Node3D {
         inspection_->set_text(String(msl::app::spec(p->kind)->name)+" #"+String::num_int64(p->id)+" | "+String::num(p->rpm,1)+" RPM | "+String::num(p->torque,1)+" Nm | "+String::num(p->measured_voltage,2)+" V | "+String::num(p->pressure,1)+" kPa | "+(p->anchored?"Fixa":"Livre")+" | canal "+String::num_int64(p->channel)+" | sinal "+String::num(p->signal,2)+(p->program_error.empty()?String():String(" | ")+gs(p->program_error)));
     }
     void draw_links(){
-        if(line_mesh_.is_null())return;line_mesh_->clear_surfaces();
+        if(line_mesh_.is_null())return;line_mesh_->clear_surfaces();if(!model_->state().show_links)return;
         if(model_->state().links.empty())return;
         line_mesh_->surface_begin(Mesh::PRIMITIVE_LINES,line_material_);
         for(auto& l:model_->state().links){
@@ -481,8 +484,9 @@ class MSLWorkshop : public Node3D {
         model_->clear();int b=model_->add("battery",{-3,.25,0}),m=model_->add("motor",{-1.8,.25,0}),a=model_->add("gear",{-.5,.14,0}),g=model_->add("gear",{.75,.14,0});
         model_->find(g)->teeth=24;model_->connect(b,m,"wire");model_->connect(m,a,"shaft");model_->connect(a,g,"gear");rebuild();message("Exemplo: bateria, motor e engrenagens. Simule para observar RPM.");
     }
+    static Dictionary preserved(const std::string& raw){if(raw.empty())return {};Variant parsed=JSON::parse_string(gs(raw));return parsed.get_type()==Variant::DICTIONARY?Dictionary(parsed):Dictionary();}
     Dictionary encode_state(){
-        Dictionary root;root["version"]=1;root["cpp_preview"]=true;auto& state=model_->state();root["wide_valley"]=state.terrain.wide;root["valley_seed"]=state.terrain.seed;root["destruction"]=state.destruction;root["geological_stability"]=state.geological_stability;root["mining_drop"]=state.mining_drop;root["wind"]=arr(state.wind);Dictionary weather;weather["mode"]=state.weather;weather["hour"]=state.hour;weather["cycling"]=state.day_cycle;weather["day_minutes"]=state.day_minutes;root["weather"]=weather;Dictionary damage;for(auto& [id,v]:state.terrain.scenery_damage)damage[gs(id)]=v;root["scenery_damage"]=damage;root["gravity"]=model_->state().gravity;root["terrain"]=model_->state().terrain.mode;Dictionary edits,voxels;
+        Dictionary root=preserved(model_->state().extra_json);root["version"]=1;root["cpp_preview"]=true;auto& state=model_->state();root["wide_valley"]=state.terrain.wide;root["valley_seed"]=state.terrain.seed;root["destruction"]=state.destruction;root["geological_stability"]=state.geological_stability;root["mining_drop"]=state.mining_drop;root["wind"]=arr(state.wind);Dictionary weather;weather["mode"]=state.weather;weather["hour"]=state.hour;weather["cycling"]=state.day_cycle;weather["day_minutes"]=state.day_minutes;root["weather"]=weather;Dictionary damage;for(auto& [id,v]:state.terrain.scenery_damage)damage[gs(id)]=v;root["scenery_damage"]=damage;root["snap_step"]=state.snap_step;root["surface_place"]=state.surface_place;root["show_grid"]=state.show_grid;root["show_links"]=state.show_links;root["show_flow"]=state.show_flow;root["selective_terrain"]=state.selective_terrain;root["water"]=state.water_enabled;root["performance"]=state.performance;root["gravity"]=model_->state().gravity;root["terrain"]=model_->state().terrain.mode;Dictionary edits,voxels;
         for(auto [k,value]:model_->state().terrain.edits)edits[String::num_int64(k[0])+":"+String::num_int64(k[1])]=value;
         for(auto k:model_->state().terrain.removed)voxels[String::num_int64(k[0])+":"+String::num_int64(k[1])+":"+String::num_int64(k[2])]=true;
         root["terrain_edits"]=edits;root["voxel_edits"]=voxels;
@@ -492,14 +496,14 @@ class MSLWorkshop : public Node3D {
         for(auto [k,v]:water.mine)mine[String::num_int64(k[0])+":"+String::num_int64(k[1])+":"+String::num_int64(k[2])]=v;
         root["flood_state"]=flood;root["cave_water_state"]=cave;root["mine_water_state"]=mine;Array parts,links;
         for(auto& p:model_->state().parts){
-            Dictionary d;d["id"]=p.id;d["kind"]=gs(p.kind);d["p"]=arr(p.position);d["r"]=arr(p.rotation);d["dimensions"]=arr(p.dimensions);
+            Dictionary d=preserved(p.extra_json);d["id"]=p.id;d["kind"]=gs(p.kind);d["p"]=arr(p.position);d["r"]=arr(p.rotation);d["dimensions"]=arr(p.dimensions);
             d["mass"]=p.mass;d["scale"]=p.scale;d["anchored"]=p.anchored;d["enabled"]=p.enabled;d["rpm"]=p.target_rpm;d["motor_torque"]=p.torque_limit;d["efficiency"]=p.efficiency;d["gear_ratio"]=p.gear_ratio;
             d["voltage"]=p.voltage;d["charge"]=p.charge;d["capacity"]=p.capacity;d["resistance"]=p.resistance;d["internal_resistance"]=p.internal_resistance;d["capacitance"]=p.capacitance;d["cap_voltage"]=p.cap_voltage;d["current_limit"]=p.current_limit;
             d["thrust"]=p.thrust;d["pressure_limit"]=p.pressure_limit;d["flow_limit"]=p.flow_limit;d["fluid_volume"]=p.fluid_volume;d["fluid_capacity"]=p.fluid_capacity;d["stroke"]=p.stroke;d["piston_area"]=p.area;d["extension"]=p.extension;d["fluid_medium"]=p.air?"air":"oil";
             d["teeth"]=p.teeth;d["sun_teeth"]=p.sun_teeth;d["ring_teeth"]=p.ring_teeth;d["diff_bias"]=p.diff_bias;d["spring_rate"]=p.spring_rate;d["damping"]=p.damping;d["suspension_travel"]=p.suspension_travel;d["suspension_force"]=p.suspension_force;d["channel"]=p.channel;
             d["camera_fov"]=p.camera_fov;d["camera_tilt"]=p.camera_tilt;d["tooth_pitch"]=p.tooth_pitch;d["gear_thickness"]=p.gear_thickness;d["tooth_depth"]=p.tooth_depth;d["durability"]=p.durability;d["health"]=p.health;d["drill_radius"]=p.drill_radius;d["drill_rate"]=p.drill_rate;d["pump_rate"]=p.pump_rate;d["pump_head"]=p.pump_head;d["grip_reach"]=p.grip_reach;d["grip_force"]=p.grip_force;d["cargo_limit"]=p.cargo_limit;d["drum_radius"]=p.drum_radius;d["cable_min"]=p.cable_min;d["cable_max"]=p.cable_max;d["cable_strength"]=p.cable_strength;d["linear_travel"]=p.linear_travel;d["crank_radius"]=p.crank_radius;d["servo_range"]=p.servo_range;d["servo_torque"]=p.servo_torque;d["friction"]=p.friction;d["bounce"]=p.bounce;d["roughness"]=p.roughness;d["metallic"]=p.metallic;d["control_return"]=p.control_return;d["cable_brake"]=p.cable_brake;d["load_feedback"]=p.load_feedback;d["worm_starts"]=p.worm_starts;d["name"]=gs(p.name);d["finish_color"]=gs(p.finish_color);d["period"]=p.period;d["duty"]=p.duty;d["threshold"]=p.threshold;d["gain"]=p.gain;d["bias"]=p.bias;d["logic"]=p.logic_mode;d["count_limit"]=p.count_limit;d["program"]=gs(p.program);d["control_value"]=p.control;d["control_min"]=p.control_min;d["control_max"]=p.control_max;d["control_rest"]=p.control_rest;d["control_invert"]=p.control_invert;parts.append(d);
         }
-        for(auto& l:model_->state().links){Dictionary d;d["a"]=l.a;d["b"]=l.b;d["kind"]=gs(l.kind);d["length"]=l.length;if(msl::app::physical_joint(l.kind)){auto& j=l.joint;Dictionary row;row["custom"]=j.custom;row["axis"]=j.axis;row["pivot"]=arr(j.pivot);row["limited"]=j.limited;row["lower"]=j.lower;row["upper"]=j.upper;row["exclude_collision"]=j.exclude_collision;row["breakable"]=j.breakable;row["break_distance"]=j.break_distance;row["break_impulse"]=j.break_impulse;d["joint"]=row;}links.append(d);}
+        for(auto& l:model_->state().links){Dictionary d=preserved(l.extra_json);d["a"]=l.a;d["b"]=l.b;d["kind"]=gs(l.kind);d["length"]=l.length;if(msl::app::physical_joint(l.kind)){auto& j=l.joint;Dictionary row;row["custom"]=j.custom;row["axis"]=j.axis;row["pivot"]=arr(j.pivot);row["limited"]=j.limited;row["lower"]=j.lower;row["upper"]=j.upper;row["exclude_collision"]=j.exclude_collision;row["breakable"]=j.breakable;row["break_distance"]=j.break_distance;row["break_impulse"]=j.break_impulse;d["joint"]=row;}if(l.kind=="physical_rope"){Dictionary rope;rope["segments"]=l.rope_segments?l.rope_segments:std::clamp(int(std::ceil(l.length/.6)),3,12);rope["radius"]=l.rope_radius;rope["density"]=l.rope_density;rope["self_collision"]=l.self_collision;d["rope"]=rope;}if(l.kind=="winch_cable"){Dictionary cable;cable["nodes"]=l.cable_nodes;cable["radius"]=l.cable_radius;d["cable"]=cable;d["segmented"]=l.segmented;d["route_pending"]=l.route_pending;}links.append(d);}
         root["parts"]=parts;root["links"]=links;return root;
     }
     String package(){return envelope(encode_state());}
@@ -512,7 +516,7 @@ class MSLWorkshop : public Node3D {
         String payload=e["payload"];Variant checksum=e.get("sha256",Variant());if(checksum.get_type()!=Variant::STRING||String(checksum)!=payload.sha256_text())return "SHA-256 inválido.";
         parsed=JSON::parse_string(payload);if(parsed.get_type()!=Variant::DICTIONARY)return "Mundo inválido.";Dictionary d=parsed;
         Variant version=d.get("version",Variant());if(!integer(version)||int(version)!=1||d.get("parts",Variant()).get_type()!=Variant::ARRAY||d.get("links",Variant()).get_type()!=Variant::ARRAY)return "Mundo inválido.";
-        if(!bool(d.get("cpp_preview",false))){for(auto* key:{"weather","view","panel","touch_layout","destruction","wind","scenery_damage"})if(d.has(key))return "Mundo legado: mantenha o original; importação integral ainda não disponível.";}
+        next.extra_json=str(JSON::stringify(d));Dictionary extras=d.duplicate(true);for(auto* key:{"parts","links","terrain_edits","voxel_edits","flood_state","mine_water_state","cave_water_state","scenery_damage"})extras.erase(key);next.extra_json=str(JSON::stringify(extras));
         Variant mode=d.get("terrain",0);if(!integer(mode))return "Terreno inválido.";next.terrain.mode=int(mode);
         next.terrain.wide=bool(d.get("wide_valley",false));Variant seed=d.get("valley_seed",12345);if(!integer(seed))return "Semente inválida.";next.terrain.seed=int(seed);next.destruction=bool(d.get("destruction",false));next.geological_stability=bool(d.get("geological_stability",false));next.mining_drop=bool(d.get("mining_drop",false));if(d.has("wind")&&!vector(d["wind"],next.wind))return "Vento inválido.";
         if(d.has("weather")){if(d["weather"].get_type()!=Variant::DICTIONARY)return "Clima inválido.";Dictionary weather=d["weather"];Variant mode=weather.get("mode",0),hour=weather.get("hour",14),minutes=weather.get("day_minutes",12);if(!integer(mode)||!number(hour)||!number(minutes))return "Clima inválido.";next.weather=int(mode);next.hour=double(hour);next.day_minutes=double(minutes);next.day_cycle=bool(weather.get("cycling",false));}
@@ -535,16 +539,13 @@ class MSLWorkshop : public Node3D {
                 Variant value=table[keys[i]];if(voxel){if(value.get_type()!=Variant::BOOL||!bool(value))return "Voxel inválido.";next.terrain.removed.insert(parsed);}else{if(!number(value))return "Altura inválida.";next.terrain.edits[{parsed[0],parsed[1]}]=double(value);}
             }
         }
-        // Refuse nonempty advanced state rather than silently stripping it.
-        for(auto* k:{"panel","touch_layout"})if(d.has(k)){
-            Variant x=d[k];if(x.get_type()==Variant::DICTIONARY){Dictionary table=x;if(!table.is_empty())return "Mundo contém recursos ainda não migrados.";}
-            else if(x.get_type()==Variant::ARRAY){Array a=x;if(!a.is_empty())return "Mundo contém controles ainda não migrados.";}else return "Estado inválido.";
-        }
+        for(auto* k:{"panel","touch_layout"})if(d.has(k)&&d[k].get_type()!=Variant::ARRAY)return "Controles inválidos.";
+        Variant snap=d.get("snap_step",.25),performance=d.get("performance",0);if(!number(snap)||!integer(performance))return "Configuração inválida.";next.snap_step=double(snap);next.performance=int(performance);for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"surface_place",&next.surface_place},{"show_grid",&next.show_grid},{"show_links",&next.show_links},{"show_flow",&next.show_flow},{"selective_terrain",&next.selective_terrain},{"water",&next.water_enabled}}){Variant val=d.get(pair.first,*pair.second);if(val.get_type()!=Variant::BOOL)return "Configuração inválida.";*pair.second=bool(val);}
         Variant gravity=d.get("gravity",9.8);if(!number(gravity))return "Gravidade inválida.";next.gravity=double(gravity);
         Array ps=d["parts"],ls=d["links"];if(ps.size()>180||ls.size()>4096)return "Limite excedido.";
         for(int i=0;i<ps.size();++i){
             if(ps[i].get_type()!=Variant::DICTIONARY)return "Peça inválida.";Dictionary row=ps[i];Variant kind=row.get("kind",Variant()),id=row.get("id",Variant());
-            if(kind.get_type()!=Variant::STRING||!integer(id))return "Peça inválida.";Part p;p.kind=str(String(kind));p.id=int(id);auto* s=msl::app::spec(p.kind);if(!s)return "Peça ainda não migrada: "+gs(p.kind);
+            if(kind.get_type()!=Variant::STRING||!integer(id))return "Peça inválida.";Part p;p.extra_json=str(JSON::stringify(row));p.kind=str(String(kind));p.id=int(id);auto* s=msl::app::spec(p.kind);if(!s)return "Peça ainda não migrada: "+gs(p.kind);
             p.dimensions=s->size;p.mass=s->mass;
             if(!vector(row.get("p",Variant()),p.position)||!vector(row.get("r",Variant()),p.rotation))return "Posição inválida.";
             if(row.has("dimensions")&&!vector(row["dimensions"],p.dimensions))return "Dimensões inválidas.";
@@ -558,7 +559,7 @@ class MSLWorkshop : public Node3D {
             if(p.kind=="air_tank")p.pressure=p.pressure_limit*p.fluid_volume/std::max(.001,p.fluid_capacity);
             next.parts.push_back(std::move(p));
         }
-        for(int i=0;i<ls.size();++i){if(ls[i].get_type()!=Variant::DICTIONARY)return "Conexão inválida.";Dictionary row=ls[i];Variant a=row.get("a",Variant()),b=row.get("b",Variant()),k=row.get("kind",Variant()),len=row.get("length",1);if(!integer(a)||!integer(b)||k.get_type()!=Variant::STRING||!number(len))return "Conexão inválida.";msl::app::Link link{int(a),int(b),str(String(k)),double(len)};
+        for(int i=0;i<ls.size();++i){if(ls[i].get_type()!=Variant::DICTIONARY)return "Conexão inválida.";Dictionary row=ls[i];Variant a=row.get("a",Variant()),b=row.get("b",Variant()),k=row.get("kind",Variant()),len=row.get("length",1);if(!integer(a)||!integer(b)||k.get_type()!=Variant::STRING||!number(len))return "Conexão inválida.";msl::app::Link link{int(a),int(b),str(String(k)),double(len)};link.extra_json=str(JSON::stringify(row));
             if(link.kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}
             if(row.has("joint")){
                 if(!msl::app::physical_joint(link.kind)||row["joint"].get_type()!=Variant::DICTIONARY)return "Junta inválida.";Dictionary jd=row["joint"];auto& j=link.joint;
@@ -567,6 +568,8 @@ class MSLWorkshop : public Node3D {
                 for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"lower",&j.lower},{"upper",&j.upper},{"break_distance",&j.break_distance},{"break_impulse",&j.break_impulse}}){Variant val=jd.get(pair.first,*pair.second);if(!number(val))return "Limite inválido.";*pair.second=double(val);}
                 for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"custom",&j.custom},{"limited",&j.limited},{"exclude_collision",&j.exclude_collision},{"breakable",&j.breakable}}){Variant val=jd.get(pair.first,*pair.second);if(val.get_type()!=Variant::BOOL)return "Estado de junta inválido.";*pair.second=bool(val);}
             }
+            if(link.kind=="physical_rope"&&row.has("rope")){if(row["rope"].get_type()!=Variant::DICTIONARY)return "Corda inválida.";Dictionary rope=row["rope"];Variant n=rope.get("segments",0),radius=rope.get("radius",.065),density=rope.get("density",.16);if(!integer(n)||!number(radius)||!number(density))return "Corda inválida.";link.rope_segments=int(n);link.rope_radius=double(radius);link.rope_density=double(density);link.self_collision=bool(rope.get("self_collision",false));}
+            if(link.kind=="winch_cable"){link.segmented=bool(row.get("segmented",false));link.route_pending=bool(row.get("route_pending",false));if(row.has("cable")){if(row["cable"].get_type()!=Variant::DICTIONARY)return "Cabo inválido.";Dictionary cable=row["cable"];Variant n=cable.get("nodes",8),radius=cable.get("radius",.055);if(!integer(n)||!number(radius))return "Cabo inválido.";link.cable_nodes=int(n);link.cable_radius=double(radius);}}
             next.links.push_back(std::move(link));}
         String error=gs(Model::validate(next));if(error.is_empty())output=std::move(next);return error;
     }
@@ -593,17 +596,18 @@ class MSLWorkshop : public Node3D {
         message(error);
     }
     void open_library(bool writing,int mode=0){
-        library_mode_=mode;
+        library_mode_=mode;library_external_=mode==2;library_->set_access(library_external_?FileDialog::ACCESS_FILESYSTEM:FileDialog::ACCESS_USERDATA);
         if(DirAccess::make_dir_recursive_absolute("user://oficinas")!=OK&&!DirAccess::dir_exists_absolute("user://oficinas")){message("Não foi possível abrir a biblioteca.");return;}
         library_save_=writing;library_->set_file_mode(writing?FileDialog::FILE_MODE_SAVE_FILE:FileDialog::FILE_MODE_OPEN_FILE);
-        library_->set_title(mode==1?(writing?"Salvar montagem":"Inserir montagem"):(writing?"Salvar oficina como":"Biblioteca de oficinas"));library_->set_current_dir("user://oficinas");library_->set_current_file(writing?"Minha oficina.msl":"");library_->popup_centered_ratio(.85);
+        library_->set_title(mode==2?(writing?"Exportar cópia .msl":"Importar cópia .msl — original preservado"):mode==1?(writing?"Salvar montagem":"Inserir montagem"):(writing?"Salvar oficina como":"Biblioteca de oficinas"));library_->set_current_dir(library_external_?OS::get_singleton()->get_system_dir(OS::SYSTEM_DIR_DOCUMENTS):String("user://oficinas"));library_->set_current_file(writing?"Minha oficina.msl":"");library_->popup_centered_ratio(.85);
     }
     void library_selected(const String& selected){
         if(running_)return;String path=selected.simplify_path();
-        if(!path.begins_with("user://oficinas/")){message("Escolha um arquivo dentro da biblioteca.");return;}
+        if(!library_external_&&!path.begins_with("user://oficinas/")){message("Escolha um arquivo dentro da biblioteca.");return;}
         if(!path.to_lower().ends_with(".msl")){if(library_save_)path+=".msl";else{message("Escolha um arquivo .msl.");return;}}
-        if(library_mode_==1){if(library_save_)save_assembly(path);else load_assembly(path);}else if(library_save_)save(path);else load(path);
+        if(library_external_){if(library_save_)save(path);else import_copy(path);}else if(library_mode_==1){if(library_save_)save_assembly(path);else load_assembly(path);}else if(library_save_)save(path);else load(path);
     }
+    void import_copy(const String& path){Ref<FileAccess> file=FileAccess::open(path,FileAccess::READ);if(file.is_null()||file->get_length()>4194304){message("Arquivo inválido.");return;}String raw=file->get_as_text();State next;auto err=decode(raw,next);if(!err.is_empty()){message(err);return;}String backup="user://importado_original_"+raw.sha256_text()+".msl";if(!FileAccess::file_exists(backup)&&!write_atomic(backup,raw)){message("Não foi possível preservar o original.");return;}checkpoint();model_->replace(std::move(next));rebuild();message("Cópia importada; campos não implementados preservados, original intacto.");}
     void save_assembly(const String& path){
         auto ids=group_.empty()?model_->connected(selected_):group_;auto state=model_->assembly(ids);if(state.parts.empty()){message("Selecione uma montagem.");return;}
         Dictionary world=encode_state();Array ps=world["parts"],ls=world["links"],parts,links;
@@ -632,7 +636,7 @@ class MSLWorkshop : public Node3D {
         for(auto& l:model_->state().links){
             if(l.kind!="physical_rope")continue;auto* a=visuals_.at(l.a).body;auto* b=visuals_.at(l.b).body;
             Vector3 start=a->get_global_position(),end=b->get_global_position();double distance=start.distance_to(end);if(distance<.05)continue;
-            int n=std::clamp(int(std::ceil(distance/.6)),3,12);double length=std::max(distance,l.length);
+            int n=l.rope_segments?l.rope_segments:std::clamp(int(std::ceil(distance/.6)),3,12);double length=std::max(distance,l.length);
             Vector3 axis=(end-start).normalized(),sag=Vector3(0,-1,0)-axis*Vector3(0,-1,0).dot(axis);if(sag.length()<.01)sag=Vector3(1,0,0);else sag=sag.normalized();
             auto point=[&](int i,double h){double t=double(i)/n;return start.lerp(end,t)+sag*(4*t*(1-t)*h);};double lo=0,hi=length;
             for(int k=0;k<14;++k){double mid=(lo+hi)*.5,path=0;for(int i=1;i<=n;++i)path+=point(i-1,mid).distance_to(point(i,mid));if(path>length)hi=mid;else lo=mid;}
@@ -640,9 +644,9 @@ class MSLWorkshop : public Node3D {
             for(int i=0;i<=n;++i){
                 RigidBody3D* next=b;auto from=point(i,height);
                 if(i<n){
-                    auto to=point(i+1,height),y=(to-from).normalized();double span=from.distance_to(to),radius=std::min(.065,span*.2);
+                    auto to=point(i+1,height),y=(to-from).normalized();double span=from.distance_to(to),radius=std::min(l.rope_radius,span*.2);
                     auto helper=std::abs(y.dot(Vector3(1,0,0)))<.95?Vector3(1,0,0):Vector3(0,0,1);auto x=helper.cross(y).normalized();
-                    next=memnew(RigidBody3D);next->set_mass(std::max(.025,span*.16));next->set_gravity_scale(model_->state().gravity/9.8);next->set_collision_layer(8);next->set_collision_mask(3);next->set_linear_damp(.8);next->set_angular_damp(.8);add_child(next);
+                    next=memnew(RigidBody3D);next->set_mass(std::max(.025,span*l.rope_density));next->set_gravity_scale(model_->state().gravity/9.8);next->set_collision_layer(8);next->set_collision_mask(l.self_collision?11:3);next->set_linear_damp(.8);next->set_angular_damp(.8);add_child(next);
                     next->set_global_transform(Transform3D(Basis(x,y,x.cross(y).normalized()),(from+to)*.5));
                     auto* col=memnew(CollisionShape3D);Ref<CapsuleShape3D> cap;cap.instantiate();cap->set_radius(radius);cap->set_height(span);col->set_shape(cap);next->add_child(col);
                     auto* mesh=memnew(MeshInstance3D);Ref<CapsuleMesh> visual;visual.instantiate();visual->set_radius(radius);visual->set_height(span);visual->set_radial_segments(8);visual->set_rings(3);mesh->set_mesh(visual);Ref<StandardMaterial3D> mat;mat.instantiate();mat->set_albedo(Color(.70,.61,.48));mesh->set_material_override(mat);next->add_child(mesh);
@@ -832,7 +836,7 @@ public:
         if(id==63||id==64){checkpoint();auto& state=model_->runtime();if(id==63)state.geological_stability=!state.geological_stability;else state.mining_drop=!state.mining_drop;message("Configuração aplicada.");return;}
         if(id>=55&&id<=58){checkpoint();auto& state=model_->runtime();if(id==55){if(state.terrain.wide&&std::any_of(state.terrain.edits.begin(),state.terrain.edits.end(),[](auto& e){return std::abs(e.first[0])>96||std::abs(e.first[1])>96;})){message("Vale contém edições externas; não é possível reduzir.");return;}auto next=state;next.terrain.wide=!next.terrain.wide;auto err=Model::validate(next);if(!err.empty()){message(gs(err));return;}state.terrain.wide=next.terrain.wide;rebuild_terrain();camera_->set_far(state.terrain.wide?600:300);message(state.terrain.wide?"Vale 384 m com streaming.":"Vale 192 m.");}else if(id==56){state.weather=(state.weather+1)%3;message(state.weather==0?"Limpo":state.weather==1?"Nublado":"Chuva");}else if(id==57){state.day_cycle=!state.day_cycle;message(state.day_cycle?"Ciclo dia/noite ligado.":"Ciclo dia/noite desligado.");}else{state.destruction=!state.destruction;message(state.destruction?"Destruição ligada.":"Destruição desligada.");}return;}
         if(id==42||id==43){history(id==43);return;}if(id==44){select_group(model_->connected(selected_));message("Montagem selecionada.");return;}if(id==46){open_properties();return;}if(id==51){multi_=!multi_;if(!multi_){group_.clear();if(selected_)group_.push_back(selected_);select(selected_);}message(multi_?"Seleção múltipla ativada.":"Seleção única.");return;}
-        if(id==52||id==53){open_library(id==52,1);return;}if(id==54){recovery_load();return;}
+        if(id==70||id==71){open_library(id==71,2);return;}if(id==72){open_link_properties();return;}if(id==73||id==74){checkpoint();if(id==73){model_->runtime().show_grid=!model_->state().show_grid;rebuild_terrain();}else{model_->runtime().show_links=!model_->state().show_links;draw_links();}return;}if(id==52||id==53){open_library(id==52,1);return;}if(id==54){recovery_load();return;}
         if(id==45){auto ids=group_.empty()?std::vector<int>{selected_}:group_;auto assembly=model_->assembly(ids);if(assembly.parts.empty())return;checkpoint();std::vector<int> inserted;auto error=model_->insert_assembly(assembly,{1,0,1},inserted);if(!error.empty()){message(gs(error));return;}rebuild();select_group(inserted);return;}
         if((group_.size()>1&&(id>=6&&id<=10))||id>=47&&id<=50){auto ids=group_.empty()?std::vector<int>{selected_}:group_;if(!selected_)return;checkpoint();if(id==10||id==47||id==48)model_->rotate_group(ids,id==47?0:id==48?2:1,1.57079632679);else model_->translate(ids,{id==6?-.25:id==7?.25:0,id==8?.25:id==9?-.25:0,id==49?-.25:id==50?.25:0});rebuild();select_group(ids);return;}
         if(id>=27&&id<=29){if(model_->state().terrain.mode!=4){message("Selecione o vale aberto.");return;}terrain_tool_=id-26;placing_=linking_=false;pending_tap_=false;message(id==29?"Toque na rocha da mina.":"Toque no terreno para editar.");return;}

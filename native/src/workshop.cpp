@@ -163,7 +163,7 @@ bool Workshop::erase(int id){
 void Workshop::clear(){state_=State{};next_id_=1;}
 std::string Workshop::validate(const State& s){
     if(auto error=validate_terrain(s.terrain);!error.empty())return error;
-    if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30)||!vec_ok(s.wind)||s.weather<0||s.weather>2||!bounded(s.hour,0,24)||!bounded(s.day_minutes,1,60))return "Limite ou gravidade inválida.";
+    if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30)||!vec_ok(s.wind)||s.weather<0||s.weather>2||!bounded(s.hour,0,24)||!bounded(s.day_minutes,1,60)||!bounded(s.snap_step,.05,5)||s.performance<0||s.performance>2||s.extra_json.size()>4194304)return "Limite ou gravidade inválida.";
     std::unordered_map<int,const Part*> by;
     for(const auto& p:s.parts){
         if(!spec(p.kind)||p.id<=0||p.id>1000000||!by.emplace(p.id,&p).second||
@@ -186,7 +186,7 @@ std::string Workshop::validate(const State& s){
            !bounded(p.pump_rate,.001,10)||!bounded(p.pump_head,.1,100)||!bounded(p.grip_reach,.1,5)||!bounded(p.grip_force,1,5000)||!bounded(p.cargo_limit,.1,1000)||
            !bounded(p.drum_radius,.05,2)||!bounded(p.cable_min,.1,100)||!bounded(p.cable_max,p.cable_min,100)||!bounded(p.cable_strength,1,10000)||
            !bounded(p.linear_travel,.05,5)||!bounded(p.crank_radius,.01,2)||!bounded(p.servo_range,1,180)||!bounded(p.servo_torque,1,1500)||
-           !bounded(p.friction,0,2)||!bounded(p.bounce,0,1)||!bounded(p.roughness,-1,1)||!bounded(p.metallic,-1,1)||p.worm_starts<1||p.worm_starts>8||p.name.size()>256||p.finish_color.size()>16||
+           !bounded(p.friction,0,2)||!bounded(p.bounce,0,1)||!bounded(p.roughness,-1,1)||!bounded(p.metallic,-1,1)||p.worm_starts<1||p.worm_starts>8||p.name.size()>256||p.finish_color.size()>16||p.extra_json.size()>65536||
            !bounded(p.control,-1,1)||p.logic_mode<0||p.logic_mode>3||p.count_limit<1||p.count_limit>1000||p.program.size()>4096)return "Peça ou propriedade inválida.";
     }
     std::unordered_set<std::string> unique,ports;
@@ -196,7 +196,7 @@ std::string Workshop::validate(const State& s){
     std::unordered_set<int> circuit_nodes;
     int ropes=0;std::unordered_map<int,int> guides;
     for(const auto& l:s.links){
-        if(!by.contains(l.a)||!by.contains(l.b)||l.a==l.b||!bounded(l.length,l.kind=="linear_drive"?-10000:0,10000))return "Conexão inválida.";
+        if(!by.contains(l.a)||!by.contains(l.b)||l.a==l.b||!bounded(l.length,l.kind=="linear_drive"?-10000:0,10000)||l.rope_segments<0||l.rope_segments>12||(l.rope_segments>0&&l.rope_segments<3)||l.cable_nodes<3||l.cable_nodes>12||!bounded(l.rope_radius,.025,.12)||!bounded(l.rope_density,.05,.8)||!bounded(l.cable_radius,.025,.09)||l.extra_json.size()>65536)return "Conexão inválida.";
         auto a=by[l.a],b=by[l.b];auto k=std::string_view(l.kind);
         auto port=[&](int id,std::string_view name){return ports.insert(std::to_string(id)+":"+std::string(name)).second;};
         if(!unique.insert(std::to_string(l.a)+":"+std::to_string(l.b)+":"+l.kind).second)return "Conexão duplicada.";
@@ -243,6 +243,7 @@ std::string Workshop::validate(const State& s){
         }else if(k=="damper"&&a->kind!="damper")return "Origem deve ser amortecedor.";
         else if(!one(k,{"rope","spring","damper"}))return "Conexão inválida.";
     }
+    int segmented=0;for(auto& l:s.links)if(l.kind=="winch_cable"&&l.segmented){if(++segmented>2||guides[l.a]>0)return "Cabo segmentado não suporta guia ou mais de dois cabos.";}
     for(auto id:terminal)if(wired.contains(id))return "Não misture cabos e terminais.";
     for(const auto& g:graphs){
         std::unordered_map<int,int> marks;
