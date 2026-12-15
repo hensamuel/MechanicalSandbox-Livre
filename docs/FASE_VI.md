@@ -31,3 +31,7 @@
 - Painel solar (hora, nuvens, área e orientação), gerador eólico (vento, área e eficiência), carregador e saída CC-CC com reserva finita. O carregador recebe energia por circuito e transfere apenas a energia útil após perdas; a saída consome sua reserva, sem gastar energia recebida no mesmo tick. Fontes renováveis possuem orçamento por tick, sem armazenamento implícito. Baterias novas em sobrevivência tecnológica começam vazias. Quatro peças; 132 no catálogo. Conversor em dois módulos por limitação atual dos terminais, ainda não é inversor CA nem modelo de chaveamento de alta frequência.
 
 - Correção da serialização do mundo: payload JSON utiliza precisão completa dos números; teste de relevo verifica tolerância de 1e-12 e registra o diagnóstico de leitura em caso de falha.
+
+## Incremento 8: transporte e jogador
+- Banco de comando permite montar/desmontar, acompanha o corpo físico, usa canais 1 e 2 para aceleração/direção e restaura canais ao sair. Terceira pessoa com câmera que evita obstáculos, avatar simples com movimento de membros, caminhada agachada (sem mudar cápsula). O banco não é um veículo pronto: deve ser ligado fisicamente à montagem criada pelo jogador.
+- Trilho e eixo ferroviário com geometria e orientação de movimento, consulta espacial de segmentos próximos, forças limitadas de guia e tração baseada em RPM/torque. Não há ainda sistema de itinerários, cruzamentos ou sinalização ferroviária. Catálogo 135. Recursos gráficos/controle aguardam teste interativo.
