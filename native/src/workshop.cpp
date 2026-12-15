@@ -261,6 +261,36 @@ std::string Workshop::connect(int a,int b,std::string_view kind,double length){
     Link link{a,b,std::string(kind),length};if(kind=="physical_rope")link.length*=1.12;if(kind=="winch_cable"){auto* p=find(a);if(p&&p->cable_min<=p->cable_max)link.length=std::clamp(length,p->cable_min,p->cable_max);}if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));
     auto e=validate(state_);if(!e.empty())state_.links.pop_back();return e;
 }
+std::vector<int> Workshop::connected(int id) const{
+    if(!find(id))return {};std::vector<int> out{id};std::unordered_set<int> seen{id};
+    for(size_t i=0;i<out.size();++i)for(auto& l:state_.links){int other=l.a==out[i]?l.b:l.b==out[i]?l.a:0;if(other&&seen.insert(other).second)out.push_back(other);}
+    return out;
+}
+State Workshop::assembly(const std::vector<int>& ids) const{
+    State out;std::unordered_set<int> keep(ids.begin(),ids.end());
+    for(auto& p:state_.parts)if(keep.contains(p.id))out.parts.push_back(p);
+    for(auto& l:state_.links)if(keep.contains(l.a)&&keep.contains(l.b)){out.links.push_back(l);out.links.back().runtime_length=0;}
+    return out;
+}
+std::string Workshop::insert_assembly(const State& assembly,Vec3 offset,std::vector<int>& inserted){
+    if(assembly.parts.empty()||!vec_ok(offset)||state_.parts.size()+assembly.parts.size()>max_parts||state_.links.size()+assembly.links.size()>max_links)return "Montagem vazia ou acima dos limites.";
+    if(auto err=validate(assembly);!err.empty())return err;
+    State next=state_;std::unordered_map<int,int> ids;std::vector<int> added;int id=next_id_;
+    for(auto p:assembly.parts){if(id>1000000)return "Limite de IDs.";ids[p.id]=id;p.id=id++;p.position.x+=offset.x;p.position.y+=offset.y;p.position.z+=offset.z;added.push_back(p.id);next.parts.push_back(std::move(p));}
+    for(auto l:assembly.links){l.a=ids.at(l.a);l.b=ids.at(l.b);l.runtime_length=0;next.links.push_back(std::move(l));}
+    auto err=replace(std::move(next));if(err.empty())inserted=std::move(added);return err;
+}
+bool Workshop::translate(const std::vector<int>& ids,Vec3 offset){
+    if(ids.empty()||!vec_ok(offset))return false;State next=state_;std::unordered_set<int> keep(ids.begin(),ids.end());for(auto& p:next.parts)if(keep.contains(p.id)){p.position.x+=offset.x;p.position.y+=offset.y;p.position.z+=offset.z;}return replace(std::move(next)).empty();
+}
+bool Workshop::rotate_group(const std::vector<int>& ids,int axis,double rad){
+    if(ids.empty()||axis<0||axis>2||!std::isfinite(rad))return false;State next=state_;std::unordered_set<int> keep(ids.begin(),ids.end());Vec3 center{};int count=0;
+    for(auto& p:next.parts)if(keep.contains(p.id)){center.x+=p.position.x;center.y+=p.position.y;center.z+=p.position.z;++count;}if(!count)return false;
+    center={center.x/count,center.y/count,center.z/count};double s=std::sin(rad),c=std::cos(rad);
+    for(auto& p:next.parts)if(keep.contains(p.id)){double a[3]={p.position.x-center.x,p.position.y-center.y,p.position.z-center.z};int i=(axis+1)%3,j=(axis+2)%3;double x=a[i];a[i]=c*x-s*a[j];a[j]=s*x+c*a[j];p.position={a[0]+center.x,a[1]+center.y,a[2]+center.z};
+        if(axis==0)p.rotation.x+=rad;else if(axis==1)p.rotation.y+=rad;else p.rotation.z+=rad;}
+    return replace(std::move(next)).empty();
+}
 std::vector<TerrainMesh> Workshop::terrain_batch(const std::vector<SectorKey>& keys){
     if(!ctx_||keys.empty()||keys.size()>MSL_MAX_SECTORS)return {};
     std::vector<msl_sector> sectors;std::vector<msl_edit> edits;

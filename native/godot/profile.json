@@ -51,6 +51,9 @@
     "CapsuleShape3D",
     "CapsuleMesh",
     "Shape3D",
-    "Mesh"
+    "Mesh",
+    "ConfirmationDialog",
+    "TextEdit",
+    "ScrollContainer"
   ]
 }

@@ -56,5 +56,9 @@ int main(){
     CHECK(w.step(.016,controls));CHECK(w.state().links.size()==8);
     w.clear();auto& wet=w.runtime().terrain;wet.mode=4;wet.water.enabled=true;wet.water.underground=true;
     CHECK(add_water(wet,1,0,1,4)==4);double level=surface_height(wet,1,1);CHECK(transfer_water(wet,1,level,1,3,level,1,1)==1);CHECK(std::abs(water_volume(wet)-4)<1e-9);
+    w.clear();int p1=w.add("block",{0,1,0}),p2=w.add("wheel",{1,1,0});CHECK(w.connect(p1,p2,"hinge").empty());auto group=w.connected(p1);CHECK(group.size()==2);
+    auto assembly=w.assembly(group);std::vector<int> inserted;CHECK(w.insert_assembly(assembly,{0,0,3},inserted).empty());CHECK(inserted.size()==2&&w.state().parts.size()==4&&w.state().links.size()==2&&w.state().links.back().a!=p1);
+    CHECK(w.translate(inserted,{0,1,0}));CHECK(w.find(inserted[0])->position.y==2);CHECK(w.rotate_group(inserted,1,1.57079632679));CHECK(std::abs(w.find(inserted[0])->position.x-.5)<1e-8);
+    auto bad_assembly=assembly;bad_assembly.links[0].a=999999;CHECK(!w.insert_assembly(bad_assembly,{},inserted).empty());CHECK(w.state().parts.size()==4);
     std::cout<<"WORKSHOP CORE PASS\n";
 }

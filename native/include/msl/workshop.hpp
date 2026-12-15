@@ -74,6 +74,11 @@ public:
     static std::string validate(const State&);
     std::string replace(State next);
     void clear();
+    std::vector<int> connected(int id) const;
+    State assembly(const std::vector<int>& ids) const;
+    std::string insert_assembly(const State&,Vec3 offset,std::vector<int>& inserted);
+    bool translate(const std::vector<int>& ids,Vec3 offset);
+    bool rotate_group(const std::vector<int>& ids,int axis,double radians);
     bool step(double dt,const std::array<double,8>& channels);
     std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
     bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}
