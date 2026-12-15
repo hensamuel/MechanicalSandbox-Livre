@@ -73,7 +73,7 @@ public:
             while(server_->is_connection_available()&&peers_.size()<8)peers_.push_back(std::make_unique<Peer>(server_->take_connection()));
             if(peers_.size()>=8&&server_->is_connection_available()){auto p=server_->take_connection();p->disconnect_from_host();}
             for(auto& p:peers_)p->poll(dt,[&](Peer& peer,const Dictionary& d){
-                String type=d.get("type","");if(!peer.accepted){Variant version=d.get("version",0);if(type!="hello"||double(version)!=msl::app::session_protocol||String(d.get("token",""))!=secret_){peer.dead=true;return;}peer.accepted=true;peer.send(message("welcome"));publish(&peer);return;}
+                String type=d.get("type","");if(!peer.accepted){Variant version=d.get("version",0);if(type!="hello"||(version.get_type()!=Variant::INT&&version.get_type()!=Variant::FLOAT)||double(version)!=msl::app::session_protocol||String(d.get("token",""))!=secret_){peer.dead=true;return;}peer.accepted=true;peer.send(message("welcome"));publish(&peer);return;}
                 if(type=="ping"){peer.send(message("pong"));return;}if(++peer.requests>8){peer.dead=true;return;}
                 if(type=="refresh"){publish(&peer);return;}if(type=="edit"&&edit){String err=edit(d);Dictionary reply=message("result");reply["text"]=err.is_empty()?String("Alteração aceita pelo anfitrião."):err;peer.send(reply);if(err.is_empty())publish();}else peer.dead=true;
             });std::erase_if(peers_,[](auto& p){return p->dead;});

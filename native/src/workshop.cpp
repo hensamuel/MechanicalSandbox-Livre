@@ -78,7 +78,8 @@ int Workshop::add(std::string_view kind,Vec3 position){
     if(kind=="voltage_sensor")p.gain=12;
     if(kind=="bearing")p.efficiency=.99;
     if(one(kind,{"solar_panel","wind_turbine","dc_converter"})){p.charge=0;p.capacity=kind=="dc_converter"?2000:1000;p.efficiency=kind=="solar_panel"?.20:kind=="wind_turbine"?.30:.95;}
-    if(kind=="battery_charger"){p.efficiency=.85;p.resistance=2;}
+    if(kind=="battery_charger"||kind=="ac_rectifier"){p.efficiency=.85;p.resistance=2;}
+    if(kind=="ac_inverter"){p.charge=0;p.capacity=2000;p.period=1;p.efficiency=.90;}
     if(kind=="combustion_engine")p.torque_limit=40;
     if(kind=="brushless_motor")p.motor_dynamics=true;
     if(kind=="rubble")p.anchored=false;
@@ -160,7 +161,7 @@ std::string Workshop::validate(const State& s){
             if(!port(l.b,k=="planet_ring"?"ring":"drive"))return "Entrada mecânica ocupada.";
             graphs[0][l.a].push_back(l.b);
         }else if(k=="wire"){
-            if(!source(a->kind)||!(source(b->kind)||load(b->kind))||one(b->kind,{"solar_panel","wind_turbine","dc_converter"}))return "Cabo incompatível.";
+            if(!source(a->kind)||!(source(b->kind)||load(b->kind))||a->kind=="ac_inverter"||b->kind=="ac_rectifier"||one(b->kind,{"solar_panel","wind_turbine","dc_converter","ac_inverter"}))return "Cabo incompatível.";
             wired.insert(l.a);wired.insert(l.b);graphs[1][l.a].push_back(l.b);
         }else if(one(k,{"terminal_p","terminal_n"})){
             if(!component(a->kind)||!one(b->kind,{"ground","circuit_node"})||!port(l.a,k))return "Terminal inválido.";
@@ -171,7 +172,7 @@ std::string Workshop::validate(const State& s){
             if(!compatible||a->air!=b->air||!port(l.b,"hose"))return "Mangueira incompatível.";
             graphs[2][l.a].push_back(l.b);
         }else if(k=="charge_target"){
-            if(a->kind!="battery_charger"||!one(b->kind,{"battery","dc_converter"})||!port(l.a,k))return "Conexão de recarga incompatível.";
+            if(!one(a->kind,{"battery_charger","ac_rectifier"})||!one(b->kind,{"battery","dc_converter","ac_inverter"})||!port(l.a,k))return "Conexão de recarga incompatível.";
         }else if(k=="item_route"){
             if(!storage_capacity(a->kind)||!storage_capacity(b->kind)||b->kind=="drill"||!port(l.a,"item_route"))return "Rota de itens incompatível ou saída ocupada.";
         }else if(k=="fuel_line"){

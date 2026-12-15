@@ -134,6 +134,8 @@ const std::vector<PartSpec>& catalog(){
         {"wind_turbine","Gerador eólico",{2.4,2.4,.5},6,0xc4c9cd,false},
         {"battery_charger","Carregador de bateria",{.6,.4,.65},1,0x7699a8,false},
         {"dc_converter","Conversor CC-CC (saída)",{.55,.32,.5},.8,0x9a91b8,false},
+        {"ac_inverter","Inversor CA didático",{.8,.4,.65},1.4,0x8071a4,false},
+        {"ac_rectifier","Retificador CA-CC",{.6,.35,.5},1,0x81a0ad,false},
         {"vehicle_seat","Banco de comando",{.7,.85,.75},2,0x605d70,false},
         {"rail_segment","Trecho de ferrovia",{1.5,.22,3.6},5,0x827c72,false},
         {"rail_wheel","Eixo ferroviário",{1.4,.65,.65},3,0x8b929b,true}
