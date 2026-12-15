@@ -1,3 +1,7 @@
+## 3.0.0-world-dev — expansão de mundo vivo
+
+Fase IV experimental: criação e sobrevivência, inventário, fabricação, agricultura, animais, moradores e comércio, regras do mundo. Sem teto de 250 peças; limites de memória e formato permanecem. Não é uma beta ou distribuição pública.
+
 ## 2.24.0-phase3-dev — mundo e desempenho
 
 Streaming físico prioritário, LOD visual, cenário persistente, geologia, balanço hídrico, buffers reutilizáveis, 250 peças e perfis de CPU/GPU. Diagnóstico CSV em jogo e benchmark de oficina. Metas de 60/30 FPS são alvos, não resultados medidos no Android.
