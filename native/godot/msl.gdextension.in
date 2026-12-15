@@ -8,3 +8,6 @@ linux.debug.x86_64 = "res://addons/msl_native/libmsl_godot.linux.so"
 linux.release.x86_64 = "res://addons/msl_native/libmsl_godot.linux.so"
 android.debug.arm64 = "res://addons/msl_native/libmsl_godot.android.so"
 android.release.arm64 = "res://addons/msl_native/libmsl_godot.android.so"
+
+windows.debug.x86_64 = "res://addons/msl_native/msl_godot.windows.dll"
+windows.release.x86_64 = "res://addons/msl_native/msl_godot.windows.dll"

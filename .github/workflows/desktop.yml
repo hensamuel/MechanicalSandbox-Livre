@@ -1,0 +1,99 @@
+name: Aplicação C++ — Linux e Windows
+on:
+  push:
+    branches: [native-core]
+    paths: ['native/**','native_app/**','.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Godot
+        run: |
+          set -euxo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          curl -fL --retry 3 "$base/Godot_v4.8-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install /tmp/godot/Godot_v4.8-stable_linux.x86_64 /usr/local/bin/godot
+          curl -fL --retry 3 "$base/Godot_v4.8-stable_export_templates.tpz" -o /tmp/templates.zip
+          unzip -q /tmp/templates.zip -d /tmp/templates
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv /tmp/templates/templates "$HOME/.local/share/godot/export_templates/4.8.stable"
+      - name: Compilar e validar Linux
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 --branch godot-4.5-stable https://github.com/godotengine/godot-cpp.git "$RUNNER_TEMP/godot-cpp"
+          test "$(git -C "$RUNNER_TEMP/godot-cpp" rev-parse HEAD)" = e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77
+          cmake -S native -B "$RUNNER_TEMP/bridge" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DMSL_GODOT_BRIDGE=ON -DGODOTCPP_DIR="$RUNNER_TEMP/godot-cpp"
+          cmake --build "$RUNNER_TEMP/bridge" --target msl_godot --parallel 3
+          cp -a native_app "$RUNNER_TEMP/app"
+          rm -f "$RUNNER_TEMP/app/.gdignore"
+          mkdir -p "$RUNNER_TEMP/app/addons/msl_native" "$RUNNER_TEMP/app/.godot" "$GITHUB_WORKSPACE/dist"
+          cp native/godot/msl.gdextension.in "$RUNNER_TEMP/app/addons/msl_native/msl.gdextension"
+          cp "$RUNNER_TEMP/bridge/libmsl_godot.so" "$RUNNER_TEMP/app/addons/msl_native/libmsl_godot.linux.so"
+          printf 'res://addons/msl_native/msl.gdextension\n' > "$RUNNER_TEMP/app/.godot/extension_list.cfg"
+          godot --headless --editor --path "$RUNNER_TEMP/app" --import
+          timeout 90 godot --headless --path "$RUNNER_TEMP/app" -- --self-test 2>&1 | tee /tmp/cpp-desktop.log
+          grep -q 'NATIVE APP RESULT: PASS' /tmp/cpp-desktop.log
+          if grep -E 'ERROR:|NATIVE APP .*FAIL' /tmp/cpp-desktop.log; then exit 1; fi
+          godot --headless --path "$RUNNER_TEMP/app" --export-debug Linux "$GITHUB_WORKSPACE/dist/MechanicalSandbox-CPP.x86_64"
+          find dist -type f
+          timeout 90 "$GITHUB_WORKSPACE/dist/MechanicalSandbox-CPP.x86_64" --headless -- --self-test 2>&1 | tee /tmp/cpp-export.log
+          grep -q 'NATIVE APP RESULT: PASS' /tmp/cpp-export.log
+          tar -czf MechanicalSandbox-CPP-Linux.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MechanicalSandbox-CPP-Linux-x86_64
+          path: MechanicalSandbox-CPP-Linux.tar.gz
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Godot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base='https://github.com/godotengine/godot-builds/releases/download/4.8-stable'
+          Invoke-WebRequest "$base/Godot_v4.8-stable_win64.exe.zip" -OutFile "$env:RUNNER_TEMP/godot.zip"
+          Expand-Archive "$env:RUNNER_TEMP/godot.zip" "$env:RUNNER_TEMP/godot"
+          Invoke-WebRequest "$base/Godot_v4.8-stable_export_templates.tpz" -OutFile "$env:RUNNER_TEMP/templates.zip"
+          Expand-Archive "$env:RUNNER_TEMP/templates.zip" "$env:RUNNER_TEMP/templates"
+          New-Item -ItemType Directory -Force "$env:APPDATA/Godot/export_templates" | Out-Null
+          Move-Item "$env:RUNNER_TEMP/templates/templates" "$env:APPDATA/Godot/export_templates/4.8.stable"
+      - name: Compilar e validar Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $godot=(Get-ChildItem "$env:RUNNER_TEMP/godot" -Filter '*console.exe' -Recurse | Select-Object -First 1).FullName
+          if (-not $godot) { throw 'Console Godot ausente' }
+          git clone --depth 1 --branch godot-4.5-stable https://github.com/godotengine/godot-cpp.git "$env:RUNNER_TEMP/godot-cpp"
+          if ((git -C "$env:RUNNER_TEMP/godot-cpp" rev-parse HEAD) -ne 'e83fd0904c13356ed1d4c3d09f8bb9132bdc6b77') { throw 'SHA godot-cpp inesperado' }
+          cmake -S native -B "$env:RUNNER_TEMP/bridge" -A x64 -DBUILD_TESTING=OFF -DMSL_GODOT_BRIDGE=ON "-DGODOTCPP_DIR=$env:RUNNER_TEMP/godot-cpp"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$env:RUNNER_TEMP/bridge" --config Release --target msl_godot --parallel 3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item native_app "$env:RUNNER_TEMP/app" -Recurse
+          Remove-Item "$env:RUNNER_TEMP/app/.gdignore" -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/app/addons/msl_native","$env:RUNNER_TEMP/app/.godot","dist" | Out-Null
+          Copy-Item native/godot/msl.gdextension.in "$env:RUNNER_TEMP/app/addons/msl_native/msl.gdextension"
+          $dll=(Get-ChildItem "$env:RUNNER_TEMP/bridge" -Filter msl_godot.dll -Recurse | Select-Object -First 1).FullName
+          if (-not $dll) { throw 'DLL ausente' }
+          Copy-Item $dll "$env:RUNNER_TEMP/app/addons/msl_native/msl_godot.windows.dll"
+          Set-Content -Encoding ascii "$env:RUNNER_TEMP/app/.godot/extension_list.cfg" 'res://addons/msl_native/msl.gdextension'
+          & $godot --headless --editor --path "$env:RUNNER_TEMP/app" --import
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $godot --headless --path "$env:RUNNER_TEMP/app" -- --self-test | Tee-Object "$env:RUNNER_TEMP/cpp-desktop.log"
+          if ($LASTEXITCODE -or -not (Select-String -Quiet 'NATIVE APP RESULT: PASS' "$env:RUNNER_TEMP/cpp-desktop.log")) { throw 'Autoteste falhou' }
+          & $godot --headless --path "$env:RUNNER_TEMP/app" --export-debug Windows "$env:GITHUB_WORKSPACE/dist/MechanicalSandbox-CPP.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path dist/MechanicalSandbox-CPP.exe)) { throw 'Exportação ausente' }
+          Compress-Archive -Path dist/* -DestinationPath MechanicalSandbox-CPP-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MechanicalSandbox-CPP-Windows-x86_64
+          path: MechanicalSandbox-CPP-Windows.zip
+          if-no-files-found: error
