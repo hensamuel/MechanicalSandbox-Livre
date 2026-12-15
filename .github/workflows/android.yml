@@ -81,6 +81,10 @@ jobs:
           rm -f "$RUNNER_TEMP/msl-cpp-app/.gdignore"
           mkdir -p "$RUNNER_TEMP/msl-cpp-app/addons"
           cp -a addons/msl_native "$RUNNER_TEMP/msl-cpp-app/addons/"
+          # This isolated project contains only a text scene and prebuilt native
+          # library. Register the extension explicitly before the runtime smoke.
+          mkdir -p "$RUNNER_TEMP/msl-cpp-app/.godot"
+          printf 'res://addons/msl_native/msl.gdextension\n' > "$RUNNER_TEMP/msl-cpp-app/.godot/extension_list.cfg"
           godot --headless --editor --path "$RUNNER_TEMP/msl-cpp-app" --import 2>&1 | tee /tmp/cpp-import.log
           timeout 60 godot --headless --path "$RUNNER_TEMP/msl-cpp-app" -- --self-test 2>&1 | tee /tmp/cpp-app.log
           if grep -E 'SCRIPT ERROR|Parse Error|ERROR:|NATIVE APP RESULT: FAIL' /tmp/cpp-app.log; then exit 1; fi
