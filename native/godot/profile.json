@@ -54,6 +54,7 @@
     "Mesh",
     "ConfirmationDialog",
     "TextEdit",
-    "ScrollContainer"
+    "ScrollContainer",
+    "Light3D"
   ]
 }

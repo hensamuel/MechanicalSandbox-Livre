@@ -163,7 +163,7 @@ bool Workshop::erase(int id){
 void Workshop::clear(){state_=State{};next_id_=1;}
 std::string Workshop::validate(const State& s){
     if(auto error=validate_terrain(s.terrain);!error.empty())return error;
-    if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30))return "Limite ou gravidade inválida.";
+    if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30)||!vec_ok(s.wind)||s.weather<0||s.weather>2||!bounded(s.hour,0,24)||!bounded(s.day_minutes,1,60))return "Limite ou gravidade inválida.";
     std::unordered_map<int,const Part*> by;
     for(const auto& p:s.parts){
         if(!spec(p.kind)||p.id<=0||p.id>1000000||!by.emplace(p.id,&p).second||
@@ -291,17 +291,18 @@ bool Workshop::rotate_group(const std::vector<int>& ids,int axis,double rad){
         if(axis==0)p.rotation.x+=rad;else if(axis==1)p.rotation.y+=rad;else p.rotation.z+=rad;}
     return replace(std::move(next)).empty();
 }
-std::vector<TerrainMesh> Workshop::terrain_batch(const std::vector<SectorKey>& keys){
-    if(!ctx_||keys.empty()||keys.size()>MSL_MAX_SECTORS)return {};
+std::vector<TerrainMesh> generate_terrain(msl_context* ctx,const TerrainState& state,const std::vector<SectorKey>& keys){
+    if(!ctx||keys.empty()||keys.size()>MSL_MAX_SECTORS)return {};
     std::vector<msl_sector> sectors;std::vector<msl_edit> edits;
     for(auto k:keys)sectors.push_back({k[0],k[1]});
-    for(auto [k,value]:state_.terrain.edits)edits.push_back({k[0],k[1],float(value)});
+    for(auto [k,value]:state.edits)edits.push_back({k[0],k[1],float(value)});
     std::vector<msl_vertex> vertices(keys.size()*MSL_SECTOR_VERTICES);std::vector<uint32_t> counts(keys.size());
-    if(msl_terrain_batch(ctx_.get(),sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size())!=MSL_OK)return {};
+    if(msl_terrain_batch(ctx,sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size())!=MSL_OK)return {};
     std::vector<TerrainMesh> result;result.reserve(keys.size());
     for(size_t i=0;i<keys.size();++i){auto begin=vertices.begin()+i*MSL_SECTOR_VERTICES;result.push_back({keys[i],{begin,begin+counts[i]}});}
     return result;
 }
+std::vector<TerrainMesh> Workshop::terrain_batch(const std::vector<SectorKey>& keys){return generate_terrain(ctx_.get(),state_.terrain,keys);}
 bool Workshop::step(double dt,const std::array<double,8>& channels){
     if(!ctx_||!bounded(dt,0,1))return false;
     for(auto x:channels)if(!bounded(x,-1,1))return false;

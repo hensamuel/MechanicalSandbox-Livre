@@ -60,5 +60,8 @@ int main(){
     auto assembly=w.assembly(group);std::vector<int> inserted;CHECK(w.insert_assembly(assembly,{0,0,3},inserted).empty());CHECK(inserted.size()==2&&w.state().parts.size()==4&&w.state().links.size()==2&&w.state().links.back().a!=p1);
     CHECK(w.translate(inserted,{0,1,0}));CHECK(w.find(inserted[0])->position.y==2);CHECK(w.rotate_group(inserted,1,1.57079632679));CHECK(std::abs(w.find(inserted[0])->position.x-.5)<1e-8);
     auto bad_assembly=assembly;bad_assembly.links[0].a=999999;CHECK(!w.insert_assembly(bad_assembly,{},inserted).empty());CHECK(w.state().parts.size()==4);
+    w.clear();auto& wide=w.runtime().terrain;wide.mode=4;wide.wide=true;CHECK(all_sectors(true).size()==256);CHECK(region_sectors(180,180,2,true).size()==9);
+    CHECK(!sculpt(wide,150,150,4,-1).empty());CHECK(validate_terrain(wide).empty());CHECK(!w.terrain_batch(region_sectors(150,150,1,true)).empty());
+    CHECK(add_water(wide,151,0,151,4)==0);wide.water.enabled=true;CHECK(add_water(wide,151,0,151,4)==4);CHECK(w.water_step(.1));
     std::cout<<"WORKSHOP CORE PASS\n";
 }

@@ -20,9 +20,10 @@ void quad(std::vector<msl_vertex>& out,F3 a,F3 b,F3 c,F3 d,F3 n,F3 col,float alp
 }
 }
 std::string validate_terrain(const TerrainState& s){
-    if(s.mode<0||s.mode>4||s.edits.size()>9409||s.removed.size()>1008)return "Terreno inválido.";
-    for(auto [k,v]:s.edits)if(k[0]<-96||k[0]>96||k[1]<-96||k[1]>96||k[0]%2||k[1]%2||protected_vertex(k[0],k[1])||!std::isfinite(v)||v< -12||v>6)return "Edição de terreno inválida.";
+    int extent=s.wide?192:96;if(s.mode<0||s.mode>4||s.edits.size()>(s.wide?37249:9409)||s.removed.size()>1008||s.scenery_damage.size()>1024)return "Terreno inválido.";
+    for(auto [k,v]:s.edits)if(k[0]<-extent||k[0]>extent||k[1]<-extent||k[1]>extent||k[0]%2||k[1]%2||protected_vertex(k[0],k[1])||!std::isfinite(v)||v< -12||v>6)return "Edição de terreno inválida.";
     for(auto k:s.removed)if(k[1]<=0||!initial_solid(k))return "Escavação inválida.";
+    for(auto& [k,v]:s.scenery_damage)if(k.size()>64||!std::isfinite(v)||v<0||v>1)return "Dano de cenário inválido.";
     return validate_water(s);
 }
 double surface_height(const TerrainState& s,double x,double z){
@@ -31,19 +32,20 @@ double surface_height(const TerrainState& s,double x,double z){
     double u=(x-x0)/2,v=(z-z0)/2,a=vertex_height(s,x0,z0),b=vertex_height(s,x0+2,z0),c=vertex_height(s,x0,z0+2),d=vertex_height(s,x0+2,z0+2);
     return u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v);
 }
-std::vector<SectorKey> all_sectors(){std::vector<SectorKey> keys;for(int x=-96;x<96;x+=24)for(int z=-96;z<96;z+=24)keys.push_back({x,z});return keys;}
+std::vector<SectorKey> all_sectors(bool wide){int e=wide?192:96;std::vector<SectorKey> keys;for(int x=-e;x<e;x+=24)for(int z=-e;z<e;z+=24)keys.push_back({x,z});return keys;}
+std::vector<SectorKey> region_sectors(double x,double z,int radius,bool wide){int e=wide?192:96;std::vector<SectorKey> keys;if(!std::isfinite(x)||!std::isfinite(z)||radius<0||radius>8)return keys;int a=int(std::floor(std::clamp(x,double(-e),double(e-1))/24))*24,b=int(std::floor(std::clamp(z,double(-e),double(e-1))/24))*24;for(int i=a-radius*24;i<=a+radius*24;i+=24)for(int j=b-radius*24;j<=b+radius*24;j+=24)if(i>=-e&&i<e&&j>=-e&&j<e)keys.push_back({i,j});return keys;}
 std::vector<SectorKey> sculpt(TerrainState& s,double x,double z,double r,double amount){
-    if(s.mode!=4||!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(r)||!std::isfinite(amount)||r<=0||r>32||std::abs(x)>128||std::abs(z)>128)return {};
-    std::set<SectorKey> changed;
-    for(int a=std::max(-96,int(std::ceil((x-r)/2))*2);a<=std::min(96,int(std::floor((x+r)/2))*2);a+=2)
-        for(int b=std::max(-96,int(std::ceil((z-r)/2))*2);b<=std::min(96,int(std::floor((z+r)/2))*2);b+=2){
+    if(s.mode!=4||!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(r)||!std::isfinite(amount)||r<=0||r>32||std::abs(x)>224||std::abs(z)>224)return {};
+    int extent=s.wide?192:96;std::set<SectorKey> changed;
+    for(int a=std::max(-extent,int(std::ceil((x-r)/2))*2);a<=std::min(extent,int(std::floor((x+r)/2))*2);a+=2)
+        for(int b=std::max(-extent,int(std::ceil((z-r)/2))*2);b<=std::min(extent,int(std::floor((z+r)/2))*2);b+=2){
             double dist=std::hypot(a-x,b-z);if(dist>=r||protected_vertex(a,b))continue;
             auto key=SectorKey{a,b};auto it=s.edits.find(key);double old=it==s.edits.end()?0:it->second;
             double next=std::clamp(old+amount*(1-dist/r),-12.,6.);
             if(std::abs(next-old)<1e-10)continue;
             if(std::abs(next)<1e-10)s.edits.erase(key);else s.edits[key]=next;
             int sx=int(std::floor(a/24.))*24,sz=int(std::floor(b/24.))*24;
-            for(int i:{sx-24,sx})for(int j:{sz-24,sz})if(i>=-96&&i<96&&j>=-96&&j<96&&a>=i&&a<=i+24&&b>=j&&b<=j+24)changed.insert({i,j});
+            for(int i:{sx-24,sx})for(int j:{sz-24,sz})if(i>=-extent&&i<extent&&j>=-extent&&j<extent&&a>=i&&a<=i+24&&b>=j&&b<=j+24)changed.insert({i,j});
         }
     return {changed.begin(),changed.end()};
 }
@@ -74,14 +76,15 @@ std::vector<msl_vertex> mine_mesh(const TerrainState& s,VoxelKey chunk){
     return out;
 }
 WaterSample base_water(const TerrainState& s,double x,double z){
-    if(s.mode!=4||std::abs(x)>96||std::abs(z)>96)return {};
+    if(s.mode!=4||std::abs(x)>(s.wide?192:96)||std::abs(z)>(s.wide?192:96))return {};
     if(lake_ratio(x,z)<1&&surface_height(s,x,z)<-.1)return {true,-.1,0,0};
     if(std::abs(x-river_x(z))<=5.8&&surface_height(s,x,z)<-.35){double vx=std::cos(z*.055)*.44;double len=std::hypot(vx,1.);return {true,-.35,vx*2.2/len,2.2/len};}
     return {};
 }
-std::vector<msl_vertex> base_water_mesh(){
+std::vector<msl_vertex> base_water_mesh(bool wide){
+    int extent=wide?192:96;
     std::vector<msl_vertex> out;F3 n{0,1,0},c{.18f,.48f,.66f};
-    for(int z=-96;z<96;z+=2){
+    for(int z=-extent;z<extent;z+=2){
         float a=float(river_x(z)),b=float(river_x(z+2));
         quad(out,{a-5.8f,-.35f,float(z)},{a+5.8f,-.35f,float(z)},{b+5.8f,-.35f,float(z+2)},{b-5.8f,-.35f,float(z+2)},n,c,.73f);
     }
@@ -91,7 +94,7 @@ std::vector<msl_vertex> base_water_mesh(){
     }return out;
 }
 namespace {
-bool surface_valid(SectorKey k){double x=k[0]*2+1,z=k[1]*2+1;return k[0]>=-48&&k[0]<48&&k[1]>=-48&&k[1]<48&&!(x>=16&&x<=64&&std::abs(z)<9)&&!(x>=24&&x<48&&z>=24&&z<48);}
+bool surface_valid(SectorKey k,bool wide){int e=wide?96:48;double x=k[0]*2+1,z=k[1]*2+1;return k[0]>=-e&&k[0]<e&&k[1]>=-e&&k[1]<e&&!(x>=16&&x<=64&&std::abs(z)<9)&&!(x>=24&&x<48&&z>=24&&z<48);}
 bool cave_valid(SectorKey k){return k[0]>=0&&k[0]<22&&k[1]>=0&&k[1]<4;}
 bool mine_valid(const TerrainState& s,VoxelKey k){return inside(k)&&!occupied(s,k);}
 template<class Map,class K> double amount(const Map& m,K k){auto i=m.find(k);return i==m.end()?0:i->second;}
@@ -108,13 +111,13 @@ void water_face(std::vector<msl_vertex>& out,double x,double y,double z){
 }
 std::string validate_water(const TerrainState& s){
     auto& w=s.water;if(!finite_between(w.rainfall_mm_min,0,120)||w.surface.size()>2048||w.cave.size()>88||w.mine.size()>1008)return "Água excede limites.";
-    for(auto [k,v]:w.surface)if(!surface_valid(k)||!finite_between(v,0,24))return "Célula de superfície inválida.";
+    for(auto [k,v]:w.surface)if(!surface_valid(k,s.wide)||!finite_between(v,0,24))return "Célula de superfície inválida.";
     for(auto [k,v]:w.cave)if(!cave_valid(k)||!finite_between(v,0,14))return "Célula de caverna inválida.";
     for(auto [k,v]:w.mine)if(!mine_valid(s,k)||!finite_between(v,0,8))return "Célula de mina inválida.";
     return {};
 }
 double add_water(TerrainState& s,double x,double y,double z,double volume){
-    if(s.mode!=4||!s.water.enabled||!finite_between(x,-96,96)||!finite_between(z,-96,96)||!finite_between(y,-20,50)||!finite_between(volume,0,1000000))return 0;
+    if(s.mode!=4||!s.water.enabled||!finite_between(x,s.wide?-192:-96,s.wide?192:96)||!finite_between(z,s.wide?-192:-96,s.wide?192:96)||!finite_between(y,-20,50)||!finite_between(volume,0,1000000))return 0;
     auto& w=s.water;
     auto mine=mine_cell(x,y,z);if(w.underground&&mine_valid(s,mine)){
         double old=amount(w.mine,mine),moved=std::min(volume,8-old);
@@ -123,12 +126,12 @@ double add_water(TerrainState& s,double x,double y,double z,double volume){
     auto cave=cave_cell(x,z);if(w.underground&&cave_valid(cave)&&y>=-.1&&y<3.6){
         double old=amount(w.cave,cave),moved=std::min(volume,14-old);if(moved>0)w.cave[cave]=old+moved;return moved;
     }
-    auto k=surface_cell(x,z);if(!surface_valid(k)||base_water(s,k[0]*2+1,k[1]*2+1).present||(!w.surface.contains(k)&&w.surface.size()>=2048))return 0;
+    auto k=surface_cell(x,z);if(!surface_valid(k,s.wide)||base_water(s,k[0]*2+1,k[1]*2+1).present||(!w.surface.contains(k)&&w.surface.size()>=2048))return 0;
     double old=amount(w.surface,k),moved=std::min(volume,(24-old)*4);if(moved>0)w.surface[k]=old+moved/4;return moved;
 }
 double transfer_water(TerrainState& s,double ax,double ay,double az,double bx,double by,double bz,double volume){
-    if(s.mode!=4||!s.water.enabled||!finite_between(volume,0,1000000)||!finite_between(ax,-96,96)||!finite_between(az,-96,96)||!finite_between(ay,-20,50))return 0;
-    if(!finite_between(bx,-96,96)||!finite_between(bz,-96,96)||!finite_between(by,-20,50))return 0;
+    if(s.mode!=4||!s.water.enabled||!finite_between(volume,0,1000000)||!finite_between(ax,s.wide?-192:-96,s.wide?192:96)||!finite_between(az,s.wide?-192:-96,s.wide?192:96)||!finite_between(ay,-20,50))return 0;
+    if(!finite_between(bx,s.wide?-192:-96,s.wide?192:96)||!finite_between(bz,s.wide?-192:-96,s.wide?192:96)||!finite_between(by,-20,50))return 0;
     auto sample=sample_water(s,ax,ay,az);if(!sample.present||ay>sample.height)return 0;
     auto& w=s.water;
     auto mine=mine_cell(ax,ay,az);auto cave=cave_cell(ax,az);auto surface=surface_cell(ax,az);
@@ -153,7 +156,7 @@ bool step_water(TerrainState& s,msl_context* ctx,double dt){
     if(s.mode!=4||!s.water.enabled||dt==0)return true;
     if(!validate_water(s).empty())return false;
     auto w=s.water;double rain=w.rain?w.rainfall_mm_min*dt/60000:0;
-    std::set<SectorKey> active;auto cell=[&](SectorKey k){if(surface_valid(k)&&active.size()<2048)active.insert(k);};
+    std::set<SectorKey> active;auto cell=[&](SectorKey k){if(surface_valid(k,s.wide)&&active.size()<2048)active.insert(k);};
     // Wet cells take precedence. Neighbouring dry cells are bounded by the ABI.
     for(auto [k,v]:w.surface)if(v>0)cell(k);
     for(auto [k,v]:w.surface)if(v>0)for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)cell({k[0]+x,k[1]+z});
@@ -192,7 +195,7 @@ bool step_water(TerrainState& s,msl_context* ctx,double dt){
     s.water=std::move(w);return true;
 }
 WaterSample sample_water(const TerrainState& s,double x,double y,double z){
-    if(s.mode!=4||!finite_between(x,-96,96)||!finite_between(z,-96,96)||!finite_between(y,-10000,10000))return {};
+    if(s.mode!=4||!finite_between(x,s.wide?-192:-96,s.wide?192:96)||!finite_between(z,s.wide?-192:-96,s.wide?192:96)||!finite_between(y,-10000,10000))return {};
     auto& w=s.water;if(!w.enabled)return base_water(s,x,z);
     if(w.underground){
         auto mine=mine_cell(x,y,z);if(mine_valid(s,mine)){double v=amount(w.mine,mine);return v>1e-6?WaterSample{true,-8+2*mine[1]+v/4,0,0}:WaterSample{};}

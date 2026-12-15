@@ -51,6 +51,10 @@ struct State {
     std::vector<Part> parts;
     std::vector<Link> links;
     double gravity=9.8;
+    Vec3 wind;
+    bool destruction=false,geological_stability=false,mining_drop=false,day_cycle=false;
+    int weather=0;
+    double hour=14,day_minutes=12;
     TerrainState terrain;
 };
 class Workshop {
@@ -82,6 +86,8 @@ public:
     bool step(double dt,const std::array<double,8>& channels);
     std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
     bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}
+    void set_workers(unsigned n){if(n!=msl_workers(ctx_.get())){auto* next=msl_create(n);if(next)ctx_.reset(next);}}
+    unsigned workers()const{return msl_workers(ctx_.get());}
     unsigned participants() const{return msl_last_participants(ctx_.get());}
 };
 }
