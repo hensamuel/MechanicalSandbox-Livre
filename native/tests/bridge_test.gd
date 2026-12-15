@@ -195,9 +195,54 @@ func run() -> void:
 		var values := [p.pressure,p.fluid_volume,p.extension,p.fluid_force]
 		for j in values.size():
 			if absf(values[j]-reference[id][j])>0.00001:
-				printerr("BRIDGE FAIL: fluidos ",id," ",j)
+				printerr("BRIDGE FAIL: fluidos ",id," ",j," esperado=",reference[id][j]," atual=",values[j])
 				quit(17)
 				return
 	print("BRIDGE FLUID: PASS")
+	# A compressor, a charged tank and two pneumatic cylinders sharing the same flow.
+	world.clear_world()
+	var compressor = world.spawn("compressor",Vector3(-4,2,0))
+	var tank = world.spawn("air_tank",Vector3(-2,2,0))
+	var cylinder_a = world.spawn("pneumatic",Vector3(0,2,0))
+	var load_a = world.spawn("block",Vector3(0,3,0))
+	var cylinder_b = world.spawn("pneumatic",Vector3(2,2,0))
+	var load_b = world.spawn("block",Vector3(2,3,0))
+	for connection in [[compressor,tank,"hose"],[tank,cylinder_a,"hose"],[tank,cylinder_b,"hose"],[cylinder_a,load_a,"fluid_actuator"],[cylinder_b,load_b,"fluid_actuator"]]:
+		if not world.network.connect_parts(connection[0],connection[1],connection[2]).is_empty():
+			printerr("BRIDGE FAIL: montagem pneumática inválida")
+			quit(18)
+			return
+	tank.fluid_volume = tank.fluid_capacity*0.5
+	tank.pressure = tank.pressure_limit*0.5
+	compressor.power = 1.0
+	compressor.live_input = 1.0
+	cylinder_a.live_input = 1.0
+	cylinder_b.live_input = 1.0
+	saved = world.world_data()
+	for i in 8:
+		Fluids.solve(world.parts,world.network.links,0.0166667,true)
+	reference.clear()
+	for id in world.parts:
+		var p = world.parts[id]
+		reference[id] = [p.pressure,p.fluid_volume,p.extension,p.fluid_force]
+	world.restore_world(saved)
+	world.parts[1].power = 1.0
+	world.parts[1].live_input = 1.0
+	world.parts[3].live_input = 1.0
+	world.parts[5].live_input = 1.0
+	for i in 8:
+		if not Fluids.solve(world.parts,world.network.links,0.0166667,true,native,3):
+			printerr("BRIDGE FAIL: pneumática sem núcleo")
+			quit(19)
+			return
+	for id in world.parts:
+		var p = world.parts[id]
+		var values := [p.pressure,p.fluid_volume,p.extension,p.fluid_force]
+		for j in values.size():
+			if absf(values[j]-reference[id][j])>0.00001:
+				printerr("BRIDGE FAIL: pneumática ",id," ",j," esperado=",reference[id][j]," atual=",values[j])
+				quit(20)
+				return
+	print("BRIDGE PNEUMATIC: PASS")
 	print("BRIDGE RESULT: PASS")
 	quit()

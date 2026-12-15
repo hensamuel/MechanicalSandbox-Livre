@@ -138,7 +138,7 @@ int msl_surface_step(msl_context* ctx,const msl_water_cell* cells,size_t n,
                     if(e.axis==0)v.vx+=velocity;else v.vz+=velocity;
                 }
             }
-        });
+        },ne<128?std::max(size_t(1),islands.size()):size_t(1));
         return MSL_OK;
     }catch(...){return MSL_ERROR;}
 }
@@ -218,7 +218,7 @@ int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
                 }
                 r.torque=std::clamp(torque,0.,1500.);
             }
-        },n<64?std::max(size_t(1),islands.size()):size_t(4));
+        },n<512?std::max(size_t(1),islands.size()):size_t(4));
         for(const auto& r:result)
             if(!std::isfinite(r.rpm)||!std::isfinite(r.torque)||!std::isfinite(r.sun_rpm)||!std::isfinite(r.ring_rpm))return MSL_INVALID;
         if(n)std::copy(result.begin(),result.end(),out);
@@ -270,6 +270,8 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
             if(p>=0||q>=0)edges[size_t(group[p>=0?p:q])].push_back(e);
             else {const double* model=models+5*e;int off=0.>model[4]?2:0;result[n+2*e]=model[off];result[n+2*e+1]=model[off+1];}
         }
+        size_t work=6*m;
+        for(const auto& island:groups){size_t size=island.size();work+=6*size*size*size;}
         ctx->pool.run(groups.size(),[&](size_t k){
             size_t count=groups[k].size();
             std::vector<double> x(count),rhs(count),matrix(count*count);
@@ -306,7 +308,7 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
                 }
             }
             for(size_t i=0;i<count;++i)result[groups[k][i]]=x[i];
-        });
+        },work<8000?std::max(size_t(1),groups.size()):size_t(1),2);
         if(!finite_values(result.data(),result.size()))return MSL_INVALID;
         if(!result.empty())std::copy(result.begin(),result.end(),out);
         return MSL_OK;
@@ -389,7 +391,7 @@ int msl_fluid_step(msl_context* ctx,const int32_t* ix,const double* v,size_t n,d
                 result[3*i+1]=std::max(0.,result[3*i+1]-consumption[i]);
                 result[3*i]=a[3]*result[3*i+1]/std::max(a[1],.001);
             }
-        },n<32?std::max(size_t(1),groups.size()):size_t(2));
+        },n<512?std::max(size_t(1),groups.size()):size_t(4));
         if(!finite_values(result.data(),result.size()))return MSL_INVALID;
         if(n)std::copy(result.begin(),result.end(),out);
         return MSL_OK;

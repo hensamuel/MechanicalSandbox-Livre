@@ -34,6 +34,15 @@ int main(){
         fv.insert(fv.end(),{10,10,0,100,4,1,1,0,1,.01});
     }
     std::vector<double> fo(fi.size());
+    auto large_mech=mech;
+    for(int k=1;k<10;++k)for(auto node:mech){if(node.parent>=0)node.parent+=180*k;large_mech.push_back(node);}
+    std::vector<msl_mech_result> lmo(large_mech.size());
+    auto large_fi=fi;auto large_fv=fv;
+    for(int k=1;k<10;++k){for(size_t i=0;i<fi.size()/3;++i){int p=fi[i*3];large_fi.insert(large_fi.end(),{p>=0?p+180*k:p,fi[i*3+1],fi[i*3+2]});}large_fv.insert(large_fv.end(),fv.begin(),fv.end());}
+    std::vector<double> lfo(large_fi.size());
+    auto dense_ep=ep;auto dense_models=models;
+    for(int i=0;i<32;++i)if(i%8){dense_ep.insert(dense_ep.end(),{i-1,i});dense_models.insert(dense_models.end(),{.1,0,.1,0,0});}
+    std::vector<double> dco(initial.size()+dense_ep.size());
     std::cout<<"solver,workers,mediana_us,p95_us,participantes_max,reconstrucoes_acumuladas\n";
     unsigned available=std::max(1u,std::thread::hardware_concurrency());
     for(unsigned w:{1u,2u,3u,6u,8u,12u,16u}){
@@ -41,7 +50,10 @@ int main(){
         auto* c=msl_create(w);if(!c)return 1;
         bool ok=bench("mechanical_180",w,c,[&]{return msl_mechanical_step(c,mech.data(),mech.size(),mo.data(),mo.size());})
           &&bench("circuit_32",w,c,[&]{return msl_circuit_step(c,initial.data(),initial.size(),ep.data(),models.data(),ep.size()/2,co.data(),co.size());})
-          &&bench("fluid_180",w,c,[&]{return msl_fluid_step(c,fi.data(),fv.data(),fi.size()/3,.0166667,fo.data(),fo.size());});
+          &&bench("fluid_180",w,c,[&]{return msl_fluid_step(c,fi.data(),fv.data(),fi.size()/3,.0166667,fo.data(),fo.size());})
+          &&bench("mechanical_1800",w,c,[&]{return msl_mechanical_step(c,large_mech.data(),large_mech.size(),lmo.data(),lmo.size());})
+          &&bench("circuit_dense_32",w,c,[&]{return msl_circuit_step(c,initial.data(),initial.size(),dense_ep.data(),dense_models.data(),dense_ep.size()/2,dco.data(),dco.size());})
+          &&bench("fluid_1800",w,c,[&]{return msl_fluid_step(c,large_fi.data(),large_fv.data(),large_fi.size()/3,.0166667,lfo.data(),lfo.size());});
         msl_destroy(c);if(!ok)return 2;
     }
 }

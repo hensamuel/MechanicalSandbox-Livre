@@ -119,6 +119,23 @@ int main(){
     CHECK(fa[9]==50&&std::abs(fa[11]-.05)<1e-12&&fa[1]==10);
     fi[0]=3;
     CHECK(msl_fluid_step(a,fi,fv,4,.25,fa,12)==MSL_INVALID);
+    // Compressor charges a tank and two cylinders share its outlet flow.
+    int32_t pi[]={-1,2,1, 0,3,1, 1,6,7, 1,6,7};
+    double pv[]={0,2,0,300,.8,1,1,0,1,.001,
+                 1,2,150,300,.4,0,1,0,1,.001,
+                 0,2,0,300,.4,0,1,0,1,.001,
+                 0,2,0,300,.4,0,1,0,1,.001};
+    CHECK(msl_fluid_step(a,pi,pv,4,.25,fa,12)==MSL_OK);
+    CHECK(msl_fluid_step(b,pi,pv,4,.25,fb,12)==MSL_OK);
+    for(int i=0;i<12;++i)CHECK(fa[i]==fb[i]);
+    CHECK(std::abs(fa[4]-1.1)<1e-8&&std::abs(fa[3]-165)<1e-5);
+    CHECK(std::abs(fa[6]-180)<1e-6&&std::abs(fa[8]-.05)<1e-8&&std::abs(fa[11]-.05)<1e-8);
+    // Nonlinear diode with two models, stable forward conduction.
+    double di[]={0};int32_t de[]={0,-1,0,-1,0,-1};
+    double dm[]={10,12,10,12,0, 1e-8,0,20,.7,.7, .1,0,.1,0,0};
+    double dr[7];
+    CHECK(msl_circuit_step(b,di,1,de,dm,3,dr,7)==MSL_OK);
+    CHECK(std::abs(dr[0]-134./30.10000001)<1e-9&&dr[3]==20&&dr[4]==.7);
     double uv[]={4,0,0,0};
     int32_t un[]={2,1,3,-1,-1,3,-1,-1};
     int32_t uw[]={0};

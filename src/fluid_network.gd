@@ -1,5 +1,7 @@
 extends RefCounted
 const KINDS = ["reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge"]
+# ABI order is independent of the editor catalog.
+const NATIVE_KINDS = ["reservoir","pump","compressor","air_tank","valve","hydraulic","pneumatic","gauge"]
 const SOURCES = ["pump","compressor","air_tank","valve"]
 const TARGETS = ["air_tank","valve","hydraulic","pneumatic","gauge"]
 
@@ -188,7 +190,7 @@ static func solve_native(parts: Dictionary,incoming: Dictionary,actuators: Dicti
 			if other.global_position.distance_to(part.global_position)>=0.001:
 				flags |= 4
 		indices[i*3] = parent
-		indices[i*3+1] = KINDS.find(part.kind)
+		indices[i*3+1] = NATIVE_KINDS.find(part.kind)
 		indices[i*3+2] = flags
 		values[i*10] = part.fluid_volume
 		values[i*10+1] = part.fluid_capacity
