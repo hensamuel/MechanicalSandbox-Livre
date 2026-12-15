@@ -11,6 +11,7 @@
 #include <vector>
 #include <limits>
 #include <list>
+#include <unordered_map>
 
 namespace {
 struct TopologyCache {
@@ -55,13 +56,23 @@ uint32_t msl_workers(const msl_context* ctx){return ctx?uint32_t(ctx->pool.size(
 uint32_t msl_last_participants(const msl_context* ctx){return ctx?uint32_t(std::popcount(ctx->pool.participation())):0;}
 uint64_t msl_topology_rebuilds(const msl_context* ctx){return ctx?ctx->rebuilds.load():0;}
 double msl_height_at(double x,double z){return msl::height(x,z);}
-double msl_seeded_height_at(double x,double z,uint32_t seed){return msl::seeded_height(x,z,seed);}
+double msl_seeded_height_at(double x,double z,uint32_t seed){return std::isfinite(x)&&std::isfinite(z)&&std::abs(x)<=10000&&std::abs(z)<=10000?msl::seeded_height(x,z,seed):0;}
 static int terrain_batch_impl(msl_context* ctx,const msl_sector* keys,size_t n,
     const msl_edit* edits,size_t ne,msl_vertex* out,size_t cap,uint32_t* counts,size_t nc,bool procedural,uint32_t seed){
-    if(!ctx || n>MSL_MAX_SECTORS || ne>MSL_MAX_EDITS || (ne&&!edits) ||
+    if(!ctx || n>MSL_MAX_SECTORS || ne>(procedural?591361u:MSL_MAX_EDITS) || (ne&&!edits) ||
        (n&&(!keys||!out||!counts)) || cap<n*MSL_SECTOR_VERTICES || nc<n) return MSL_INVALID;
     try {
         std::lock_guard lock(ctx->api);
+        if(procedural){
+            constexpr int extent=768,side=769;
+            auto index=[](int x,int z){return uint32_t((x+extent)/2*side+(z+extent)/2);};
+            std::unordered_map<uint32_t,float> edits_by_vertex;edits_by_vertex.reserve(ne);
+            for(size_t i=0;i<ne;++i){auto e=edits[i];if(e.x< -extent||e.x>extent||e.z< -extent||e.z>extent||e.x%2||e.z%2||!std::isfinite(e.delta)||e.delta< -12||e.delta>6||!edits_by_vertex.emplace(index(e.x,e.z),e.delta).second)return MSL_INVALID;}
+            for(size_t i=0;i<n;++i)if(keys[i].x< -extent||keys[i].x>extent-24||keys[i].z< -extent||keys[i].z>extent-24||keys[i].x%24||keys[i].z%24)return MSL_INVALID;
+            const auto& sparse=edits_by_vertex;
+            ctx->pool.run(n,[&](size_t i){std::array<float,169> local{};for(int x=0;x<13;++x)for(int z=0;z<13;++z){auto it=sparse.find(index(keys[i].x+x*2,keys[i].z+z*2));if(it!=sparse.end())local[x*13+z]=it->second;}counts[i]=msl::sector_local(keys[i],local,out+i*MSL_SECTOR_VERTICES,true,seed);});
+            return MSL_OK;
+        }
         auto heights=std::make_unique<msl::Heights>();
         std::array<bool,msl::side*msl::side> seen{};
         for(size_t i=0;i<ne;++i){

@@ -58,11 +58,11 @@ double seeded_height(double x,double z,uint32_t seed) noexcept {
     double mask=mine*tunnel*smooth(12,30,std::hypot(x,z))*smooth(8,16,std::abs(x-river(z)))*smooth(1.1,1.8,lake(x,z));
     return base+mask*(9*noise(x/70,z/70,seed)+3*noise(x/24,z/24,seed^0xa5a5a5a5u)+noise(x/8,z/8,seed^0x31415926u));
 }
-uint32_t sector(msl_sector key,const Heights& edits,msl_vertex* out,bool procedural,uint32_t seed) noexcept {
+uint32_t sector_local(msl_sector key,const std::array<float,169>& edits,msl_vertex* out,bool procedural,uint32_t seed) noexcept {
     std::array<V,169> grid{}; std::array<C,169> colors{};
     for(int i=0;i<13;++i) for(int j=0;j<13;++j) {
         int x=key.x+i*2,z=key.z+j*2,k=i*13+j;
-        float y=float((procedural?seeded_height(x,z,seed):height(x,z))+edits[(x-world_min)/2*side+(z-world_min)/2]);
+        float y=float((procedural?seeded_height(x,z,seed):height(x,z))+edits[k]);
         grid[k]={float(x),y,float(z)}; colors[k]=color(x,z,y);
     }
     uint32_t n=0;
@@ -78,5 +78,10 @@ uint32_t sector(msl_sector key,const Heights& edits,msl_vertex* out,bool procedu
         }
     }
     return n;
+}
+uint32_t sector(msl_sector key,const Heights& edits,msl_vertex* out,bool procedural,uint32_t seed) noexcept {
+    std::array<float,169> local{};
+    for(int i=0;i<13;++i)for(int j=0;j<13;++j)local[i*13+j]=edits[(key.x+i*2-world_min)/2*side+(key.z+j*2-world_min)/2];
+    return sector_local(key,local,out,procedural,seed);
 }
 }

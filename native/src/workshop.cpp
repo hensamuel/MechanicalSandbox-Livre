@@ -230,7 +230,8 @@ std::vector<TerrainMesh> generate_terrain(msl_context* ctx,const TerrainState& s
     if(!ctx||keys.empty()||keys.size()>MSL_MAX_SECTORS)return {};
     std::vector<msl_sector> sectors;std::vector<msl_edit> edits;
     for(auto k:keys)sectors.push_back({k[0],k[1]});
-    for(auto [k,value]:state.edits)edits.push_back({k[0],k[1],float(value)});
+    // Only vertices belonging to requested chunks travel to the solver.
+    if(state.generator==1){std::set<SectorKey> added;for(auto k:keys)for(int x=0;x<=24;x+=2)for(int z=0;z<=24;z+=2){SectorKey vertex{k[0]+x,k[1]+z};auto it=state.edits.find(vertex);if(it!=state.edits.end()&&added.insert(vertex).second)edits.push_back({vertex[0],vertex[1],float(it->second)});}}else for(auto [k,value]:state.edits)edits.push_back({k[0],k[1],float(value)});
     std::vector<msl_vertex> vertices(keys.size()*MSL_SECTOR_VERTICES);std::vector<uint32_t> counts(keys.size());
     int result_code=state.generator==1?msl_seeded_terrain_batch(ctx,sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size(),uint32_t(state.seed)):msl_terrain_batch(ctx,sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size());if(result_code!=MSL_OK)return {};
     std::vector<TerrainMesh> result;result.reserve(keys.size());

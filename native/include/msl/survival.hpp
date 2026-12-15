@@ -43,6 +43,6 @@ std::string feed_animal(Life&,int id);
 std::string build_structure(Life&,const TerrainState&,EntityKind,double x,double z);
 std::string chest_transfer(Life&,int id,Item,int amount,bool deposit);
 std::string tame_wolf(Life&,int id);
-void respawn(Life&);
+void respawn(Life&,int extent=192);
 bool nearby(const Life&,const WorldEntity&,double range=5);
 }

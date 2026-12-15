@@ -24,17 +24,21 @@ struct TerrainState {
     bool wide=false;
     int seed=12345;
     int generator=0; // 0 = vale legado, 1 = relevo por semente
+    int radius=0; // 0 mantém a extensão legada; 192,384,768 para mundos novos
     std::map<std::string,double> scenery_damage;
     std::map<std::array<int,2>,double> edits;
     std::set<std::array<int,3>> removed;
     WaterState water;
 };
+inline int world_radius(const TerrainState& s){return s.radius?s.radius:(s.wide?192:96);}
+inline size_t terrain_edit_budget(const TerrainState& s){size_t side=size_t(world_radius(s))+1;return side*side;}
 struct TerrainMesh { SectorKey key{};std::vector<msl_vertex> vertices; };
 struct ScenerySpec {std::string id;double x=0,y=0,z=0,scale=1,damage=0;bool tree=false;};
 std::vector<ScenerySpec> sector_scenery(const TerrainState&,SectorKey);
 std::vector<VoxelKey> affected_mine_chunks(VoxelKey);
 struct StreamAnchor {double x=0,z=0,vx=0,vz=0,radius=0;};
 struct StreamPlan {std::set<SectorKey> physical,visual,retain;std::vector<SectorKey> priority;};
+StreamPlan plan_stream(int extent,double x,double z,int quality,const std::vector<StreamAnchor>& machines);
 StreamPlan plan_stream(bool wide,double x,double z,int quality,const std::vector<StreamAnchor>& machines);
 std::vector<msl_vertex> terrain_lod(const std::vector<msl_vertex>& full,SectorKey key,int stride);
 struct WaterSample {bool present=false;double height=0,vx=0,vz=0;};
@@ -49,6 +53,7 @@ int seed_from_text(std::string_view);
 int random_world_seed();
 std::vector<SectorKey> all_sectors(bool wide=false);
 std::vector<SectorKey> region_sectors(double x,double z,int radius,bool wide);
+std::vector<SectorKey> region_sectors(double x,double z,int radius,int extent);
 std::vector<TerrainMesh> generate_terrain(msl_context*,const TerrainState&,const std::vector<SectorKey>&);
 std::vector<SectorKey> sculpt(TerrainState&,double x,double z,double radius,double amount);
 bool initial_solid(VoxelKey);
@@ -62,6 +67,7 @@ std::vector<VoxelKey> mine_chunks();
 std::vector<msl_vertex> mine_mesh(const TerrainState&,VoxelKey chunk);
 WaterSample base_water(const TerrainState&,double x,double z);
 std::vector<msl_vertex> base_water_mesh(bool wide=false);
+std::vector<msl_vertex> base_water_mesh(int extent);
 std::string validate_water(const TerrainState&);
 double add_water(TerrainState&,double x,double y,double z,double volume);
 double water_volume(const TerrainState&);
