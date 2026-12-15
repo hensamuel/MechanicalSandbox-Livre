@@ -241,7 +241,7 @@ class MSLWorkshop : public Node3D {
         for(int i=0;i<8;++i)channel_select_->add_item(String("Canal ")+String::num_int64(i+1));
         channel_select_->connect("item_selected",Callable(this,"select_channel"));
         slider_=memnew(HSlider);slider_->set_min(-1);slider_->set_max(1);slider_->set_step(.01);slider_->set_custom_minimum_size(Vector2(150,44));controls->add_child(slider_);
-        slider_->connect("value_changed",Callable(this,"channel"));slider_->connect("drag_ended",Callable(this,"channel_release"));button(controls,"Configurar canal",75);
+        slider_->connect("value_changed",Callable(this,"channel"));slider_->connect("drag_ended",Callable(this,"channel_release"));button(controls,"Configurar canal",75);button(controls,"Fluido conservativo",76);
         program_=memnew(LineEdit);program_->set_placeholder("Programa RPN do controlador");program_->set_custom_minimum_size(Vector2(240,44));controls->add_child(program_);
         program_->connect("text_submitted",Callable(this,"set_program"));program_->hide();
         button(controls,"Modo / fluido",23);button(controls,"Controle −",24);button(controls,"Controle +",25);
@@ -723,19 +723,19 @@ class MSLWorkshop : public Node3D {
             if(p.kind=="gripper"){
                 if(!p.enabled||p.power<=0||p.live_input<.5){held_.erase(p.id);continue;}
                 Vector3 target=body->get_position()-body->get_basis().get_column(1).normalized()*p.grip_reach*.6;int id=held_[p.id];if(!id){
-                    double distance=p.grip_reach;for(auto& other:parts){if(other.id==p.id||other.anchored||other.mass>p.cargo_limit||attached(other.id))continue;double d=visuals_.at(other.id).body->get_position().distance_to(target);if(d<distance){distance=d;id=other.id;}}held_[p.id]=id;
+                    double distance=p.grip_reach;for(auto& other:parts){if(other.id==p.id||other.anchored||other.mass>p.cargo_limit||attached(other.id)||std::any_of(held_.begin(),held_.end(),[&](auto& row){return row.first!=p.id&&row.second==other.id;}))continue;double d=visuals_.at(other.id).body->get_position().distance_to(target);if(d<distance){distance=d;id=other.id;}}held_[p.id]=id;
                 }
                 if(id&&visuals_.contains(id)){auto* other=visuals_.at(id).body;auto delta=target-other->get_position();if(delta.length()>p.grip_reach*2){held_.erase(p.id);continue;}auto force=(delta*120-(other->get_linear_velocity()-body->get_linear_velocity())*8).limit_length(p.grip_force*std::clamp(p.power,0.,1.));other->apply_central_force(force);if(!p.anchored)body->apply_central_force(-force);}
             }else if(p.kind=="conveyor"&&p.enabled&&p.torque>0){
                 auto axis=body->get_basis().get_column(2).normalized();std::vector<RigidBody3D*> cargo;
                 for(auto& q:parts)if(q.id!=p.id&&!q.anchored){auto* other=visuals_.at(q.id).body;auto pos=body->to_local(other->get_position());if(std::abs(pos.x)<p.dimensions.x*p.scale*.5&&std::abs(pos.z)<p.dimensions.z*p.scale*.5&&pos.y>0&&pos.y<p.dimensions.y*p.scale*.5+q.dimensions.y*q.scale*.65+.2)cargo.push_back(other);}
-                double limit=p.torque/std::max(.1,double(cargo.size())*.2);for(auto* other:cargo){auto force=axis*std::clamp((p.rpm*.025-(other->get_linear_velocity()-body->get_linear_velocity()).dot(axis))*20,-limit,limit);other->apply_central_force(force);if(!p.anchored)body->apply_central_force(-force);}
+                double limit=p.torque/std::max(.1,double(cargo.size())*.2),used=0;for(auto* other:cargo){auto force=axis*std::clamp((p.rpm*.025-(other->get_linear_velocity()-body->get_linear_velocity()).dot(axis))*20,-limit,limit);other->apply_central_force(force);used+=force.length()*.2;if(!p.anchored)body->apply_central_force(-force);}p.measured_load=std::clamp(used/std::max(.001,p.torque),0.,1.);
             }else if(p.kind=="water_pump"&&p.enabled&&p.rpm>.1&&p.torque>0&&state.terrain.mode==4){
                 int intake=0,outlet=0;for(auto& l:state.links)if(l.a==p.id){if(l.kind=="water_intake")intake=l.b;if(l.kind=="water_outlet")outlet=l.b;}if(!intake||!outlet)continue;
                 auto a=visuals_.at(intake).body->get_position(),b=visuals_.at(outlet).body->get_position();if(a.distance_to(body->get_position())>50||b.distance_to(body->get_position())>50)continue;
                 auto water=msl::app::sample_water(state.terrain,a.x,a.y,a.z);if(!water.present||a.y>water.height)continue;double head=std::max(.5,b.y-water.height+.5);if(head>p.pump_head)continue;
                 double rate=std::min(p.pump_rate*std::clamp(p.rpm/120.,0.,2.),p.torque*p.rpm*.104719755*.65/(1000*std::max(.1,state.gravity)*head));
-                p.measured_force=msl::app::transfer_water(state.terrain,a.x,a.y,a.z,b.x,b.y,b.z,rate*dt)/std::max(dt,.001);
+                p.measured_force=msl::app::transfer_water(state.terrain,a.x,a.y,a.z,b.x,b.y,b.z,rate*dt)/std::max(dt,.001);p.measured_load=std::clamp(p.measured_force*1000*std::max(.1,state.gravity)*head/std::max(.001,p.torque*p.rpm*.104719755*.65),0.,1.);
             }
         }
         drill_clock_+=dt;if(drill_clock_<.25||state.terrain.mode!=4)return;double elapsed=drill_clock_;drill_clock_=0;int processed=0;
@@ -792,7 +792,7 @@ public:
     void sync_channels(){if(!model_||!channel_select_||!slider_)return;channel_select_->clear();for(int i=0;i<8;++i){auto& q=model_->runtime().panel[i];if(q.mode==1||q.mode==3)q.value=q.rest;channels_[i]=q.value;channel_select_->add_item(q.name.empty()?String("Canal ")+String::num_int64(i+1):gs(q.name));}channel_select_->select(active_channel_);select_channel(active_channel_);}
     void neutral_channels(){if(!model_)return;for(int i=0;i<8;++i){auto& q=model_->runtime().panel[i];if(q.mode==1||q.mode==3){q.value=q.rest;channels_[i]=q.rest;}}if(slider_)slider_->set_value_no_signal(channels_[active_channel_]);}
     void select_terrain(int mode){if(running_){terrain_select_->select(model_->state().terrain.mode);message("Pause antes de alterar o terreno.");return;}checkpoint();model_->runtime().terrain.mode=std::clamp(mode,0,4);terrain_tool_=0;pending_tap_=false;rebuild_terrain();camera_->set_far(mode==4?300:120);message("Terreno aplicado.");}
-    void select_channel(int index){active_channel_=std::clamp(index,0,7);auto& q=model_->state().panel[active_channel_];slider_->set_min(q.low);slider_->set_max(q.high);slider_->set_value_no_signal(channels_[active_channel_]);}
+    void select_channel(int index){active_channel_=std::clamp(index,0,7);auto& q=model_->state().panel[active_channel_];slider_->set_block_signals(true);slider_->set_min(q.low);slider_->set_max(q.high);slider_->set_value_no_signal(channels_[active_channel_]);slider_->set_block_signals(false);}
     void set_program(const String& text){if(running_)return;auto* p=model_->find(selected_);if(p&&p->kind=="controller"){auto program=str(text);if(program.size()>4096){message("Programa muito longo.");return;}checkpoint();p->program=program;auto r=msl::app::evaluate(program,{},0);p->program_error=r.error;inspect();}}
     void action(int id){
         if(!model_)return;
@@ -808,7 +808,7 @@ public:
         if(id==63||id==64){checkpoint();auto& state=model_->runtime();if(id==63)state.geological_stability=!state.geological_stability;else state.mining_drop=!state.mining_drop;message("Configuração aplicada.");return;}
         if(id>=55&&id<=58){checkpoint();auto& state=model_->runtime();if(id==55){if(state.terrain.wide&&std::any_of(state.terrain.edits.begin(),state.terrain.edits.end(),[](auto& e){return std::abs(e.first[0])>96||std::abs(e.first[1])>96;})){message("Vale contém edições externas; não é possível reduzir.");return;}auto next=state;next.terrain.wide=!next.terrain.wide;auto err=Model::validate(next);if(!err.empty()){message(gs(err));return;}state.terrain.wide=next.terrain.wide;rebuild_terrain();camera_->set_far(state.terrain.wide?600:300);message(state.terrain.wide?"Vale 384 m com streaming.":"Vale 192 m.");}else if(id==56){state.weather=(state.weather+1)%3;message(state.weather==0?"Limpo":state.weather==1?"Nublado":"Chuva");}else if(id==57){state.day_cycle=!state.day_cycle;message(state.day_cycle?"Ciclo dia/noite ligado.":"Ciclo dia/noite desligado.");}else{state.destruction=!state.destruction;message(state.destruction?"Destruição ligada.":"Destruição desligada.");}return;}
         if(id==42||id==43){history(id==43);return;}if(id==44){select_group(model_->connected(selected_));message("Montagem selecionada.");return;}if(id==46){open_properties();return;}if(id==51){multi_=!multi_;if(!multi_){group_.clear();if(selected_)group_.push_back(selected_);select(selected_);}message(multi_?"Seleção múltipla ativada.":"Seleção única.");return;}
-        if(id==75){editing_channel_=true;editing_link_=false;property_dialog_->set_title("Configuração do canal (JSON)");property_text_->set_text(JSON::stringify(MSLSaveCodec::channel_record(model_->state().panel[active_channel_]),"  "));property_dialog_->popup_centered_ratio(.85);return;}if(id==70||id==71){open_library(id==71,2);return;}if(id==72){open_link_properties();return;}if(id==73||id==74){checkpoint();if(id==73){model_->runtime().show_grid=!model_->state().show_grid;rebuild_terrain();}else{model_->runtime().show_links=!model_->state().show_links;draw_links();}return;}if(id==52||id==53){open_library(id==52,1);return;}if(id==54){recovery_load();return;}
+        if(id==76){checkpoint();model_->runtime().conserve_fluid=!model_->state().conserve_fluid;message(model_->state().conserve_fluid?"Contabilidade conservativa de fluido ligada.":"Modelo legado de fluido ativo.");return;}if(id==75){editing_channel_=true;editing_link_=false;property_dialog_->set_title("Configuração do canal (JSON)");property_text_->set_text(JSON::stringify(MSLSaveCodec::channel_record(model_->state().panel[active_channel_]),"  "));property_dialog_->popup_centered_ratio(.85);return;}if(id==70||id==71){open_library(id==71,2);return;}if(id==72){open_link_properties();return;}if(id==73||id==74){checkpoint();if(id==73){model_->runtime().show_grid=!model_->state().show_grid;rebuild_terrain();}else{model_->runtime().show_links=!model_->state().show_links;draw_links();}return;}if(id==52||id==53){open_library(id==52,1);return;}if(id==54){recovery_load();return;}
         if(id==45){auto ids=group_.empty()?std::vector<int>{selected_}:group_;auto assembly=model_->assembly(ids);if(assembly.parts.empty())return;checkpoint();std::vector<int> inserted;auto error=model_->insert_assembly(assembly,{1,0,1},inserted);if(!error.empty()){message(gs(error));return;}rebuild();select_group(inserted);return;}
         if((group_.size()>1&&(id>=6&&id<=10))||id>=47&&id<=50){auto ids=group_.empty()?std::vector<int>{selected_}:group_;if(!selected_)return;checkpoint();if(id==10||id==47||id==48)model_->rotate_group(ids,id==47?0:id==48?2:1,1.57079632679);else model_->translate(ids,{id==6?-.25:id==7?.25:0,id==8?.25:id==9?-.25:0,id==49?-.25:id==50?.25:0});rebuild();select_group(ids);return;}
         if(id>=27&&id<=29){if(model_->state().terrain.mode!=4){message("Selecione o vale aberto.");return;}terrain_tool_=id-26;placing_=linking_=false;pending_tap_=false;message(id==29?"Toque na rocha da mina.":"Toque no terreno para editar.");return;}
@@ -851,6 +851,7 @@ public:
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
             if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);p.measured_load=p.torque>.001?std::clamp(std::abs(torque)/p.torque,0.,1.):0;}
             if(p.kind=="generator"&&p.torque>.001&&std::abs(p.rpm)>.1){p.measured_load=std::clamp(p.amps*p.voltage/(p.torque*std::abs(p.rpm)*.104719755),0.,1.);}
+            if(!p.anchored&&p.kind=="motor"&&(p.load_feedback||p.motor_dynamics)&&std::abs(p.rpm)>.1)x.body->apply_torque(-x.body->get_basis().get_column(1).normalized()*(p.rpm>0?1:-1)*p.torque*p.load_fraction);
             if(!p.anchored&&p.kind=="propeller")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*std::clamp(p.rpm/120.,-5.,5.)*p.thrust);
             if(!p.anchored&&model_->state().terrain.mode==4){auto water=msl::app::sample_water(model_->state().terrain,p.position.x,p.position.y,p.position.z);if(water.present){double h=p.dimensions.y*p.scale;double submerged=std::clamp((water.height-p.position.y+h*.5)/std::max(.01,h),0.,1.);if(submerged>0){auto vel=x.body->get_linear_velocity();x.body->apply_central_force(Vector3((water.vx-vel.x)*p.mass*.8,p.dimensions.x*p.dimensions.y*p.dimensions.z*p.scale*p.scale*p.scale*model_->state().gravity*submerged*(p.kind=="float"?45.:8.)-vel.y*p.mass*submerged,(water.vz-vel.z)*p.mass*.8));}}}
             if(!p.anchored){auto wind=v(model_->state().wind);x.body->apply_central_force((wind-x.body->get_linear_velocity())*std::min(.1,p.mass*.02));}
@@ -860,10 +861,10 @@ public:
             if(x.display)x.display->set_text(String::num(p.kind=="gauge"?p.pressure:p.sensor_value,2));
             if(p.kind=="lamp"||p.kind=="led"){x.material->set_feature(BaseMaterial3D::FEATURE_EMISSION,p.power>.01);x.material->set_emission(Color(1,.83,.35));}
         }
-        for(auto& l:model_->runtime().links)force_link(l,dt);model_->report_loads();
+        for(auto& l:model_->runtime().links)force_link(l,dt);
         check_joint_strain();
         consume_impacts(dt);
-        specialized_tick(dt);geology_tick(dt);
+        specialized_tick(dt);model_->report_loads();geology_tick(dt);
         if(model_->state().terrain.mode==4&&model_->state().terrain.water.enabled){water_clock_+=dt;if(water_clock_>=.1){double elapsed=std::min(water_clock_,1.);water_clock_=0;if(!model_->water_step(elapsed)){toggle();message("Falha no passo de água; simulação pausada.");return;}refresh_water_mesh();}}
     }
     void toggle_explorer(){

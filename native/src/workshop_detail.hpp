@@ -14,4 +14,6 @@ inline int fluid_kind(std::string_view s){
 }
 inline bool vec_ok(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<=10000;}
 inline bool bounded(double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;}
+// Limit the legacy pressure/flow proposal by stored fluid and shared source budgets.
+void account_fluid(const std::vector<Part>& parts,const std::vector<int>& hose,const std::vector<size_t>& fp,const std::vector<int>& fids,std::vector<double>& result,double dt);
 }

@@ -103,10 +103,10 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i)if(load(p[i].kind)&&p[i].enabled&&!wires[i].empty()){
         std::vector<size_t> route;std::vector<bool> seen(n,false);if(!path(i,route,seen))continue;
         auto& q=p[i];auto& src=p[route.front()];double volts=src.kind=="battery"?src.voltage:std::clamp(std::abs(src.rpm)*src.voltage/120.,0.,48.);
-        double r=0;for(auto j:route){if(p[j].kind=="resistor")r+=p[j].resistance;if(p[j].kind=="diode")volts=std::max(0.,volts-.7);}
+        double source_voltage=volts;double r=0;for(auto j:route){if(p[j].kind=="resistor")r+=p[j].resistance;if(p[j].kind=="diode")volts=std::max(0.,volts-.7);}
         double amps=volts/(q.resistance+r)*(q.kind=="lamp"?1.:std::abs(command(q)));
         for(auto j:route)branch_current[j]+=amps;
-        loads.push_back({i,route.front(),std::move(route),volts,amps,volts*q.resistance/(q.resistance+r)});
+        loads.push_back({i,route.front(),std::move(route),source_voltage,amps,volts*q.resistance/(q.resistance+r)});
     }
     for(size_t i=0;i<n;++i)if(p[i].kind=="fuse"&&branch_current[i]>p[i].current_limit)p[i].enabled=false;
     auto live=[&](const WireLoad& l){return std::all_of(l.route.begin(),l.route.end(),[&](size_t i){return p[i].enabled;});};
@@ -116,7 +116,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(auto& l:loads)if(live(l)){
         auto& q=p[l.dest];auto& src=p[l.source];double scale=source_scale[l.source],amps=l.amps*scale;
         for(auto j:l.route)p[j].amps+=amps;
-        q.measured_voltage=l.load_voltage*scale;q.power=std::clamp(q.measured_voltage/12.,0.,4.);
+        src.measured_voltage=l.volts*scale;q.measured_voltage=l.load_voltage*scale;q.power=std::clamp(q.measured_voltage/12.,0.,4.);
         if(q.kind=="led")q.power*=std::clamp(command(q),0.,1.);
         if(src.kind=="battery")src.charge=std::max(0.,src.charge-l.volts*l.amps*dt*scale*scale);
     }
@@ -137,7 +137,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             else if(q.kind=="transistor")g=q.signal_in>=q.threshold?1/std::max(q.resistance,.02):1e-8;
             else if(one(q.kind,{"resistor","lamp"}))g=1/q.resistance;
             else if(q.kind=="diode"){gon=20;eon=.7;threshold=.7;}
-            else if(q.kind=="led"){gon=1/q.resistance;eon=2;threshold=2;}
+            else if(q.kind=="led"&&command(q)>0){gon=std::clamp(command(q),0.,1.)/q.resistance;eon=2;threshold=2;}
             else if(load(q.kind))g=std::max(std::abs(command(q)),.000001)/q.resistance;
         }
         if(!one(q.kind,{"diode","led"})){gon=g;eon=e;}
@@ -146,19 +146,27 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     if(!elements.empty()){
         if(initial.size()>32)return false;
         out.resize(initial.size()+2*elements.size());
-        for(size_t pass=0;pass<=elements.size();++pass){
+        for(size_t pass=0;pass<=elements.size()+13;++pass){
             if(msl_circuit_step(ctx_.get(),initial.data(),initial.size(),ends.data(),models.data(),elements.size(),out.data(),out.size())!=MSL_OK)return false;
             bool tripped=false;
             for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(q.kind!="fuse"||!q.enabled)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]);
                 double amps=std::abs(out[initial.size()+2*i]*(voltage-out[initial.size()+2*i+1]));if(amps>q.current_limit){q.enabled=false;models[i*5]=models[i*5+2]=1e-8;tripped=true;}}
-            if(!tripped)break;
+            // Restrict source EMF when the remaining stored joules cannot supply
+            // the proposed step. Re-solve the whole circuit after any restriction.
+            bool limited=false;
+            for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(q.kind!="battery"||!q.enabled||models[i*5+1]<=0)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]),emf=out[initial.size()+2*i+1];
+                double current=out[initial.size()+2*i]*(voltage-emf),needed=-current*emf*dt;
+                if(needed>q.charge+1e-9){double e=pass<12?models[i*5+1]*std::min(.99,std::sqrt(q.charge/needed)):0;
+                    models[i*5+1]=models[i*5+3]=e;if(e<=1e-9)models[i*5]=models[i*5+2]=1e-8;limited=true;}
+            }
+            if(!tripped&&!limited)break;
         }
         for(size_t i=0;i<non_ground.size();++i)p[non_ground[i]].node_voltage=p[non_ground[i]].measured_voltage=out[i];
         for(size_t i=0;i<elements.size();++i){
             auto& q=p[elements[i]];int a=ends[2*i],b=ends[2*i+1];double v=(a<0?0:out[a])-(b<0?0:out[b]);
             double current=out[initial.size()+2*i]*(v-out[initial.size()+2*i+1]);q.measured_voltage=v;q.amps=std::abs(current);
             if(q.kind=="capacitor"&&q.enabled)q.cap_voltage=std::clamp(v,-48.,48.);
-            else if(q.kind=="battery"&&q.enabled)q.charge=std::clamp(q.charge+current*q.voltage*dt,0.,q.capacity);
+            else if(q.kind=="battery"&&q.enabled)q.charge=std::clamp(q.charge+current*out[initial.size()+2*i+1]*dt,0.,q.capacity);
             else if(q.kind=="fuse"&&q.amps>q.current_limit)q.enabled=false;
             else if(load(q.kind)&&q.enabled)q.power=q.kind=="led"?std::clamp(std::max(0.,current)*q.resistance/10.,0.,1.):(q.amps>1e-5?std::clamp(std::abs(v)/12.,0.,4.):0.);
         }
@@ -173,6 +181,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     }
     if(!fp.empty()){
         fo.resize(fp.size()*3);if(msl_fluid_step(ctx_.get(),fi.data(),fv.data(),fp.size(),dt,fo.data(),fo.size())!=MSL_OK)return false;
+        if(state_.conserve_fluid)account_fluid(p,hose,fp,fids,fo,dt);
         for(size_t i=0;i<fp.size();++i){auto& q=p[fp[i]];q.pressure=fo[i*3];q.fluid_volume=fo[i*3+1];q.extension=fo[i*3+2];}
     }
     mechanical_.assign(n,msl_mech_node{});mechanical_out_.resize(n);

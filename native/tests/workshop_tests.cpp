@@ -17,7 +17,7 @@ int main(){
     CHECK(w.step(.016,controls));CHECK(std::abs(w.find(l)->amps-12./8.1)<.0001);
     w.clear();b=w.add("battery",{});int res=w.add("reservoir",{}),pump=w.add("pump",{}),valve=w.add("valve",{}),c=w.add("hydraulic",{}),block=w.add("block",{0,1,0});
     CHECK(w.connect(b,pump,"wire").empty());CHECK(w.connect(res,pump,"hose").empty());CHECK(w.connect(pump,valve,"hose").empty());CHECK(w.connect(valve,c,"hose").empty());CHECK(w.connect(c,block,"fluid_actuator").empty());
-    CHECK(w.step(.016,controls));CHECK(w.find(c)->pressure>0&&w.find(c)->extension>0);CHECK(w.find(res)->fluid_volume==2);
+    CHECK(w.step(.016,controls));CHECK(w.find(c)->pressure>0&&w.find(c)->extension>0);CHECK(std::abs(w.find(res)->fluid_volume+w.find(c)->extension*w.find(c)->area*1000-2)<1e-9);
     CHECK(std::abs(evaluate("a b + 2 /",{.4,.8},0).value-.6)<1e-9);
     CHECK(!evaluate("a +",{1},0).error.empty());
     w.clear();b=w.add("battery",{});m=w.add("motor",{});int lever=w.add("lever",{}),ctrl=w.add("controller",{}),display=w.add("display",{});
@@ -79,5 +79,17 @@ int main(){
     ChannelConfig channel;channel.low=-.25;channel.high=.75;channel.rest=.1;channel.value=.1;channel.invert=true;CHECK(channel_output(channel,1)==-.75);CHECK(channel_output(channel,-1)==.25);
     w.clear();b=w.add("battery",{});m=w.add("motor",{});w.find(m)->channel=1;w.runtime().panel[0]=channel;CHECK(w.connect(b,m,"wire").empty());controls[0]=1;CHECK(w.step(.016,controls));CHECK(std::abs(w.find(m)->rpm+90)<1e-8);
     auto no_snap=w.state();no_snap.snap_step=0;CHECK(w.replace(no_snap).empty());
+    // Bounded nodal energy and same-tick fuse re-solve.
+    w.clear();b=w.add("battery",{});la=w.add("lamp",{});pos=w.add("circuit_node",{});neg=w.add("ground",{});w.find(b)->charge=.05;
+    for(auto edge:std::vector<Link>{{b,pos,"terminal_p"},{b,neg,"terminal_n"},{la,pos,"terminal_p"},{la,neg,"terminal_n"}})CHECK(w.connect(edge.a,edge.b,edge.kind).empty());
+    CHECK(w.step(.1,controls));CHECK(w.find(la)->amps*w.find(la)->measured_voltage*.1<=.050001&&w.find(b)->charge<.000001);
+    // Closed hydraulic inventory: two cylinders share one reservoir.
+    w.clear();b=w.add("battery",{});res=w.add("reservoir",{});pump=w.add("pump",{});valve=w.add("valve",{});c=w.add("hydraulic",{});int c2=w.add("hydraulic",{});block=w.add("block",{0,1,0});int block2=w.add("block",{0,2,0});w.find(res)->fluid_volume=.01;
+    CHECK(w.connect(b,pump,"wire").empty());CHECK(w.connect(res,pump,"hose").empty());CHECK(w.connect(pump,valve,"hose").empty());CHECK(w.connect(valve,c,"hose").empty());CHECK(w.connect(valve,c2,"hose").empty());CHECK(w.connect(c,block,"fluid_actuator").empty());CHECK(w.connect(c2,block2,"fluid_actuator").empty());
+    for(int i=0;i<30;++i){CHECK(w.step(.1,controls));double total=w.find(res)->fluid_volume+w.find(c)->extension*w.find(c)->area*1000+w.find(c2)->extension*w.find(c2)->area*1000;CHECK(std::abs(total-.01)<1e-8);}
+    w.find(valve)->enabled=false;double extension=w.find(c)->extension;CHECK(w.step(.1,controls));CHECK(w.find(c)->extension==extension);
+    // Compressor cannot create more tank volume than its supply budget.
+    w.clear();b=w.add("battery",{});int comp=w.add("compressor",{}),tank1=w.add("air_tank",{}),tank2=w.add("air_tank",{});CHECK(w.connect(b,comp,"wire").empty());CHECK(w.connect(comp,tank1,"hose").empty());CHECK(w.connect(comp,tank2,"hose").empty());CHECK(w.step(.1,controls));
+    CHECK(w.find(tank1)->fluid_volume+w.find(tank2)->fluid_volume<=w.find(comp)->flow_limit*.1+1e-9);CHECK(w.find(tank1)->fluid_volume>0&&w.find(tank2)->fluid_volume>0);
     std::cout<<"WORKSHOP CORE PASS\n";
 }

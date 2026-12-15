@@ -74,6 +74,7 @@ struct State {
     Vec3 view_target{0,1,0},view_free{0,2,12};
     double view_fov=65,view_speed=6,view_sensitivity=1,view_yaw=.65,view_pitch=.65,view_distance=15;
     bool view_ortho=false;
+    bool conserve_fluid=true;
     bool surface_place=true,show_grid=true,show_links=true,show_flow=true,selective_terrain=false,water_enabled=false;
     int performance=0;
     TerrainState terrain;
