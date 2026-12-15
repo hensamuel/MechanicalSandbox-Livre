@@ -55,3 +55,15 @@ func surface_step(cells: PackedFloat64Array,edges: PackedInt32Array,sills: Packe
 	var result: PackedFloat64Array = backend.surface_step(cells,edges,sills,delta,workers)
 	participants = backend.last_participants()
 	return result
+
+func mechanical_step(indices: PackedInt32Array,values: PackedFloat64Array,workers: int) -> PackedFloat64Array:
+	participants = 0
+	if not available():
+		return PackedFloat64Array()
+	if backend==null:
+		backend = ClassDB.instantiate("MSLTerrain")
+	if backend==null or backend.abi_version()!=1 or not backend.has_method("mechanical_step"):
+		return PackedFloat64Array()
+	var result: PackedFloat64Array = backend.mechanical_step(indices,values,workers)
+	participants = backend.last_participants()
+	return result

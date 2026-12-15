@@ -2,6 +2,7 @@ extends SceneTree
 const Terrain = preload("res://src/terrain_batch.gd")
 const Native = preload("res://src/native_terrain.gd")
 const Valley = preload("res://src/open_valley.gd")
+const Workshop = preload("res://src/workshop.gd")
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -56,7 +57,6 @@ func run() -> void:
 		printerr("BRIDGE FAIL: vale não utilizou núcleo")
 		quit(5)
 		return
-	valley.native_terrain_enabled = false
 	# Direct batch on a new valley exercises fallback without changing saves.
 	var fallback := Valley.new()
 	root.add_child(fallback)
@@ -87,5 +87,33 @@ func run() -> void:
 				quit(8)
 				return
 	print("BRIDGE WATER: PASS — 20 passos equivalentes")
+	var world = Workshop.new()
+	root.add_child(world)
+	await process_frame
+	world.demo()
+	var net = world.network
+	var motor = world.parts[2]
+	motor.power = 1.0
+	motor.live_input = 1.0
+	var powered := {2:true}
+	var graph: Dictionary = net.topology()
+	net.native_enabled = false
+	net.solve_mechanical(world.parts,graph,powered)
+	var expected := {}
+	for id in world.parts:
+		expected[id] = Vector2(world.parts[id].rpm,world.parts[id].available_torque)
+	net.native_enabled = true
+	net.native_workers = 3
+	net.solve_mechanical(world.parts,graph,powered)
+	if net.mechanical_backend!="C++":
+		printerr("BRIDGE FAIL: transmissão sem núcleo")
+		quit(9)
+		return
+	for id in world.parts:
+		if not Vector2(world.parts[id].rpm,world.parts[id].available_torque).is_equal_approx(expected[id]):
+			printerr("BRIDGE FAIL: divergência mecânica ",id)
+			quit(10)
+			return
+	print("BRIDGE MECHANICAL: PASS")
 	print("BRIDGE RESULT: PASS")
 	quit()

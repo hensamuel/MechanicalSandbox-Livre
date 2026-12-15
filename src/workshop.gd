@@ -870,6 +870,8 @@ func _physics_process(delta: float) -> void:
 		update_sensors(delta)
 	paused_network_timer += delta
 	if running or paused_network_timer>=0.1:
+		network.native_enabled = terrain_native
+		network.native_workers = TerrainBatch.worker_count(cpu_profile,OS.get_processor_count(),OS.has_feature("mobile"))
 		network.solve(parts,running,delta,channels)
 		paused_network_timer = 0
 	if running:
@@ -2482,7 +2484,7 @@ func open_performance() -> void:
 	property_box.add_child(graphics_picker)
 	property_toggle("Simplificar terreno distante (LOD visual)",terrain_lod,set_terrain_lod)
 	if ClassDB.class_exists("MSLTerrain"):
-		property_toggle("Núcleo C++: terreno e água superficial (experimental)",terrain_native,set_native_terrain)
+		property_toggle("Núcleo C++: terreno, água e transmissão (experimental)",terrain_native,set_native_terrain)
 	var detail := Label.new()
 	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras, MSAA 2× e maior distância de folhagem."
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2763,6 +2765,7 @@ func refresh_diagnostics() -> void:
 				lines.append("Chuva: %.1f mm/min | entrada no último passo: %.2f L" % [rainfall_mm_min,valley.last_rain_added*1000])
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
+	lines.append("Transmissão: %s | participantes: %d" % [network.mechanical_backend,network.mechanical_participants])
 	lines.append("Reconstruções de topologia da rede: %d" % network.topology_rebuilds)
 	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
@@ -2792,6 +2795,7 @@ func set_terrain(value: int,removed = {},terrain_edits = {},voxel_edits = {},flo
 	camera.far = (500 if wide_valley else 300) if terrain_mode==4 else 120
 	if terrain_mode==4:
 		valley = OpenValley.new()
+		valley.native_terrain = network.native_solver
 		valley.worker_mode = cpu_profile
 		valley.native_terrain_enabled = terrain_native
 		valley.foliage_range = graphics_foliage_range()

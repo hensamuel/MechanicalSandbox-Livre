@@ -605,7 +605,7 @@ func apply_dimensions(value: Vector3) -> void:
 	for node in get_children():
 		if node is Node3D:
 			node.position = base_positions.get(node,Vector3.ZERO)*dimensions
-			if node != shape_node and not node in cargo_shapes:
+			if node != shape_node and (not node is CollisionShape3D or not cargo_shapes.has(node)):
 				node.scale = dimensions
 	for i in cargo_shapes.size():
 		var wall := BoxShape3D.new()

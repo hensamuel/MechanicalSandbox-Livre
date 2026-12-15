@@ -18,6 +18,7 @@ protected:
     static void _bind_methods(){
         ClassDB::bind_method(D_METHOD("generate_batch","keys","edit_coords","edit_values","workers"), &MSLTerrain::generate_batch);
         ClassDB::bind_method(D_METHOD("surface_step","cells","edges","sills","delta","workers"), &MSLTerrain::surface_step);
+        ClassDB::bind_method(D_METHOD("mechanical_step","indices","values","workers"), &MSLTerrain::mechanical_step);
         ClassDB::bind_method(D_METHOD("last_participants"), &MSLTerrain::last_participants);
         ClassDB::bind_method(D_METHOD("abi_version"), &MSLTerrain::abi_version);
     }
@@ -47,6 +48,30 @@ public:
         auto* data=result.ptrw();
         for(size_t i=0;i<output.size();++i){
             data[i*4]=output[i].depth;data[i*4+1]=output[i].vx;data[i*4+2]=output[i].vz;data[i*4+3]=output[i].first_edge;
+        }
+        return result;
+    }
+    PackedFloat64Array mechanical_step(const PackedInt32Array& indices,const PackedFloat64Array& values,int workers){
+        participants_=0;
+        if(indices.size()%5||values.size()%9||indices.size()/5!=values.size()/9||
+           indices.size()/5>MSL_MAX_MECH_NODES||workers<1||workers>32)return {};
+        if(!ctx_||int(msl_workers(ctx_))!=workers){msl_destroy(ctx_);ctx_=msl_create(uint32_t(workers));}
+        if(!ctx_)return {};
+        std::vector<msl_mech_node> nodes;nodes.reserve(indices.size()/5);
+        for(int64_t i=0;i<indices.size()/5;++i){
+            const auto j=i*5,k=i*9;
+            if(indices[j+3]<0||indices[j+4]<1)return {};
+            nodes.push_back({indices[j],indices[j+1],indices[j+2],uint32_t(indices[j+3]),uint32_t(indices[j+4]),
+                values[k],values[k+1],values[k+2],values[k+3],values[k+4],values[k+5],values[k+6],values[k+7],values[k+8]});
+        }
+        std::vector<msl_mech_result> output(nodes.size());
+        if(msl_mechanical_step(ctx_,nodes.data(),nodes.size(),output.data(),output.size())!=MSL_OK)return {};
+        participants_=int(msl_last_participants(ctx_));
+        PackedFloat64Array result;result.resize(output.size()*4);
+        auto* data=result.ptrw();
+        for(size_t i=0;i<output.size();++i){
+            data[i*4]=output[i].rpm;data[i*4+1]=output[i].torque;
+            data[i*4+2]=output[i].sun_rpm;data[i*4+3]=output[i].ring_rpm;
         }
         return result;
     }

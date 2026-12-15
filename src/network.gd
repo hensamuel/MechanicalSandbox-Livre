@@ -13,6 +13,11 @@ var segmented_active := {}
 var topology_signature: Array = []
 var topology_cache := {}
 var topology_rebuilds := 0
+var native_solver = preload("res://src/native_terrain.gd").new()
+var native_enabled := false
+var native_workers := 1
+var mechanical_backend := "GDScript"
+var mechanical_participants := 0
 
 func topology() -> Dictionary:
 	# Ignore mutable length/joint/rope values; only endpoints and kind define connectivity.
@@ -320,6 +325,8 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 	return -1
 
 func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels: Array = [0.0,0.0,0.0,0.0]) -> void:
+	mechanical_backend = "GDScript"
+	mechanical_participants = 0
 	var graph := topology()
 	var terminals: Dictionary = graph.terminals
 	var incoming: Dictionary = graph.incoming
@@ -417,13 +424,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	Fluids.solve(parts,links,delta,running)
 	for part in parts.values():
 		part.delivered_torque = 0.0
-	var memo := {}
-	for id in parts:
-		parts[id].rpm = speed(id, parts, incoming, powered, memo, ring_inputs, diff_outputs)
-	var branch_count: Dictionary = graph.branches
-	var torque_memo := {}
-	for id in parts:
-		parts[id].available_torque = torque_budget(id,parts,incoming,ring_inputs,branch_count,torque_memo)
+	solve_mechanical(parts,graph,powered)
 	for part in parts.values():
 		if part.kind in ["rack","crank"]:
 			part.mechanism_phase = fposmod(part.mechanism_phase+part.rpm*TAU/60.0*delta,TAU)
@@ -526,6 +527,99 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 					a.apply_central_force(force)
 				if not b.freeze:
 					b.apply_central_force(-force)
+
+# Snapshot and apply on the scene thread. Native workers only receive numbers.
+func solve_mechanical(parts: Dictionary,graph: Dictionary,powered: Dictionary) -> void:
+	mechanical_backend = "GDScript"
+	mechanical_participants = 0
+	var incoming: Dictionary = graph.incoming
+	var ring_inputs: Dictionary = graph.ring_inputs
+	var diff_outputs: Dictionary = graph.diff_outputs
+	var branch_count: Dictionary = graph.branches
+	if native_enabled and native_mechanical(parts,incoming,ring_inputs,diff_outputs,branch_count,powered):
+		mechanical_backend = "C++"
+		mechanical_participants = native_solver.participants
+		return
+	var memo := {}
+	for id in parts:
+		parts[id].rpm = speed(id,parts,incoming,powered,memo,ring_inputs,diff_outputs)
+	var torque_memo := {}
+	for id in parts:
+		parts[id].available_torque = torque_budget(id,parts,incoming,ring_inputs,branch_count,torque_memo)
+
+func native_mechanical(parts: Dictionary,incoming: Dictionary,ring_inputs: Dictionary,diff_outputs: Dictionary,branches: Dictionary,powered: Dictionary) -> bool:
+	if parts.is_empty() or not native_solver.available():
+		return false
+	var ids := parts.keys()
+	var index := {}
+	for i in ids.size():
+		index[ids[i]] = i
+	var indices := PackedInt32Array()
+	var values := PackedFloat64Array()
+	for id in ids:
+		var part = parts[id]
+		var edge: Dictionary = incoming.get(id,{})
+		var ring: Dictionary = ring_inputs.get(id,{})
+		var parent_index: int = index.get(edge.get("a",-1),-1)
+		var ring_index: int = index.get(ring.get("a",-1),-1)
+		if (not edge.is_empty() and parent_index<0) or (not ring.is_empty() and ring_index<0):
+			return false
+		var flags := 0
+		var base := 0.0
+		var torque := 0.0
+		if part.kind=="motor":
+			if powered.has(id):
+				base = part.target_rpm*part.live_input*part.power*part.speed_factor
+				# A motor's powered RPM takes precedence over an input.
+				if parent_index>=0:
+					return false
+			if part.enabled:
+				flags |= 1
+				torque = part.motor_torque*clampf(part.power,0,4)*absf(part.live_input)
+		if part.kind=="planetary":
+			flags |= 2
+		if part.kind=="flywheel":
+			flags |= 4
+		var ratio := 1.0
+		var diff_sign := 0
+		if parent_index>=0:
+			var source = parts[edge.a]
+			if edge.kind in ["diff_left","diff_right"]:
+				diff_sign = 1 if edge.kind=="diff_left" else -1
+			if edge.kind in ["gear","belt","cross_belt","chain"] and source.kind in ["gear","sprocket","pulley"] and part.kind in ["gear","sprocket","pulley"]:
+				ratio *= source.pitch_radius()/maxf(part.pitch_radius(),0.01)
+			if edge.kind in ["gear","cross_belt","bevel_drive"]:
+				ratio *= -1.0
+			if edge.kind=="bevel_drive":
+				ratio *= float(source.teeth)*source.scale_factor/maxf(1.0,float(part.teeth)*part.scale_factor)
+			if edge.kind=="worm_drive":
+				ratio *= float(source.worm_starts)/maxf(1.0,float(part.teeth))
+			if part.kind=="gearbox":
+				ratio *= part.gear_ratio
+			if part.kind=="brake":
+				ratio *= 1.0-clampf(absf(part.live_input),0,1)
+			if part.kind=="clutch" and (not part.enabled or absf(part.live_input)<0.1):
+				ratio = 0.0
+		var wheel_delta := 0.0
+		var ports: Dictionary = diff_outputs.get(id,{})
+		if ports.has("diff_left") and ports.has("diff_right"):
+			var left = parts[ports.diff_left]
+			var right = parts[ports.diff_right]
+			if left.kind=="wheel" and right.kind=="wheel" and not left.freeze and not right.freeze:
+				wheel_delta = left.angular_velocity.dot(left.global_basis.z)*60.0/TAU-right.angular_velocity.dot(right.global_basis.z)*60.0/TAU
+		indices.append_array(PackedInt32Array([parent_index,ring_index,diff_sign,flags,maxi(1,int(branches.get(id,1)))]))
+		values.append_array(PackedFloat64Array([base,ratio,part.previous_rpm,part.sun_teeth,part.ring_teeth,part.diff_bias,wheel_delta,torque,part.mechanical_efficiency]))
+	var result: PackedFloat64Array = native_solver.mechanical_step(indices,values,native_workers)
+	if result.size()!=ids.size()*4:
+		return false
+	for i in ids.size():
+		var part = parts[ids[i]]
+		part.rpm = result[i*4]
+		part.available_torque = result[i*4+1]
+		if part.kind=="planetary":
+			part.sun_rpm = result[i*4+2]
+			part.ring_rpm = result[i*4+3]
+	return true
 
 func speed(id: int, parts: Dictionary, incoming: Dictionary, powered: Dictionary, memo: Dictionary, ring_inputs: Dictionary = {}, diff_outputs: Dictionary = {}) -> float:
 	if memo.has(id):

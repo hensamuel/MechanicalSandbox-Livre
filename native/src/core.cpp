@@ -118,3 +118,83 @@ int msl_surface_step(msl_context* ctx,const msl_water_cell* cells,size_t n,
         return MSL_OK;
     }catch(...){return MSL_ERROR;}
 }
+
+int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
+    msl_mech_result* out,size_t cap){
+    if(!ctx||n>MSL_MAX_MECH_NODES||cap<n||(n&&(!nodes||!out)))return MSL_INVALID;
+    try{
+        std::lock_guard lock(ctx->api);
+        std::vector<uint32_t> parent(n), degree(n,0);
+        std::iota(parent.begin(),parent.end(),0u);
+        auto root=[&](uint32_t i){
+            while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}
+            return i;
+        };
+        std::vector<std::vector<uint32_t>> children(n);
+        for(uint32_t i=0;i<n;++i){
+            const auto& v=nodes[i];
+            if(v.flags>7||v.diff_sign < -1||v.diff_sign>1||!v.branches||
+                !std::isfinite(v.base_rpm)||!std::isfinite(v.ratio)||!std::isfinite(v.previous_rpm)||
+                !std::isfinite(v.sun_teeth)||!std::isfinite(v.ring_teeth)||
+                !std::isfinite(v.diff_bias)||!std::isfinite(v.wheel_delta)||
+                !std::isfinite(v.motor_torque)||!std::isfinite(v.efficiency)||
+                ((v.flags&MSL_MECH_PLANETARY)&&(v.sun_teeth<=0||v.ring_teeth<=0)))return MSL_INVALID;
+            for(int32_t p:{v.parent,v.ring}){
+                if(p < -1 || (p>=0 && (size_t(p)>=n||uint32_t(p)==i)))return MSL_INVALID;
+                if(p<0)continue;
+                children[size_t(p)].push_back(i);++degree[i];
+                auto a=root(i),b=root(uint32_t(p));if(a!=b)parent[b]=a;
+            }
+        }
+        // Kahn order eliminates recursive depth and catches malformed cycles.
+        std::vector<uint32_t> order;order.reserve(n);
+        for(uint32_t i=0;i<n;++i)if(!degree[i])order.push_back(i);
+        for(size_t k=0;k<order.size();++k)
+            for(auto c:children[order[k]])if(--degree[c]==0)order.push_back(c);
+        if(order.size()!=n)return MSL_INVALID;
+        std::vector<std::vector<uint32_t>> islands;
+        std::vector<int32_t> index(n,-1);
+        for(auto i:order){
+            auto r=root(i);
+            if(index[r]<0){index[r]=int32_t(islands.size());islands.emplace_back();}
+            islands[size_t(index[r])].push_back(i);
+        }
+        std::vector<msl_mech_result> result(n);
+        ctx->pool.run(islands.size(),[&](size_t k){
+            for(auto i:islands[k]){
+                const auto& v=nodes[i];auto& r=result[i];
+                double speed=v.base_rpm;
+                if(v.parent>=0){
+                    const auto& source=nodes[v.parent];
+                    speed=result[v.parent].rpm;
+                    if(v.diff_sign){
+                        double bias=std::clamp(source.diff_bias,-1.,1.);
+                        bias=std::clamp(bias+source.wheel_delta/std::max(std::abs(speed)*2.,1.)*.5,-1.,1.);
+                        speed+=v.diff_sign*std::abs(speed)*bias;
+                    }
+                    speed*=v.ratio;
+                }
+                if(v.flags&MSL_MECH_PLANETARY){
+                    r.sun_rpm=speed;r.ring_rpm=v.ring>=0?result[v.ring].rpm:0.;
+                    speed=(r.sun_rpm*v.sun_teeth+r.ring_rpm*v.ring_teeth)/(v.sun_teeth+v.ring_teeth);
+                }
+                if(v.flags&MSL_MECH_FLYWHEEL)
+                    speed=v.previous_rpm+std::clamp(speed-v.previous_rpm,-1.67,1.67);
+                r.rpm=speed;
+                double torque=0.;
+                if((v.flags&MSL_MECH_MOTOR)&&std::abs(speed)>.001)torque=v.motor_torque;
+                else if(std::abs(speed)>.001){
+                    double watts=0.;
+                    for(int32_t p:{v.parent,v.ring})if(p>=0)
+                        watts+=result[p].torque*std::abs(result[p].rpm)/nodes[p].branches;
+                    torque=watts/std::abs(speed)*v.efficiency;
+                }
+                r.torque=std::clamp(torque,0.,1500.);
+            }
+        });
+        for(const auto& r:result)
+            if(!std::isfinite(r.rpm)||!std::isfinite(r.torque)||!std::isfinite(r.sun_rpm)||!std::isfinite(r.ring_rpm))return MSL_INVALID;
+        if(n)std::copy(result.begin(),result.end(),out);
+        return MSL_OK;
+    }catch(...){return MSL_ERROR;}
+}

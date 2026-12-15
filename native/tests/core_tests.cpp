@@ -56,6 +56,30 @@ int main(){
     CHECK(std::abs(wa[0].depth+wa[1].depth-2)<1e-12);
     CHECK(wa[2].depth>0&&wa[3].depth==0&&wa[2].vz<0);
     CHECK(msl_surface_step(a,wc.data(),wc.size(),we.data(),we.size(),2,wa.data(),wa.size())==MSL_INVALID);
+    // Four independent transmissions: motor, reversed ratio, branching and planetary.
+    std::vector<msl_mech_node> mn;
+    for(int k=0;k<4;++k){
+        int p=k*6;
+        mn.insert(mn.end(),{
+            {-1,-1,0,MSL_MECH_MOTOR,2,120,1,0,12,24,0,0,60,1},
+            {p,-1,0,0,1,0,-.5,0,12,24,0,0,0,.9},
+            {p,-1,0,0,1,0,1,0,12,24,0,0,0,1},
+            {p+1,p+2,0,MSL_MECH_PLANETARY,1,0,1,0,12,24,0,0,0,1},
+            {p+3,-1,0,MSL_MECH_FLYWHEEL,1,0,1,0,12,24,0,0,0,1},
+            {-1,-1,0,0,1,0,1,0,12,24,0,0,0,1}});
+    }
+    std::vector<msl_mech_result> ma(mn.size()),mb(mn.size());
+    CHECK(msl_mechanical_step(a,mn.data(),mn.size(),ma.data(),ma.size())==MSL_OK);
+    CHECK(msl_mechanical_step(b,mn.data(),mn.size(),mb.data(),mb.size())==MSL_OK);
+    for(size_t i=0;i<ma.size();++i)
+        CHECK(ma[i].rpm==mb[i].rpm&&ma[i].torque==mb[i].torque&&ma[i].sun_rpm==mb[i].sun_rpm&&ma[i].ring_rpm==mb[i].ring_rpm);
+    CHECK(ma[0].rpm==120&&ma[0].torque==60);
+    CHECK(ma[1].rpm==-60&&std::abs(ma[1].torque-54)<1e-9);
+    CHECK(ma[3].rpm==60&&ma[3].sun_rpm==-60&&ma[3].ring_rpm==120);
+    CHECK(ma[4].rpm==1.67);
+    mn[0].parent=4;
+    CHECK(msl_mechanical_step(b,mn.data(),mn.size(),mb.data(),mb.size())==MSL_INVALID);
+    CHECK(mb[0].rpm==120);
     msl_destroy(a);msl_destroy(b);
     std::cout<<"TEST RESULT: PASS\n";
 }

@@ -59,6 +59,22 @@ MSL_API int msl_surface_step(msl_context* ctx, const msl_water_cell* cells, size
     const msl_water_edge* edges, size_t edge_count, double delta,
     msl_water_result* output, size_t capacity);
 
+/* Mechanical graph: indices refer to nodes in this batch, -1 means no input.
+   Ratio contains the link/target transmission factors. Differential feedback
+   is sampled on the caller thread; planetary and flywheel retain their rules.
+   Output is committed only on success. Cycles or invalid values are rejected. */
+enum { MSL_MECH_MOTOR=1, MSL_MECH_PLANETARY=2, MSL_MECH_FLYWHEEL=4,
+       MSL_MAX_MECH_NODES=4096 };
+typedef struct {
+    int32_t parent, ring, diff_sign;
+    uint32_t flags, branches;
+    double base_rpm, ratio, previous_rpm, sun_teeth, ring_teeth;
+    double diff_bias, wheel_delta, motor_torque, efficiency;
+} msl_mech_node;
+typedef struct { double rpm, torque, sun_rpm, ring_rpm; } msl_mech_result;
+MSL_API int msl_mechanical_step(msl_context* ctx, const msl_mech_node* nodes,
+    size_t count, msl_mech_result* output, size_t capacity);
+
 #ifdef __cplusplus
 }
 #endif
