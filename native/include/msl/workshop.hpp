@@ -43,6 +43,7 @@ struct Part {
     double inductance=.2,inductor_current=0,pid_ki=.1,pid_kd=.02,pid_integral=0,pid_previous=0;
     bool pid_initialized=false;
     double ratio_min=.25,ratio_max=3,bore=0;
+    double hydraulic_displacement=.025;
     double fuel_energy=0,fuel_capacity=300000,thermal_efficiency=.3,rotor_pitch=1;
     double wheelbase=2.5,track_width=1.5,steer_angle=35,tire_grip=1;
     bool steer_left=true;

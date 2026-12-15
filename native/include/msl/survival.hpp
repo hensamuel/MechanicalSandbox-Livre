@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <functional>
 namespace msl::app {
 enum class Item:int { wood,stone,ore,copper,iron,coal,seed,wheat,berry,meat,bread,coin,pickaxe,axe,hoe,sand,clay,glass,brick,steel,copper_wire,egg,milk,wool,leather,cooked_meat,iron_sword,iron_armor,count };
 constexpr int item_count=int(Item::count);
@@ -14,7 +15,7 @@ inline constexpr std::array<std::pair<const char*,bool Rules::*>,26> rule_fields
 enum class EntityKind:int { tree,bush,rock,ore,cow,sheep,chicken,wolf,villager,crop,house,market,well,chest,sand_deposit,clay_deposit,death_cache,ruin,boar,night_stalker };
 struct WorldEntity {int id=0;EntityKind kind=EntityKind::tree;double x=0,z=0,hp=1,growth=0;bool removed=false;int stock=12;double cooldown=0;bool tamed=false;Inventory stored{};bool merchant_initialized=false;double produce_cooldown=0;};
 struct Waypoint {std::string name;double x=0,y=0,z=0;};
-struct Life {bool enabled=false,survival=false,initialized=false;Rules rules;Inventory items{};std::array<int,3> tool_health{100,100,100};std::array<int,8> hotbar{int(Item::pickaxe),int(Item::axe),int(Item::hoe),int(Item::berry),int(Item::bread),int(Item::meat),int(Item::wood),int(Item::stone)};int hotbar_selected=0;bool sword_equipped=false,armor_equipped=false;double attack_cooldown=0;double entity_clock=0;double temperature=22;double health=20,food=20,stamina=20,oxygen=20,age=0,px=0,py=2,pz=0,spawn_x=0,spawn_z=0;int deaths=0,next_id=1000001,technology=0;int64_t gathered=0,crafted=0,explored=0,defeated=0;std::map<int,WorldEntity> entities;std::set<SectorKey> generated;std::vector<Waypoint> waypoints;int active_waypoint=-1;};
+struct Life {bool enabled=false,survival=false,initialized=false;Rules rules;Inventory items{};std::array<int,3> tool_health{100,100,100};std::array<int,8> hotbar{int(Item::pickaxe),int(Item::axe),int(Item::hoe),int(Item::berry),int(Item::bread),int(Item::meat),int(Item::wood),int(Item::stone)};int hotbar_selected=0;bool sword_equipped=false,armor_equipped=false;double attack_cooldown=0;double entity_clock=0;double temperature=22;double health=20,food=20,stamina=20,oxygen=20,age=0,px=0,py=2,pz=0,spawn_x=0,spawn_z=0;int deaths=0,next_id=1000001,technology=0;int64_t gathered=0,crafted=0,explored=0,defeated=0;std::map<int,WorldEntity> entities;std::set<SectorKey> generated;std::vector<Waypoint> waypoints;int active_waypoint=-1;struct RouteCache{SectorKey goal{};std::vector<SectorKey> steps;double expires=0;};std::map<int,RouteCache> npc_routes;};
 struct Recipe {std::string_view name;Item output;int amount;Inventory cost;};
 enum class Biome:int { meadow,forest,rocky,wetland,desert,tundra,mountain };
 struct ClimateSample {double temperature=22,moisture=.5;int season=0,weather=0;double wind_x=0,wind_z=0;};
@@ -47,6 +48,7 @@ std::string research(Life&);
 std::string_view recipe_station(size_t);
 std::string_view profession_name(const WorldEntity&);
 bool hostile(EntityKind);
+std::vector<SectorKey> local_route(SectorKey start,SectorKey goal,const std::function<bool(SectorKey,SectorKey)>& passable,size_t budget=256);
 std::string eat(Life&,Item);
 std::string equip(Life&,Item);
 std::string collect_animal_product(Life&,int id);

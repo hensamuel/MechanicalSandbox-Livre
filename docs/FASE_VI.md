@@ -63,3 +63,6 @@ Inventário em grade de 28 tipos de item, seleção e ações de consumo/equipam
 
 ## Incremento 16 — Física compartilhada
 Protocolo 2: snapshots em alterações de topologia/edição, poses em lotes de até 4096 peças a 10 Hz com descarte quando há fila de envio, interpolação no convidado e simulação no servidor dedicado por opção. Teste de loopback TCP no smoke test (autenticação, snapshot e edição). Não é lockstep; somente host calcula física. Sobrevivência multiplayer permanece pendente.
+
+## Incremento 17 — Hidráulica e navegação local
+Motor hidráulico com retorno obrigatório ao reservatório de origem, cilindrada configurável, torque proporcional a pressão e RPM à vazão. Reserva uma fração da vazão da bomba junto aos atuadores, retorno sem perda líquida de óleo e perdas aproximadas de linha. Catálogo 139; modelo v15. Não é simulação de duas câmaras independentes nem inclui acumulador hidráulico. Navegação local A* de moradores, lobos domesticados e inimigos com objetivo, cache temporário e orçamento de oito buscas por passo de entidades; evita água, declives e obstáculos conhecidos. Não há navmesh global nem navegação em construções de múltiplos pisos.

@@ -109,6 +109,7 @@ const std::vector<PartSpec>& catalog(){
         {"custom_block","Peça estrutural paramétrica",{1,1,1},2,0x8299ac,false},
         {"directional_valve","Válvula proporcional",{.65,.4,.5},.6,0xceb68b,false},
         {"double_cylinder","Cilindro de retorno explícito",{.4,1.3,.4},1.8,0x95adb9,false},
+        {"hydraulic_motor","Motor hidráulico",{.7,.5,.7},2.5,0x7c9ba6,true},
         {"steering_controller","Controlador de direção Ackermann",{.65,.3,.5},.4,0x8f84ac,false},
         {"traction_tire","Roda com aderência lateral",{1,1,.35},1.2,0x414754,true},
         {"oscilloscope","Osciloscópio de sinal",{.85,.45,.3},.6,0x364451,false},

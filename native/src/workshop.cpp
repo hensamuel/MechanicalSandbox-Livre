@@ -93,6 +93,7 @@ int Workshop::add(std::string_view kind,Vec3 position){
     if(kind=="rubble")p.anchored=false;
     if(kind=="gyro_sensor")p.gain=180;
     if(kind=="air_tank")p.fluid_volume=0;
+    if(kind=="hydraulic_motor"){p.fluid_volume=0;p.efficiency=.85;}
     state_.parts.push_back(p);topology_.valid=false;return p.id;
 }
 bool Workshop::erase(int id){
@@ -135,7 +136,7 @@ std::string Workshop::validate(const State& s){
            !bounded(p.torque_limit,0,1500)||!bounded(p.efficiency,0,1)||!bounded(p.gear_ratio,-100,100)||
            !bounded(p.thrust,0,250)||!bounded(p.pressure_limit,10,2000)||!bounded(p.flow_limit,.01,2)||
            !bounded(p.fluid_capacity,.1,20)||!bounded(p.fluid_volume,0,p.fluid_capacity)||!bounded(p.stroke,.05,2)||
-           !bounded(p.area,.0001,.01)||!bounded(p.extension,0,p.stroke)||!bounded(p.diff_bias,-1,1)||
+           !bounded(p.area,.0001,.01)||!bounded(p.hydraulic_displacement,.001,1)||!bounded(p.extension,0,p.stroke)||!bounded(p.diff_bias,-1,1)||
            p.teeth<4||p.teeth>128||p.sun_teeth<1||p.ring_teeth<1||p.channel<0||p.channel>8||
            !bounded(p.period,.05,60)||!bounded(p.duty,0,1)||!bounded(p.threshold,-1,1)||!bounded(p.gain,-1000,1000)||!bounded(p.bias,-1,1)||
            !bounded(p.control_min,-1,1)||!bounded(p.control_max,p.control_min,1)||!bounded(p.control_rest,p.control_min,p.control_max)||
@@ -160,7 +161,7 @@ std::string Workshop::validate(const State& s){
         auto port=[&](int id,std::string_view name){return ports.insert(std::to_string(id)+":"+std::string(name)).second;};
         if(!unique.insert(std::to_string(l.a)+":"+std::to_string(l.b)+":"+l.kind).second)return "Conexão duplicada.";
         if(drive(k)){
-            if(!spec(a->kind)->rotor||!spec(b->kind)->rotor||one(b->kind,{"motor","stepper_motor","brushless_motor","combustion_engine"}))return "Transmissão incompatível.";
+            if(!spec(a->kind)->rotor||!spec(b->kind)->rotor||one(b->kind,{"motor","stepper_motor","brushless_motor","combustion_engine","hydraulic_motor"}))return "Transmissão incompatível.";
             if(k=="planet_ring"&&b->kind!="planetary")return "Coroa requer planetária.";
             if(one(k,{"diff_left","diff_right"})&&(a->kind!="differential"||!port(l.a,k)))return "Saída diferencial inválida.";
             if(k=="gear"&&(!one(a->kind,{"gear","sprocket","helical_gear"})||!one(b->kind,{"gear","sprocket","helical_gear"})))return "Escolha duas engrenagens.";
@@ -176,7 +177,7 @@ std::string Workshop::validate(const State& s){
             terminal.insert(l.a);circuit_nodes.insert(l.b);if(circuit_nodes.size()>65536)return "Orçamento de nós elétricos excedido.";
         }else if(k=="hose"){
             bool compatible=(a->kind=="reservoir"&&b->kind=="pump")||
-                (one(a->kind,{"pump","compressor","air_tank","valve","directional_valve"})&&one(b->kind,{"air_tank","valve","directional_valve","hydraulic","double_cylinder","pneumatic","gauge"}));
+                (one(a->kind,{"pump","compressor","air_tank","valve","directional_valve"})&&one(b->kind,{"air_tank","valve","directional_valve","hydraulic","double_cylinder","pneumatic","gauge","hydraulic_motor"}));
             if(!compatible||a->air!=b->air||!port(l.b,"hose"))return "Mangueira incompatível.";
             graphs[2][l.a].push_back(l.b);
         }else if(k=="charge_target"){
@@ -186,12 +187,12 @@ std::string Workshop::validate(const State& s){
         }else if(k=="fuel_line"){
             if(a->kind!="fuel_tank"||b->kind!="combustion_engine"||!port(l.b,k))return "Conexão de combustível inválida.";
         }else if(k=="fluid_return"){
-            if(a->kind!="double_cylinder"||b->kind!="reservoir"||a->air||b->air||!port(l.a,k))return "Retorno hidráulico incompatível.";
+            if(!one(a->kind,{"double_cylinder","hydraulic_motor"})||b->kind!="reservoir"||a->air||b->air||!port(l.a,k))return "Retorno hidráulico incompatível.";
         }else if(k=="fluid_actuator"){
             if(!one(a->kind,{"hydraulic","double_cylinder","pneumatic"})||!port(l.a,k))return "Haste incompatível.";
         }else if(k=="signal"){
             bool from=spec(a->kind)->rotor||((b->kind=="current_sensor"||b->kind=="voltage_sensor")&&component(a->kind))||one(a->kind,{"battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor","sensor","water_sensor","servo","piston","logic_memory","multiplexer","current_sensor","voltage_sensor","pid_controller","regulated_supply","inductor","double_cylinder","steering_controller","signal_delay","rail_occupancy_sensor","fuel_tank","solar_panel","wind_turbine","dc_converter","battery_charger"});
-            bool to=one(b->kind,{"display","meter","voltmeter","torque_meter","logic","relay","motor","thruster","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","servo","piston","gripper","water_pump","stepper_motor","logic_memory","multiplexer","current_sensor","voltage_sensor","brushless_motor","pid_controller","variable_gearbox","progressive_clutch","directional_valve","double_cylinder","steering_controller","oscilloscope","signal_delay","combustion_engine","variable_propeller","rail_segment"});
+            bool to=one(b->kind,{"display","meter","voltmeter","torque_meter","logic","relay","motor","thruster","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","servo","piston","gripper","water_pump","stepper_motor","logic_memory","multiplexer","current_sensor","voltage_sensor","brushless_motor","pid_controller","variable_gearbox","progressive_clutch","directional_valve","double_cylinder","steering_controller","oscilloscope","signal_delay","combustion_engine","variable_propeller","rail_segment","hydraulic_motor"});
             if(!from||!to||((b->kind=="current_sensor"||b->kind=="voltage_sensor")&&!component(a->kind)))return "Porta de sinal incompatível.";
             int count=++signal_count[l.b];if((b->kind=="controller"&&count>4)||(one(b->kind,{"logic_memory","pid_controller"})&&count>2)||(b->kind=="multiplexer"&&count>3)||(!one(b->kind,{"logic","signal_math","controller","logic_memory","multiplexer","pid_controller"})&&count>1))return "Entradas de sinal ocupadas.";
             if(b->kind!="signal_delay")graphs[3][l.a].push_back(l.b);

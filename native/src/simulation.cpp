@@ -142,7 +142,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(q.kind=="logic_memory"){auto& in=inputs[i];bool high=in.size()==2&&logic(in[1])>.5;if(q.enabled&&high&&!q.memory_clock)q.memory_value=logic(in[0]);q.memory_clock=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","combustion_engine","variable_propeller","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo","piston","gripper","water_pump","rail_segment"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","combustion_engine","variable_propeller","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo","piston","gripper","water_pump","rail_segment","hydraulic_motor"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // Renewable sources have a fresh energy budget each tick, not hidden storage.
     double sunlight=state_.terrain.mode==4?std::clamp(std::sin((state_.hour-6)*.2617993878),0.,1.):1.;
@@ -252,7 +252,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i)if(fluid_kind(p[i].kind)>=0){fids[i]=int(fp.size());fp.push_back(i);}
     for(auto i:fp){
         auto& q=p[i];int flags=q.enabled?1:0;
-        if(q.kind=="double_cylinder"){int root=hose[i];for(size_t hop=0;root>=0&&hop<n&&p[root].kind!="reservoir";++hop)root=hose[root];if(root<0||root!=topology_.return_port[i])flags=0;}
+        if(one(q.kind,{"double_cylinder","hydraulic_motor"})){int root=hose[i];for(size_t hop=0;root>=0&&hop<n&&p[root].kind!="reservoir";++hop)root=hose[root];if(root<0||root!=topology_.return_port[i])flags=0;}
+        if(q.kind=="hydraulic_motor"&&(flags&1)&&std::abs(command(q))>.001)flags|=2;
         if(actuator[i]>=0&&(flags&1)){flags|=2;auto d=p[actuator[i]].position;double dx=d.x-q.position.x,dy=d.y-q.position.y,dz=d.z-q.position.z;if(dx*dx+dy*dy+dz*dz>=1e-6)flags|=4;}
         fi.insert(fi.end(),{hose[i]<0?-1:fids[hose[i]],fluid_kind(q.kind),flags});
         fv.insert(fv.end(),{q.fluid_volume,q.fluid_capacity,q.pressure,q.pressure_limit,q.flow_limit,q.power,command(q),q.extension,q.stroke,q.area});
@@ -261,6 +262,14 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         fo.resize(fp.size()*3);if(msl_fluid_step(ctx_.get(),fi.data(),fv.data(),fp.size(),dt,fo.data(),fo.size())!=MSL_OK)return false;
         step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));if(state_.conserve_fluid)account_fluid(p,hose,fp,fids,fo,dt);
         for(size_t i=0;i<fp.size();++i){auto& q=p[fp[i]];q.pressure=fo[i*3];q.fluid_volume=fo[i*3+1];q.extension=fo[i*3+2];}
+    }
+    // Oil motors reserve a share of pump flow alongside actuators. Their explicit
+    // return routes send the same oil to the original reservoir.
+    std::vector<double> hydraulic_flow(n,0),hydraulic_torque(n,0);
+    if(std::any_of(fp.begin(),fp.end(),[&](size_t i){return p[i].kind=="hydraulic_motor";})){
+        std::vector<int> root_pump(n,-1),demand(n,0);std::vector<double> line_flow(n,0),line_loss(n,0);
+        for(size_t i:fp)if(fi[size_t(fids[i])*3+2]&2){int j=hose[i];double flow=p[i].flow_limit,loss=0;for(size_t hop=0;j>=0&&hop<n;++hop){auto& src=p[size_t(j)];if(!src.enabled||src.air){j=-1;break;}if(src.kind=="pump"){flow=std::min(flow,src.flow_limit*std::clamp(std::abs(command(src))*src.power,0.,1.));break;}if(one(src.kind,{"valve","directional_valve"}))flow=std::min(flow,src.flow_limit)*std::clamp(std::abs(command(src)),0.,1.);auto& child=p[i];loss+=.002*std::hypot(child.position.x-src.position.x,child.position.z-src.position.z);j=hose[size_t(j)];}if(j>=0&&p[j].kind=="pump"){root_pump[i]=j;line_flow[i]=flow;line_loss[i]=loss;++demand[j];}}
+        for(size_t i:fp)if(p[i].kind=="hydraulic_motor"){auto& q=p[i];int j=root_pump[i];int reservoir=j>=0?hose[size_t(j)]:-1;if(j<0||reservoir<0||p[reservoir].kind!="reservoir"||!p[reservoir].enabled||p[reservoir].fluid_volume<=.001||topology_.return_port[i]!=reservoir){q.pressure=0;q.measured_force=0;continue;}double cap=p[j].flow_limit*std::clamp(std::abs(command(p[j]))*p[j].power,0.,1.)/std::max(1,demand[j]);double flow=std::min(line_flow[i],cap)*std::clamp(std::abs(command(q)),0.,1.);q.pressure=std::max(0.,std::min(q.pressure,q.pressure_limit)*(1-std::clamp(line_loss[i],0.,.8)));if(q.pressure<=.001)flow=0;hydraulic_flow[i]=flow;hydraulic_torque[i]=q.pressure*q.hydraulic_displacement*q.efficiency/6.283185307179586;q.measured_force=flow;}
     }
     auto& fuel_demand=scratch.fuel_demand;fuel_demand.assign(n,0);auto& fuel_request=scratch.fuel_request;fuel_request.assign(n,0);
     for(size_t i=0;i<n;++i){auto& q=p[i];int tank=topology_.fuel_port[i];if(q.kind!="combustion_engine"||!q.enabled||tank<0||!p[tank].enabled)continue;double throttle=std::clamp(command(q),0.,1.);double speed=std::abs(q.target_rpm)*throttle*.10471975511965977;double torque=q.torque_limit*throttle;fuel_request[i]=dt*(speed*torque/q.thermal_efficiency+10*throttle);fuel_demand[tank]+=fuel_request[i];}
@@ -274,6 +283,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             if(q.motor_dynamics)m.base_rpm=motor_speed(q.rpm,target,m.motor_torque,q.motor_inertia,q.motor_drag,q.load_fraction,dt);
             else m.base_rpm=target*(q.load_feedback?std::clamp(1.-q.load_fraction*.6,.15,1.):1.);
         }
+        if(q.kind=="hydraulic_motor"){m.flags|=MSL_MECH_MOTOR;m.base_rpm=std::copysign(hydraulic_flow[i]/q.hydraulic_displacement*60,command(q));m.motor_torque=hydraulic_torque[i];}
         if(q.kind=="combustion_engine"){m.flags|=MSL_MECH_MOTOR;int tank=topology_.fuel_port[i];double throttle=std::clamp(command(q),0.,1.);if(q.enabled&&tank>=0&&p[tank].enabled&&p[tank].fuel_energy>0&&throttle>0){double scale=fuel_demand[tank]>0?std::min(1.,p[tank].fuel_energy/fuel_demand[tank]):1.;m.base_rpm=std::abs(q.target_rpm)*throttle*scale;m.motor_torque=q.torque_limit*throttle*(q.load_feedback?std::clamp(1.-q.load_fraction*.3,.5,1.):1.);}}
         if(q.kind=="ratchet")m.flags|=q.gear_ratio<0?MSL_MECH_RATCHET_REVERSE:MSL_MECH_RATCHET_FORWARD;
         if(q.kind=="planetary")m.flags|=MSL_MECH_PLANETARY;
