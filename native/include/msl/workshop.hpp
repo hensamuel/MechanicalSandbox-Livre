@@ -40,6 +40,8 @@ struct Part {
     int worm_starts=1;
     bool control_return=false,cable_brake=true,load_feedback=false,motor_dynamics=false;
     double motor_inertia=.12,motor_drag=.04,measured_load=0,actual_rpm=0;
+    double pulley_friction=0;
+    bool guide_fallback=false;
     bool enabled=true,anchored=true,air=false;
 };
 struct JointSettings {

@@ -1,6 +1,7 @@
 #pragma once
 #include "msl/workshop.hpp"
 #include "save_codec.hpp"
+#include "msl/cable_geometry.hpp"
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/directional_light3d.hpp>
@@ -474,7 +475,7 @@ class MSLWorkshop : public Node3D {
             auto a=visuals_.find(l.a),b=visuals_.find(l.b);if(a==visuals_.end()||b==visuals_.end())continue;
             auto c=l.kind=="wire"||l.kind=="terminal_p"||l.kind=="terminal_n"?Color(.95,.76,.28):l.kind=="hose"?Color(.35,.72,1):Color(.80,.60,1);
             auto segment=[&](Vector3 from,Vector3 to){line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(from);line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(to);};
-            if(l.kind=="winch_cable"){Vector3 last=a->second.body->get_position();if(auto* row=cable(l.a,l.b)){for(auto* node:row->nodes){segment(last,node->get_position());last=node->get_position();}}else for(auto& guide:model_->state().links)if(guide.kind=="winch_guide"&&guide.a==l.a&&visuals_.contains(guide.b)){auto point=visuals_.at(guide.b).body->get_position();segment(last,point);last=point;}segment(last,b->second.body->get_position());}else segment(a->second.body->get_position(),b->second.body->get_position());
+            if(l.kind=="winch_cable"){Vector3 last=a->second.body->get_position();if(auto* row=cable(l.a,l.b)){for(auto* node:row->nodes){segment(last,node->get_position());last=node->get_position();}}else{auto guides=guide_specs(l.a);auto path=msl::app::routed_cable(plain(last),plain(b->second.body->get_position()),guides);auto points=msl::app::route_polyline(plain(last),plain(b->second.body->get_position()),guides,path);for(size_t i=1;i<points.size();++i)segment(v(points[i-1]),v(points[i]));continue;}segment(last,b->second.body->get_position());}else segment(a->second.body->get_position(),b->second.body->get_position());
         }line_mesh_->surface_end();
     }
     int pick(Vector2 point){
@@ -584,6 +585,7 @@ class MSLWorkshop : public Node3D {
             ropes_.push_back(std::move(group));
         }
     }
+    std::vector<msl::app::PulleyGuide> guide_specs(int winch,std::vector<RigidBody3D*>* bodies=nullptr){std::vector<msl::app::PulleyGuide> result;for(auto& l:model_->state().links)if(l.kind=="winch_guide"&&l.a==winch&&visuals_.contains(l.b)){auto* body=visuals_.at(l.b).body;auto* part=model_->find(l.b);result.push_back({plain(body->get_global_position()),plain(body->get_global_basis().get_column(1)),std::min(part->dimensions.x,part->dimensions.z)*part->scale*.5,part->pulley_friction});if(bodies)bodies->push_back(body);}return result;}
     CableRuntime* cable(int a,int b){for(auto& c:cables_)if(c.a==a&&c.b==b)return &c;return nullptr;}
     void build_cables(){
         for(auto& l:model_->runtime().links){
@@ -679,8 +681,10 @@ class MSLWorkshop : public Node3D {
         else if(l.kind=="winch_cable"){
             std::vector<RigidBody3D*> route{a.body};auto* segmented=cable(l.a,l.b);
             if(segmented)route.insert(route.end(),segmented->nodes.begin(),segmented->nodes.end());
-            else for(auto& guide:model_->state().links)if(guide.kind=="winch_guide"&&guide.a==l.a)route.push_back(visuals_.at(guide.b).body);
-            route.push_back(b.body);double actual=0,rate=0;for(size_t i=1;i<route.size();++i){auto delta=route[i]->get_global_position()-route[i-1]->get_global_position();actual+=delta.length();rate+=(route[i]->get_linear_velocity()-route[i-1]->get_linear_velocity()).dot(delta.normalized());}
+            std::vector<msl::app::PulleyGuide> guides;if(!segmented)guides=guide_specs(l.a,&route);route.push_back(b.body);
+            auto geometry=msl::app::routed_cable(plain(a.body->get_global_position()),plain(b.body->get_global_position()),guides);p->guide_fallback=!geometry.tangent;
+            auto start_at=[&](size_t i){return !segmented&&i>0?v(geometry.contacts[i-1].exit):route[i]->get_global_position();};auto end_at=[&](size_t i){return !segmented&&i+1<route.size()?v(geometry.contacts[i-1].entry):route[i]->get_global_position();};
+            double actual=segmented?0:geometry.length,rate=0;for(size_t i=1;i<route.size();++i){auto delta=end_at(i)-start_at(i-1);if(segmented)actual+=delta.length();rate+=(route[i]->get_linear_velocity()-route[i-1]->get_linear_velocity()).dot(delta.normalized());}
             double drum=p->drum_radius*p->scale,motor_limit=std::min(p->cable_strength,p->torque/std::max(.03,drum));bool powered=p->enabled&&std::abs(p->rpm)>.1&&motor_limit>0;
             if(l.route_pending){l.runtime_length=std::clamp(actual,p->cable_min,p->cable_max);l.route_pending=false;}
             if(l.runtime_length<=0)l.runtime_length=l.length;
@@ -688,9 +692,10 @@ class MSLWorkshop : public Node3D {
             double limit=p->cable_brake?p->cable_strength:powered?motor_limit:0.,maximum=0;
             double common=std::clamp((actual-l.runtime_length)*100+rate*4,0.,limit);if(actual<=l.runtime_length)common=0;
             double span=l.runtime_length/(route.size()-1);
-            for(size_t i=1;i<route.size();++i){auto diff=route[i]->get_global_position()-route[i-1]->get_global_position();auto dir=diff.normalized();double speed=(route[i]->get_linear_velocity()-route[i-1]->get_linear_velocity()).dot(dir);
-                double tension=segmented?msl::app::cable_tension(diff.length(),span,speed,limit):common;maximum=std::max(maximum,tension);
-                if(!route[i-1]->is_freeze_enabled())route[i-1]->apply_central_force(dir*tension);if(!route[i]->is_freeze_enabled())route[i]->apply_central_force(-dir*tension);}
+            auto tensions=msl::app::span_tensions(common,guides,geometry,p->rpm>=0);
+            for(size_t i=1;i<route.size();++i){auto from=start_at(i-1),to=end_at(i),diff=to-from,dir=diff.normalized();double speed=(route[i]->get_linear_velocity()-route[i-1]->get_linear_velocity()).dot(dir);
+                double tension=segmented?msl::app::cable_tension(diff.length(),span,speed,limit):tensions[i-1];maximum=std::max(maximum,tension);
+                if(!route[i-1]->is_freeze_enabled())route[i-1]->apply_force(dir*tension,from-route[i-1]->get_global_position());if(!route[i]->is_freeze_enabled())route[i]->apply_force(-dir*tension,to-route[i]->get_global_position());}
             if(segmented)segmented->tension=maximum;p->measured_force=maximum;p->measured_load=std::clamp(maximum*drum/std::max(.01,p->torque),0.,1.);return;
         }
         else if(l.kind=="suspension")force=p->enabled?msl::app::spring_force(len,l.length,relative,p->spring_rate,p->damping,p->suspension_force):0;
@@ -843,7 +848,7 @@ public:
             else if(id==36){s.water.underground=!s.water.underground;refresh_water_mesh();message(s.water.underground?"Água subterrânea ativada.":"Água subterrânea desativada.");}
             else if(id==37){s.water.rain=!s.water.rain;message(s.water.rain?"Acúmulo de chuva ativado (15 mm/min por padrão).":"Acúmulo de chuva desativado.");}
             else {s.water.enabled=true;terrain_tool_=4;placing_=linking_=false;message("Toque no terreno, caverna ou mina para adicionar 4 m³.");}return;}
-        if(id>=31&&id<=34){checkpoint();auto& links=model_->runtime().links;auto it=std::find_if(links.rbegin(),links.rend(),[&](auto& l){return (l.a==selected_||l.b==selected_)&&(id==34||msl::app::physical_joint(l.kind));});if(it==links.rend()){message("Selecione uma peça conectada.");return;}if(id==34){links.erase(std::next(it).base());draw_links();message("Última conexão da peça removida.");}else if(id==31){it->joint.custom=true;it->joint.axis=(it->joint.axis+1)%3;message("Eixo local: "+String::num_int64(it->joint.axis));}else if(id==32){it->joint.limited=!it->joint.limited;message(it->joint.limited?"Limite ativado.":"Limite desativado.");}else{it->joint.breakable=!it->joint.breakable;message(it->joint.breakable?"Ruptura por separação ativada.":"Ruptura desativada.");}return;}
+        if(id>=31&&id<=34){checkpoint();auto& links=model_->runtime().links;auto it=std::find_if(links.rbegin(),links.rend(),[&](auto& l){return (l.a==selected_||l.b==selected_)&&(id==34||msl::app::physical_joint(l.kind));});if(it==links.rend()){message("Selecione uma peça conectada.");return;}if(id==34){int winch=it->kind=="winch_guide"?it->a:0;links.erase(std::next(it).base());if(winch)for(auto& link:links)if(link.kind=="winch_cable"&&link.a==winch)link.route_pending=true;draw_links();message("Última conexão da peça removida.");}else if(id==31){it->joint.custom=true;it->joint.axis=(it->joint.axis+1)%3;message("Eixo local: "+String::num_int64(it->joint.axis));}else if(id==32){it->joint.limited=!it->joint.limited;message(it->joint.limited?"Limite ativado.":"Limite desativado.");}else{it->joint.breakable=!it->joint.breakable;message(it->joint.breakable?"Ruptura por separação ativada.":"Ruptura desativada.");}return;}
         auto* p=model_->find(selected_);if(!p)return;auto& x=visuals_.at(selected_);
         checkpoint();switch(id){
             case 6:p->position.x-=.25;break;case 7:p->position.x+=.25;break;case 8:p->position.y+=.25;break;case 9:p->position.y=std::max(.05,p->position.y-.25);break;

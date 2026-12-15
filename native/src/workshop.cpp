@@ -107,7 +107,7 @@ std::string Workshop::validate(const State& s){
            !bounded(p.drum_radius,.05,2)||!bounded(p.cable_min,.1,100)||!bounded(p.cable_max,p.cable_min,100)||!bounded(p.cable_strength,1,10000)||
            !bounded(p.linear_travel,.05,5)||!bounded(p.crank_radius,.01,2)||!bounded(p.servo_range,1,180)||!bounded(p.servo_torque,1,1500)||
            !bounded(p.friction,0,2)||!bounded(p.bounce,0,1)||!bounded(p.roughness,-1,1)||!bounded(p.metallic,-1,1)||p.worm_starts<1||p.worm_starts>8||p.name.size()>256||p.finish_color.size()>16||p.extra_json.size()>65536||
-           !bounded(p.motor_inertia,.001,100)||!bounded(p.motor_drag,0,100)||!bounded(p.control,-1,1)||p.logic_mode<0||p.logic_mode>3||p.count_limit<1||p.count_limit>1000||p.program.size()>4096)return "Peça ou propriedade inválida.";
+           !bounded(p.pulley_friction,0,1)||!bounded(p.motor_inertia,.001,100)||!bounded(p.motor_drag,0,100)||!bounded(p.control,-1,1)||p.logic_mode<0||p.logic_mode>3||p.count_limit<1||p.count_limit>1000||p.program.size()>4096)return "Peça ou propriedade inválida.";
     }
     std::unordered_set<std::string> unique,ports;
     std::unordered_set<int> wired,terminal;
@@ -180,7 +180,7 @@ std::string Workshop::replace(State next){
 }
 std::string Workshop::connect(int a,int b,std::string_view kind,double length){
     Link link{a,b,std::string(kind),length};if(kind=="physical_rope")link.length*=1.12;if(kind=="winch_cable"){auto* p=find(a);if(p&&p->cable_min<=p->cable_max)link.length=std::clamp(length,p->cable_min,p->cable_max);}if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));
-    auto e=validate(state_);if(!e.empty())state_.links.pop_back();else topology_.valid=false;return e;
+    auto e=validate(state_);if(!e.empty())state_.links.pop_back();else{topology_.valid=false;if(kind=="winch_guide"||kind=="winch_cable")for(auto& l:state_.links)if(l.a==a&&l.kind=="winch_cable"&&std::any_of(state_.links.begin(),state_.links.end(),[&](auto& g){return g.a==a&&g.kind=="winch_guide";}))l.route_pending=true;}return e;
 }
 std::vector<int> Workshop::connected(int id) const{
     if(!find(id))return {};std::vector<int> out{id};std::unordered_set<int> seen{id};

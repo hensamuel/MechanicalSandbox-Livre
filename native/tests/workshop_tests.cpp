@@ -1,4 +1,5 @@
 #include "msl/workshop.hpp"
+#include "msl/cable_geometry.hpp"
 #include <cmath>
 #include <iostream>
 using namespace msl::app;
@@ -91,5 +92,12 @@ int main(){
     // Compressor cannot create more tank volume than its supply budget.
     w.clear();b=w.add("battery",{});int comp=w.add("compressor",{}),tank1=w.add("air_tank",{}),tank2=w.add("air_tank",{});CHECK(w.connect(b,comp,"wire").empty());CHECK(w.connect(comp,tank1,"hose").empty());CHECK(w.connect(comp,tank2,"hose").empty());CHECK(w.step(.1,controls));
     CHECK(w.find(tank1)->fluid_volume+w.find(tank2)->fluid_volume<=w.find(comp)->flow_limit*.1+1e-9);CHECK(w.find(tank1)->fluid_volume>0&&w.find(tank2)->fluid_volume>0);
+    std::vector<PulleyGuide> guides{{{0,0,0},{0,1,0},.5,0}};
+    auto route=routed_cable({-2,0,0},{2,0,0},guides);CHECK(route.tangent&&route.length>4&&route.length<4.3);CHECK(route.contacts[0].wrap>0);
+    auto poly=route_polyline({-2,0,0},{2,0,0},guides,route);CHECK(poly.size()>3);
+    auto moving=routed_cable({-1,0,3},{1,0,3},guides);CHECK(moving.tangent&&moving.contacts[0].wrap>2);
+    guides[0].friction=.2;auto tension=span_tensions(100,guides,moving,true);CHECK(tension[0]==100&&tension[1]>0&&tension[1]<100);
+    tension=span_tensions(100,guides,moving,false);CHECK(tension[1]==100&&tension[0]<100);
+    CHECK(!routed_cable({0,5,0},{2,0,0},guides).tangent);
     std::cout<<"WORKSHOP CORE PASS\n";
 }
