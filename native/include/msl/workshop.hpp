@@ -43,6 +43,9 @@ struct Part {
     double inductance=.2,inductor_current=0,pid_ki=.1,pid_kd=.02,pid_integral=0,pid_previous=0;
     bool pid_initialized=false;
     double ratio_min=.25,ratio_max=3,bore=0;
+    double wheelbase=2.5,track_width=1.5,steer_angle=35,tire_grip=1;
+    bool steer_left=true;
+    std::vector<float> scope_samples;size_t scope_cursor=0;
     bool memory_clock=false;
     bool control_return=false,cable_brake=true,load_feedback=false,motor_dynamics=false;
     double motor_inertia=.12,motor_drag=.04,measured_load=0,actual_rpm=0;
@@ -58,12 +61,15 @@ struct JointSettings {
 };
 struct Link { int a=0,b=0; std::string kind; double length=1; JointSettings joint; double runtime_length=0;
     int rope_segments=0,cable_nodes=8;double rope_radius=.065,rope_density=.16,cable_radius=.055;
-    bool self_collision=false,segmented=false,route_pending=false;
+    bool self_collision=false,segmented=false,route_pending=false,cable_breakable=false,cable_failed=false;
     std::string extra_json;
 };
 bool physical_joint(std::string_view kind);
 double spring_force(double length,double rest,double speed,double stiffness,double damping,double limit,bool tension_only=false);
 double cable_tension(double distance,double rest,double speed,double strength);
+double cable_demand(double distance,double rest,double speed);
+double ackermann_angle(double steer,double wheelbase,double track,bool left);
+size_t cable_body_budget(int quality,bool mobile);
 double reel_length(double length,double actual,double rpm,double torque,double drum,double strength,double tension,bool brake,double low,double high,double dt);
 double motor_speed(double rpm,double target,double torque,double inertia,double drag,double load,double dt);
 struct ChannelConfig {std::string name;int mode=0;double value=0,low=-1,high=1,rest=0;bool invert=false;};

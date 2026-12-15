@@ -88,6 +88,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
                 value=std::clamp(q.gain*error+q.pid_ki*q.pid_integral+q.pid_kd*derivative,-1.,1.);
                 q.pid_previous=error;q.pid_initialized=true;}
         }
+        else if(k=="steering_controller"){double maximum=q.steer_angle*.017453292519943;value=ackermann_angle(first*maximum,q.wheelbase,q.track_width,q.steer_left)/maximum;}
         else if(k=="multiplexer")value=in.size()==3?in[in[2]>.5?1:0]:0;
         else if(one(k,{"current_sensor","voltage_sensor"}))value=q.sensor_value/std::max(q.gain,.1);
         else if(k=="controller"){auto r=evaluate(q.program,in,q.elapsed);q.program_error=r.error;value=q.enabled?r.value:0;}
@@ -256,6 +257,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i)if(one(p[i].kind,{"current_sensor","voltage_sensor"})){
         auto& q=p[i];q.sensor_value=0;if(q.enabled&&!inputs[i].empty()){auto& src=p[inputs[i][0]];q.sensor_value=q.kind=="current_sensor"?src.amps:(one(src.kind,{"battery","regulated_supply"})?src.voltage:src.measured_voltage);}
     }
+    for(size_t i=0;i<n;++i)if(p[i].kind=="oscilloscope"){auto& q=p[i];if(!q.enabled)continue;q.sensor_value=inputs[i].empty()?0:logic(inputs[i][0]);if(q.scope_samples.size()<120)q.scope_samples.push_back(float(q.sensor_value));else{q.scope_samples[q.scope_cursor]=float(q.sensor_value);q.scope_cursor=(q.scope_cursor+1)%120;}}
     return true;
 }
 }

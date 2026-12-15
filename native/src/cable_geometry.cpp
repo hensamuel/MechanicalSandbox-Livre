@@ -34,7 +34,7 @@ PulleyContact contact(Vec3 previous,Vec3 next,const PulleyGuide& g){
 }
 }
 CableRoute routed_cable(Vec3 start,Vec3 end,const std::vector<PulleyGuide>& guides){
-    CableRoute out;if(guides.size()>3||!finite(start)||!finite(end)){out.tangent=false;return out;}
+    CableRoute out;if(guides.size()>12||!finite(start)||!finite(end)){out.tangent=false;return out;}
     for(auto& g:guides)out.contacts.push_back({g.center,g.center,0,1,false});
     // Bounded relaxation between successive tangent points; no unbounded iteration.
     for(int k=0;k<5;++k)for(size_t i=0;i<guides.size();++i){
