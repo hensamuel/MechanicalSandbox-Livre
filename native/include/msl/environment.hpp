@@ -29,6 +29,7 @@ struct TerrainState {
     std::map<std::array<int,2>,double> edits;
     std::set<std::array<int,3>> removed;
     bool regional_caves=false;
+    int climate_profile=0; // 0 mantém biomas legados, 1 usa campos climáticos
     std::set<VoxelKey> regional_removed;
     WaterState water;
 };

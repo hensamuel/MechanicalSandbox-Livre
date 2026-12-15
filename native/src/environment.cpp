@@ -31,7 +31,7 @@ std::string validate_terrain(const TerrainState& s){
     int extent=world_radius(s);if(s.mode<0||s.mode>4||s.edits.size()>terrain_edit_budget(s)||s.removed.size()>1008||s.scenery_damage.size()>(s.radius?16384u:1024u))return "Terreno inválido.";
     for(auto [k,v]:s.edits)if(k[0]<-extent||k[0]>extent||k[1]<-extent||k[1]>extent||k[0]%2||k[1]%2||protected_vertex(k[0],k[1])||!std::isfinite(v)||v< -12||v>6)return "Edição de terreno inválida.";
     for(auto k:s.removed)if(k[1]<=0||!initial_solid(k))return "Escavação inválida.";
-    if((s.regional_caves&&s.generator!=1)||s.regional_removed.size()>65536)return "Cavernas regionais inválidas.";
+    if(s.climate_profile<0||s.climate_profile>1||(s.climate_profile&&s.generator!=1)||(s.regional_caves&&s.generator!=1)||s.regional_removed.size()>65536)return "Cavernas regionais inválidas.";
     for(auto k:s.regional_removed)if(!regional_mineable(s,k))return "Escavação regional inválida.";
     for(auto& [k,v]:s.scenery_damage)if(k.size()>64||!std::isfinite(v)||v<0||v>1)return "Dano de cenário inválido.";
     return validate_water(s);
@@ -134,7 +134,7 @@ bool regional_initial(const RegionalCave& c,VoxelKey p){
 }
 bool regional_internal(const RegionalCave& c,VoxelKey p){int a=p[0]-c.sector[0]/2,b=p[2]-c.sector[1]/2;return p[1]>0&&p[1]<3&&a>3&&a<9&&b>6&&b<10&&regional_initial(c,p);}
 }
-bool regional_mineable(const TerrainState& s,VoxelKey p){return regional_internal(regional_cave(s,regional_sector(p)),p);}
+bool regional_mineable(const TerrainState& s,VoxelKey p){if(p[0]<-384||p[0]>383||p[2]<-384||p[2]>383||p[1]<1||p[1]>2)return false;return regional_internal(regional_cave(s,regional_sector(p)),p);}
 bool regional_rock_at(const TerrainState& s,double x,double y,double z,VoxelKey& p){
     if(!s.regional_caves||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z)||std::abs(x)>world_radius(s)||std::abs(z)>world_radius(s))return false;
     auto c=regional_cave(s,{int(std::floor(x/24))*24,int(std::floor(z/24))*24});if(!c.present||y<c.floor||y>=c.floor+4)return false;

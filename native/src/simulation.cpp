@@ -301,6 +301,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i)if(p[i].kind=="fuel_tank")p[i].fuel_energy=std::max(0.,p[i].fuel_energy-fuel_demand[i]);
     step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
     logistics_step(dt);
+    if(state_.life.survival&&state_.life.rules.machine_wear)for(auto& q:p)if(q.enabled&&(std::abs(q.rpm)>1||q.amps>.01||q.pressure>1)){q.health=std::max(0.,q.health-dt*(.002+.012*std::clamp(q.load_fraction,0.,1.))*(1+std::min(4.,std::abs(q.rpm)/120.)));if(q.health<=0)q.enabled=false;}
     for(auto& q:p){if(q.kind=="rack")q.mechanism_position=std::clamp(q.mechanism_position+q.rpm/60*dt*q.tooth_pitch*q.teeth,-q.linear_travel,q.linear_travel);else if(q.kind=="crank")q.mechanism_position=std::sin(q.phase)*q.crank_radius;else if(q.kind=="piston")q.mechanism_position=std::clamp(q.live_input*q.power,-1.,1.)*q.stroke;}
     for(auto& l:state_.links)if(l.kind=="winch_cable"){auto& q=p[ix.at(l.a)];if(l.runtime_length<=0)l.runtime_length=l.length;/* Reeling occurs against measured span length in the physics adapter. */}
     for(size_t i=0;i<n;++i)if(one(p[i].kind,{"display","meter","voltmeter","torque_meter"})&&!inputs[i].empty()){
