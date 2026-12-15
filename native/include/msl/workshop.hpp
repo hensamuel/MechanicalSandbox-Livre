@@ -1,6 +1,7 @@
 #pragma once
 #include "msl/core.h"
 #include "msl/environment.hpp"
+#include "msl/survival.hpp"
 #include <array>
 #include <cstdint>
 #include <string>
@@ -84,6 +85,7 @@ struct State {
     bool surface_place=true,show_grid=true,show_links=true,show_flow=true,selective_terrain=false,water_enabled=false;
     int performance=0,cpu_profile=0;bool adaptive_graphics=true;
     TerrainState terrain;
+    Life life;
 };
 class Workshop {
     std::unique_ptr<msl_context,decltype(&msl_destroy)> ctx_;

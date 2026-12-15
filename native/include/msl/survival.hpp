@@ -1,0 +1,35 @@
+#pragma once
+#include "msl/environment.hpp"
+#include <array>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+namespace msl::app {
+enum class Item:int { wood,stone,ore,copper,iron,coal,seed,wheat,berry,meat,bread,coin,pickaxe,axe,hoe,count };
+constexpr int item_count=int(Item::count);
+using Inventory=std::array<int,item_count>;
+struct Rules {bool keep_inventory=false,hunger=true,natural_regeneration=true,fall_damage=true,drowning=true,animal_spawn=true,npc_spawn=true,crop_growth=true,daylight_cycle=true,weather_cycle=true,mob_damage=true,do_drops=true,machine_damage=true;int difficulty=1;};
+enum class EntityKind:int { tree,bush,rock,ore,cow,sheep,chicken,wolf,villager,crop,house,market,well };
+struct WorldEntity {int id=0;EntityKind kind=EntityKind::tree;double x=0,z=0,hp=1,growth=0;bool removed=false;int stock=12;};
+struct Life {bool enabled=false,survival=false,initialized=false;Rules rules;Inventory items{};double health=20,food=20,stamina=20,oxygen=20,age=0,px=0,py=2,pz=0,spawn_x=0,spawn_z=0;int deaths=0,next_id=1000001;std::map<int,WorldEntity> entities;std::set<SectorKey> generated;};
+struct Recipe {std::string_view name;Item output;int amount;Inventory cost;};
+std::string_view item_name(Item);
+std::string_view entity_name(EntityKind);
+const std::vector<Recipe>& recipes();
+Inventory part_cost(std::string_view kind);
+bool can_pay(const Life&,const Inventory&);
+bool pay(Life&,const Inventory&);
+void grant(Life&,Item,int);
+void initialize_life(Life&);
+std::string validate_life(const Life&);
+void generate_life_sector(Life&,const TerrainState&,SectorKey);
+void life_tick(Life&,const TerrainState&,double dt,double hour,bool moving,bool underwater,double fall_speed);
+std::string craft(Life&,size_t recipe);
+std::string eat(Life&,Item);
+std::string interact(Life&,int id,bool harvest);
+std::string trade(Life&,int id,Item item,int amount,bool buy);
+std::string plant(Life&,const TerrainState&,double x,double z);
+void respawn(Life&);
+bool nearby(const Life&,const WorldEntity&,double range=5);
+}
