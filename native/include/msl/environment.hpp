@@ -36,6 +36,8 @@ struct StreamPlan {std::set<SectorKey> physical,visual,retain;std::vector<Sector
 StreamPlan plan_stream(bool wide,double x,double z,int quality,const std::vector<StreamAnchor>& machines);
 std::vector<msl_vertex> terrain_lod(const std::vector<msl_vertex>& full,SectorKey key,int stride);
 struct WaterSample {bool present=false;double height=0,vx=0,vz=0;};
+struct HydroForce {double submersion=0,lift=0,drag_x=0,drag_y=0,drag_z=0;};
+HydroForce hydro_force(WaterSample sample,double y,double height,double volume,double mass,double gravity,double density,double vx,double vy,double vz);
 constexpr int terrain_extent=96;
 constexpr int sector_size=24;
 constexpr int voxel_chunk=4;

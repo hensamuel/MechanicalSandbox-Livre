@@ -30,8 +30,11 @@ jobs:
           ./build-native/msl_sim_bench | tee simulation-benchmark.csv
           ./build-native/msl_workshop_bench | tee workshop-benchmark.csv
       - name: Estresse prolongado opcional
-        if: runner.os == 'Linux' && inputs.long_stress == true
-        run: ./build-native/msl_workshop_bench --stress 216000 | tee stress-60min.csv
+        if: runner.os == 'Linux' && (github.event_name == 'push' || inputs.long_stress == true)
+        timeout-minutes: 6
+        run: |
+          set -o pipefail
+          ./build-native/msl_workshop_bench --stress 216000 | tee stress-60min.csv
       - name: Comparar com GDScript real
         if: runner.os == 'Linux'
         run: |

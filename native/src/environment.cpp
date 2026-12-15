@@ -254,6 +254,7 @@ WaterSample sample_water(const TerrainState& s,double x,double y,double z){
     auto k=surface_cell(x,z);double v=amount(w.surface,k);if(v>=.015){auto found=w.flow.find(k);std::array<float,2> flow=found==w.flow.end()?std::array<float,2>{}:found->second;return {true,surface_height(s,k[0]*2+1,k[1]*2+1)+v,flow[0],flow[1]};}
     return base_water(s,x,z);
 }
+HydroForce hydro_force(WaterSample s,double y,double h,double volume,double mass,double gravity,double density,double vx,double vy,double vz){HydroForce out;if(!s.present||h<=0||volume<=0||mass<=0||gravity<0||density<=0)return out;out.submersion=std::clamp((s.height-y+h*.5)/h,0.,1.);double fraction=out.submersion;out.lift=std::min(volume*gravity*density*fraction,mass*gravity*6);out.drag_x=std::clamp((s.vx-vx)*mass*.8*fraction,-mass*50,mass*50);out.drag_y=std::clamp(-vy*mass*fraction,-mass*50,mass*50);out.drag_z=std::clamp((s.vz-vz)*mass*.8*fraction,-mass*50,mass*50);return out;}
 std::vector<msl_vertex> dynamic_water_mesh(const TerrainState& s){
     std::vector<msl_vertex> out;auto& w=s.water;if(s.mode!=4||!w.enabled)return out;
     for(auto [k,v]:w.surface)if(v>=.015&&!base_water(s,k[0]*2+1,k[1]*2+1).present)water_face(out,k[0]*2+1,surface_height(s,k[0]*2+1,k[1]*2+1)+v,k[1]*2+1);
