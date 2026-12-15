@@ -41,6 +41,7 @@
 #include <godot_cpp/classes/input_event_screen_touch.hpp>
 #include <godot_cpp/classes/input_event_screen_drag.hpp>
 #include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/file_dialog.hpp>
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/classes/os.hpp>
@@ -79,7 +80,9 @@ class MSLWorkshop : public Node3D {
     std::map<msl::app::VoxelKey,StaticBody3D*> mine_tiles_;
     Ref<StandardMaterial3D> terrain_material_,rock_material_,water_material_;
     OptionButton* terrain_select_=nullptr;
-    HBoxContainer* terrain_controls_=nullptr;
+    VBoxContainer* terrain_controls_=nullptr;
+    FileDialog* library_=nullptr;
+    bool library_save_=false;
     int terrain_tool_=0;
     bool pan_=false,pending_tap_=false;
     Vector2 pending_point_;
@@ -164,14 +167,20 @@ class MSLWorkshop : public Node3D {
         program_->connect("text_submitted",Callable(this,"set_program"));program_->hide();
         button(controls,"Modo / fluido",23);button(controls,"Controle −",24);button(controls,"Controle +",25);
         button(file,"Terreno",26);
-        terrain_controls_=memnew(HBoxContainer);bottom->add_child(terrain_controls_);
-        terrain_select_=memnew(OptionButton);terrain_controls_->add_child(terrain_select_);
+        terrain_controls_=memnew(VBoxContainer);bottom->add_child(terrain_controls_);
+        auto* terrain_row=memnew(HBoxContainer);terrain_controls_->add_child(terrain_row);
+        terrain_select_=memnew(OptionButton);terrain_row->add_child(terrain_select_);
         for(auto* name:{"Oficina plana","Obstáculos","Rampa","Baixa aderência","Vale aberto"})terrain_select_->add_item(name);
         terrain_select_->connect("item_selected",Callable(this,"select_terrain"));
-        button(terrain_controls_,"Escavar",27);button(terrain_controls_,"Elevar",28);button(terrain_controls_,"Minerar",29);button(terrain_controls_,"Orbitar / mover",30);button(terrain_controls_,"Junta: eixo",31);button(terrain_controls_,"Limite",32);button(terrain_controls_,"Ruptura",33);button(terrain_controls_,"Desconectar",34);
+        button(terrain_row,"Escavar",27);button(terrain_row,"Elevar",28);button(terrain_row,"Minerar",29);button(terrain_row,"Orbitar / mover",30);
+        auto* joint_row=memnew(HBoxContainer);terrain_controls_->add_child(joint_row);
+        button(joint_row,"Junta: eixo",31);button(joint_row,"Limite",32);button(joint_row,"Ruptura",33);button(joint_row,"Desconectar",34);
         auto* water_row=memnew(HBoxContainer);terrain_controls_->add_child(water_row);
         button(water_row,"Água",35);button(water_row,"Subsolo",36);button(water_row,"Chuva",37);button(water_row,"Adicionar água",38);
         terrain_controls_->hide();
+        button(file,"Salvar como",39);button(file,"Biblioteca",40);
+        library_=memnew(FileDialog);canvas->add_child(library_);library_->set_access(FileDialog::ACCESS_USERDATA);library_->add_filter("*.msl","Oficinas MechanicalSandbox");
+        library_->connect("file_selected",Callable(this,"library_selected"));
     }
     void floor_scene(){
         auto* body=memnew(StaticBody3D);terrain_root_->add_child(body);body->set_collision_layer(2);body->set_position(Vector3(0,-.25,0));
@@ -413,21 +422,40 @@ class MSLWorkshop : public Node3D {
             next.links.push_back(std::move(link));}
         String error=gs(Model::validate(next));if(error.is_empty())output=std::move(next);return error;
     }
-    void save(){
-        String path="user://oficina_cpp.msl",temp=path+".tmp",backup=path+".bak";
+    void save(String path="user://oficina_cpp.msl"){
+        auto error=Model::validate(model_->state());if(!error.empty()){message(gs(error));return;}
+        String raw=package();State checked;String decoded=decode(raw,checked);if(!decoded.is_empty()){message("Oficina inválida: "+decoded);return;}
+        String temp=path+".tmp",backup=path+".bak";
         Ref<FileAccess> file=FileAccess::open(temp,FileAccess::WRITE);if(file.is_null()){message("Falha ao abrir arquivo.");return;}
-        file->store_string(package());file->flush();bool ok=file->get_error()==OK;file->close();if(!ok){message("Falha ao gravar.");return;}
+        file->store_string(raw);file->flush();bool ok=file->get_error()==OK;file->close();if(!ok){message("Falha ao gravar.");return;}
         if(FileAccess::file_exists(path)){
             if(FileAccess::file_exists(backup))DirAccess::remove_absolute(backup);
             if(DirAccess::rename_absolute(path,backup)!=OK){message("Falha ao preservar backup.");return;}
         }
         if(DirAccess::rename_absolute(temp,path)!=OK){if(FileAccess::file_exists(backup))DirAccess::rename_absolute(backup,path);message("Falha ao concluir salvamento.");return;}message("Oficina salva em .msl; cópia anterior preservada.");
     }
-    void load(){
-        String path="user://oficina_cpp.msl";if(!FileAccess::file_exists(path))path+=".bak";
-        Ref<FileAccess> file=FileAccess::open(path,FileAccess::READ);if(file.is_null()||file->get_length()>4194304){message("Sem oficina compatível.");return;}
-        State next;String err=decode(file->get_as_text(),next);if(!err.is_empty()){message(err);return;}
-        err=gs(model_->replace(std::move(next)));if(!err.is_empty()){message(err);return;}rebuild();message("Oficina restaurada.");
+    void load(String path="user://oficina_cpp.msl"){
+        String error="Sem oficina compatível.";
+        for(int attempt=0;attempt<2;++attempt){
+            String candidate=attempt?path+".bak":path;
+            Ref<FileAccess> file=FileAccess::open(candidate,FileAccess::READ);
+            if(file.is_null()||file->get_length()>4194304)continue;
+            State next;error=decode(file->get_as_text(),next);if(!error.is_empty())continue;
+            error=gs(model_->replace(std::move(next)));if(!error.is_empty())continue;
+            has_before_=false;rebuild();message(attempt?"Oficina recuperada do backup.":"Oficina restaurada.");return;
+        }
+        message(error);
+    }
+    void open_library(bool writing){
+        if(DirAccess::make_dir_recursive_absolute("user://oficinas")!=OK&&!DirAccess::dir_exists_absolute("user://oficinas")){message("Não foi possível abrir a biblioteca.");return;}
+        library_save_=writing;library_->set_file_mode(writing?FileDialog::FILE_MODE_SAVE_FILE:FileDialog::FILE_MODE_OPEN_FILE);
+        library_->set_title(writing?"Salvar oficina como":"Biblioteca de oficinas");library_->set_current_dir("user://oficinas");library_->set_current_file(writing?"Minha oficina.msl":"");library_->popup_centered_ratio(.85);
+    }
+    void library_selected(const String& selected){
+        if(running_)return;String path=selected.simplify_path();
+        if(!path.begins_with("user://oficinas/")){message("Escolha um arquivo dentro da biblioteca.");return;}
+        if(!path.to_lower().ends_with(".msl")){if(library_save_)path+=".msl";else{message("Escolha um arquivo .msl.");return;}}
+        if(library_save_)save(path);else load(path);
     }
     void build_joints(){
         clear_joints();
@@ -517,7 +545,7 @@ class MSLWorkshop : public Node3D {
         UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
     }
 protected:
-    static void _bind_methods(){ClassDB::bind_method(D_METHOD("self_test"),&MSLWorkshop::self_test);ClassDB::bind_method(D_METHOD("action","id"),&MSLWorkshop::action);ClassDB::bind_method(D_METHOD("channel","value"),&MSLWorkshop::channel);ClassDB::bind_method(D_METHOD("select_channel","index"),&MSLWorkshop::select_channel);ClassDB::bind_method(D_METHOD("set_program","program"),&MSLWorkshop::set_program);ClassDB::bind_method(D_METHOD("select_terrain","mode"),&MSLWorkshop::select_terrain);}
+    static void _bind_methods(){ClassDB::bind_method(D_METHOD("library_selected","path"),&MSLWorkshop::library_selected);ClassDB::bind_method(D_METHOD("self_test"),&MSLWorkshop::self_test);ClassDB::bind_method(D_METHOD("action","id"),&MSLWorkshop::action);ClassDB::bind_method(D_METHOD("channel","value"),&MSLWorkshop::channel);ClassDB::bind_method(D_METHOD("select_channel","index"),&MSLWorkshop::select_channel);ClassDB::bind_method(D_METHOD("set_program","program"),&MSLWorkshop::set_program);ClassDB::bind_method(D_METHOD("select_terrain","mode"),&MSLWorkshop::select_terrain);}
 public:
     void _ready() override{
         if(Engine::get_singleton()->is_editor_hint())return;
@@ -535,12 +563,12 @@ public:
     void action(int id){
         if(!model_)return;
         if(id==4){toggle();return;}if(id==5){if(running_)toggle();if(has_before_){model_->replace(before_);has_before_=false;rebuild();}message("Estado inicial restaurado.");return;}
-        if(id==26){terrain_controls_->set_visible(!terrain_controls_->is_visible());return;}if(id==30){pan_=!pan_;message(pan_?"Arraste para mover a câmera.":"Arraste para orbitar.");return;}
+        if(id==26){bool visible=!terrain_controls_->is_visible();terrain_controls_->set_visible(visible);if(!visible){terrain_tool_=0;pending_tap_=false;}return;}if(id==30){pan_=!pan_;message(pan_?"Arraste para mover a câmera.":"Arraste para orbitar.");return;}
         if(id==14||id==15){distance_=std::clamp(distance_*(id==14?.82:1.22),3.,70.);camera_update();return;}
         if(running_){message("Pause para editar.");return;}
         if(id>=27&&id<=29){if(model_->state().terrain.mode!=4){message("Selecione o vale aberto.");return;}terrain_tool_=id-26;placing_=linking_=false;pending_tap_=false;message(id==29?"Toque na rocha da mina.":"Toque no terreno para editar.");return;}
         if(id==1||id==2||id==3){terrain_tool_=0;pending_tap_=false;placing_=id==1;linking_=id==3;origin_=linking_?selected_:0;message(placing_?"Toque no chão para criar.":linking_?"Escolha origem e destino.":"Toque em uma peça.");return;}
-        if(id==16){has_before_=false;demo();return;}if(id==17){has_before_=false;model_->clear();before_=State{};rebuild();message("Oficina limpa.");return;}if(id==18){save();return;}if(id==19){load();has_before_=false;return;}
+        if(id==16){has_before_=false;demo();return;}if(id==17){has_before_=false;model_->clear();before_=State{};rebuild();message("Oficina limpa.");return;}if(id==18){save();return;}if(id==19){load();return;}if(id==39||id==40){open_library(id==39);return;}
         if(id>=35&&id<=38){auto& s=model_->runtime().terrain;if(s.mode!=4){message("Selecione o vale aberto.");return;}
             if(id==35){s.water.enabled=!s.water.enabled;terrain_tool_=0;refresh_water_mesh();message(s.water.enabled?"Água dinâmica ativada.":"Água dinâmica desativada (volumes preservados).");}
             else if(id==36){s.water.underground=!s.water.underground;refresh_water_mesh();message(s.water.underground?"Água subterrânea ativada.":"Água subterrânea desativada.");}
@@ -586,7 +614,7 @@ public:
     }
     void _process(double dt) override{if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
     void _unhandled_input(const Ref<InputEvent>& event) override{
-        if(!model_)return;
+        if(!model_||(library_&&library_->is_visible()))return;
         Ref<InputEventScreenTouch> t=event;if(t.is_valid()){
             if(t->is_pressed()&&touch_<0){touch_=t->get_index();pointer_=t->get_position();moved_=false;}
             else if(!t->is_pressed()&&touch_==t->get_index()){if(!moved_)tap(t->get_position());touch_=-1;}return;

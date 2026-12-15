@@ -45,6 +45,7 @@
     "Generic6DOFJoint3D",
     "HingeJoint3D",
     "PinJoint3D",
-    "SliderJoint3D"
+    "SliderJoint3D",
+    "FileDialog"
   ]
 }
