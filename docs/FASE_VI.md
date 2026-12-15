@@ -80,3 +80,6 @@ SurvivalSession separa inventário, equipamento, atributos, posição e progress
 
 ## Incremento 21 — Experiência de edição e interface
 Câmera de garagem com WASD, Q/E, Shift, arraste central, F para focar e translação de dois dedos. Interface compacta 1280×720, ferramentas recolhíveis por Tab, categorias com botões em múltiplas linhas e rolagem vertical, ações contextuais de seleção e exploração. I/M para inventário/mapa. Prévia Linux 2.
+
+## Incremento 22 — Mundo visual e fauna
+Vegetação com copas arredondadas, troncos cônicos, arbustos e pedras orgânicas; gramíneas determinísticas por setor em instancing com movimento de vento e densidade por qualidade. Material natural sem padrão quadriculado dos cubos e detalhe sutil do solo. Fauna próxima e NPCs usam modelos procedurais articulados distintos (vaca, ovelha, galinha, lobo, javali, humanoide), interpolação de posição e direção a cada quadro, passada e cabeça animadas. Fauna distante mantém representação simplificada instanciada. Limite visual de 16 rigs móveis/36 desktop, sem limite de entidades do mundo introduzido. São modelos estilizados procedurais, não assets de produção com esqueleto, texturas PBR ou animações capturadas. A geometria física anterior é preservada.

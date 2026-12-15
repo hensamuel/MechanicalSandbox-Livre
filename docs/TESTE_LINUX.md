@@ -17,3 +17,5 @@ Servidor: leia docs/SERVIDOR_LAN.md no repositório. Protocolo 3 requer builds c
 
 ## Controles da prévia 2
 WASD move a câmera na garagem, Q/E sobe/desce, Shift acelera, botão central arrasta, direito orbita, roda aproxima/afasta, F foca seleção, Tab recolhe/abre ferramentas. No mundo, I abre inventário, M abre mapa.
+
+A prévia 2 altera também vegetação, material do solo e fauna. Teste fluidez em movimento e estabilidade de FPS; a fauna usa LOD visual por distância.

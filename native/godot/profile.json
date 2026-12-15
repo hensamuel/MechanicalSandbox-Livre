@@ -85,6 +85,7 @@
     "GridContainer",
     "AudioStreamWAV",
     "AudioStreamPlayer3D",
-    "HFlowContainer"
+    "HFlowContainer",
+    "SphereMesh"
   ]
 }
