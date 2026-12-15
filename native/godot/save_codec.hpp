@@ -33,7 +33,7 @@ public:
         for(auto [k,value]:state.terrain.edits)edits[String::num_int64(k[0])+":"+String::num_int64(k[1])]=value;
         for(auto k:state.terrain.removed)voxels[String::num_int64(k[0])+":"+String::num_int64(k[1])+":"+String::num_int64(k[2])]=true;
         root["terrain_edits"]=edits;root["voxel_edits"]=voxels;
-        auto& water=state.terrain.water;root["dynamic_water"]=water.enabled;root["underground_water"]=water.underground;root["rain_accumulation"]=water.rain;root["rainfall_mm_min"]=water.rainfall_mm_min;
+        auto& water=state.terrain.water;root["dynamic_water"]=water.enabled;root["underground_water"]=water.underground;root["rain_accumulation"]=water.rain;root["rainfall_mm_min"]=water.rainfall_mm_min;root["catchment_rain"]=water.catchment_rain;root["rain_cursor"]=int64_t(water.rain_cursor);root["rain_input"]=water.rain_input;root["source_input"]=water.source_input;root["source_output"]=water.source_output;
         Dictionary flood,cave,mine;for(auto [k,v]:water.surface)flood[String::num_int64(k[0])+":"+String::num_int64(k[1])]=v;
         for(auto [k,v]:water.cave)cave[String::num_int64(k[0])+":"+String::num_int64(k[1])]=v;
         for(auto [k,v]:water.mine)mine[String::num_int64(k[0])+":"+String::num_int64(k[1])+":"+String::num_int64(k[2])]=v;
@@ -65,7 +65,7 @@ public:
         if(d.has("scenery_damage")){if(d["scenery_damage"].get_type()!=Variant::DICTIONARY)return "Dano inválido.";Dictionary damage=d["scenery_damage"];Array keys=damage.keys();if(keys.size()>1024)return "Dano excede limite.";for(int i=0;i<keys.size();++i){if(keys[i].get_type()!=Variant::STRING||!number(damage[keys[i]]))return "Dano inválido.";next.terrain.scenery_damage[str(String(keys[i]))]=double(damage[keys[i]]);}}
         auto& water=next.terrain.water;
         for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"dynamic_water",&water.enabled},{"underground_water",&water.underground},{"rain_accumulation",&water.rain}}){Variant x=d.get(pair.first,*pair.second);if(x.get_type()!=Variant::BOOL)return "Estado de água inválido.";*pair.second=bool(x);}
-        Variant rainfall=d.get("rainfall_mm_min",15.);if(!number(rainfall))return "Chuva inválida.";water.rainfall_mm_min=double(rainfall);
+        Variant rainfall=d.get("rainfall_mm_min",15.);if(!number(rainfall))return "Chuva inválida.";water.rainfall_mm_min=double(rainfall);Variant catchment=d.get("catchment_rain",false),cursor=d.get("rain_cursor",0);if(catchment.get_type()!=Variant::BOOL||!integer(cursor)||double(cursor)<0||double(cursor)>4294967295.)return "Captação inválida.";water.catchment_rain=bool(catchment);water.rain_cursor=uint32_t(double(cursor));for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"rain_input",&water.rain_input},{"source_input",&water.source_input},{"source_output",&water.source_output}}){Variant v=d.get(pair.first,0.);if(!number(v))return "Balanço hídrico inválido.";*pair.second=double(v);}
         for(auto* key:{"flood_state","cave_water_state","mine_water_state"})if(d.has(key)){
             Variant raw=d[key];if(raw.get_type()!=Variant::DICTIONARY)return "Água inválida.";Dictionary table=raw;if(table.size()>2048)return "Água excede limite.";
             Array keys=table.keys();bool mine=String(key)=="mine_water_state";for(int i=0;i<keys.size();++i){if(keys[i].get_type()!=Variant::STRING)return "Chave de água inválida.";String k=keys[i];auto fields=k.split(":");if(fields.size()!=(mine?3:2))return "Chave de água inválida.";

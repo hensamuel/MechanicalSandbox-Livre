@@ -12,6 +12,7 @@ using VoxelKey=std::array<int,3>;
 struct WaterState {
     bool enabled=false,underground=false,rain=false;
     double rainfall_mm_min=15;
+    bool catchment_rain=false;uint32_t rain_cursor=0;double rain_input=0,source_input=0,source_output=0;
     std::map<SectorKey,double> surface,cave;
     std::map<VoxelKey,double> mine;
     std::map<SectorKey,std::array<float,2>> flow;
@@ -27,6 +28,9 @@ struct TerrainState {
     WaterState water;
 };
 struct TerrainMesh { SectorKey key{};std::vector<msl_vertex> vertices; };
+struct ScenerySpec {std::string id;double x=0,y=0,z=0,scale=1,damage=0;bool tree=false;};
+std::vector<ScenerySpec> sector_scenery(const TerrainState&,SectorKey);
+std::vector<VoxelKey> affected_mine_chunks(VoxelKey);
 struct StreamAnchor {double x=0,z=0,vx=0,vz=0,radius=0;};
 struct StreamPlan {std::set<SectorKey> physical,visual,retain;std::vector<SectorKey> priority;};
 StreamPlan plan_stream(bool wide,double x,double z,int quality,const std::vector<StreamAnchor>& machines);

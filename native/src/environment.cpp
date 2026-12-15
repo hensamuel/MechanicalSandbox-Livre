@@ -1,6 +1,7 @@
 #include "msl/environment.hpp"
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 namespace msl::app {
 namespace {
@@ -60,6 +61,17 @@ std::vector<msl_vertex> terrain_lod(const std::vector<msl_vertex>& full,SectorKe
     }
     return out.size()<full.size()?out:full;
 }
+std::vector<ScenerySpec> sector_scenery(const TerrainState& s,SectorKey key){
+    std::vector<ScenerySpec> out;std::mt19937 rng(uint32_t(s.seed)^(uint32_t(key[0])*73856093u)^(uint32_t(key[1])*19349663u));std::uniform_real_distribution<double> dist(2,22),scale(.7,1.4);
+    for(int i=0;i<3;++i){double x=key[0]+dist(rng),z=key[1]+dist(rng),size=scale(rng);std::string id=std::to_string(key[0])+":"+std::to_string(key[1])+":"+std::to_string(i);
+        if((std::abs(x)<12&&std::abs(z)<12)||(x>=16&&x<=64&&std::abs(z)<10)||(x>=22&&x<=50&&z>=22&&z<=50)||base_water(s,x,z).present||std::abs(x-river_x(z))<11)continue;
+        auto it=s.scenery_damage.find(id);double damage=it==s.scenery_damage.end()?0:it->second;if(damage>=1)continue;
+        out.push_back({id,x,surface_height(s,x,z),z,size,damage,i!=0});
+    }return out;
+}
+std::vector<VoxelKey> affected_mine_chunks(VoxelKey key){
+    std::set<VoxelKey> chunks;for(auto d:std::array<VoxelKey,7>{{{0,0,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}}){auto q=key;for(int i=0;i<3;++i)q[i]+=d[i];if(!inside(q))continue;for(int& n:q)n=n/4*4;chunks.insert(q);}return {chunks.begin(),chunks.end()};
+}
 std::vector<SectorKey> sculpt(TerrainState& s,double x,double z,double r,double amount){
     if(s.mode!=4||!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(r)||!std::isfinite(amount)||r<=0||r>32||std::abs(x)>224||std::abs(z)>224)return {};
     int extent=s.wide?192:96;std::set<SectorKey> changed;
@@ -84,12 +96,13 @@ bool initial_solid(VoxelKey p){
 bool occupied(const TerrainState& s,VoxelKey p){return initial_solid(p)&&!s.removed.contains(p);}
 bool carve(TerrainState& s,VoxelKey p){return s.mode==4&&p[1]>0&&occupied(s,p)&&s.removed.insert(p).second;}
 std::vector<VoxelKey> collapse(TerrainState& s,size_t limit){
-    if(s.mode!=4||limit==0)return {};std::set<VoxelKey> supported;std::vector<VoxelKey> queue,fallen;
+    if(s.mode!=4||limit==0)return {};std::array<uint8_t,1008> solid{},supported{};std::array<VoxelKey,1008> queue{};size_t head=0,tail=0;std::vector<VoxelKey> fallen;
+    auto index=[](VoxelKey q){return (q[0]*7+q[1])*12+q[2];};
+    for(int x=0;x<12;++x)for(int y=0;y<7;++y)for(int z=0;z<12;++z)solid[index({x,y,z})]=occupied(s,{x,y,z});
+    for(int x=0;x<12;++x)for(int z=0;z<12;++z){VoxelKey q{x,0,z};supported[index(q)]=1;queue[tail++]=q;}
     constexpr std::array<VoxelKey,6> dirs={VoxelKey{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
-    for(int x=0;x<12;++x)for(int z=0;z<12;++z){VoxelKey k{x,0,z};supported.insert(k);queue.push_back(k);}
-    for(size_t i=0;i<queue.size();++i)for(auto delta:dirs){auto q=queue[i];for(int a=0;a<3;++a)q[a]+=delta[a];if(occupied(s,q)&&supported.insert(q).second)queue.push_back(q);}
-    for(int y=1;y<7&&fallen.size()<limit;++y)for(int x=0;x<12&&fallen.size()<limit;++x)for(int z=0;z<12&&fallen.size()<limit;++z){VoxelKey q{x,y,z};if(occupied(s,q)&&!supported.contains(q)&&carve(s,q))fallen.push_back(q);}
-    return fallen;
+    while(head<tail){auto p=queue[head++];for(auto d:dirs){auto q=p;for(int i=0;i<3;++i)q[i]+=d[i];if(!inside(q))continue;int j=index(q);if(solid[j]&&!supported[j]){supported[j]=1;queue[tail++]=q;}}}
+    for(int y=1;y<7&&fallen.size()<limit;++y)for(int x=0;x<12&&fallen.size()<limit;++x)for(int z=0;z<12&&fallen.size()<limit;++z){VoxelKey q{x,y,z};if(solid[index(q)]&&!supported[index(q)]&&carve(s,q))fallen.push_back(q);}return fallen;
 }
 std::vector<VoxelKey> mine_chunks(){std::vector<VoxelKey> keys;for(int x=0;x<12;x+=4)for(int y=0;y<7;y+=4)for(int z=0;z<12;z+=4)keys.push_back({x,y,z});return keys;}
 std::vector<msl_vertex> mine_mesh(const TerrainState& s,VoxelKey chunk){
@@ -144,7 +157,7 @@ void water_face(std::vector<msl_vertex>& out,double x,double y,double z){
 }
 }
 std::string validate_water(const TerrainState& s){
-    auto& w=s.water;if(!finite_between(w.rainfall_mm_min,0,120)||w.surface.size()>2048||w.cave.size()>88||w.mine.size()>1008)return "Água excede limites.";
+    auto& w=s.water;if(!finite_between(w.rainfall_mm_min,0,120)||!finite_between(w.rain_input,0,1e12)||!finite_between(w.source_input,0,1e12)||!finite_between(w.source_output,0,1e12)||w.surface.size()>2048||w.cave.size()>88||w.mine.size()>1008)return "Água excede limites.";
     for(auto [k,v]:w.surface)if(!surface_valid(k,s.wide)||!finite_between(v,0,24))return "Célula de superfície inválida.";
     for(auto [k,v]:w.cave)if(!cave_valid(k)||!finite_between(v,0,14))return "Célula de caverna inválida.";
     for(auto [k,v]:w.mine)if(!mine_valid(s,k)||!finite_between(v,0,8))return "Célula de mina inválida.";
@@ -175,8 +188,8 @@ double transfer_water(TerrainState& s,double ax,double ay,double az,double bx,do
     else if(base_water(s,ax,az).present){type=3;available=volume;}
     else{type=4;available=amount(w.surface,surface)*4;if(surface==surface_cell(bx,bz))return 0;}
     double request=std::min(volume,available);if(request<=0)return 0;
-    double moved=base_water(s,bx,bz).present&&by>=surface_height(s,bx,bz)?request:add_water(s,bx,by,bz,request);
-    if(moved<=0)return 0;
+    bool destination_fixed=base_water(s,bx,bz).present&&by>=surface_height(s,bx,bz);if(type==3&&destination_fixed)return 0;double moved=destination_fixed?request:add_water(s,bx,by,bz,request);
+    if(moved<=0)return 0;if(type==3)w.source_input=std::min(1e12,w.source_input+moved);if(destination_fixed)w.source_output=std::min(1e12,w.source_output+moved);
     if(type==1){w.mine[mine]=std::max(0.,w.mine[mine]-moved);if(w.mine[mine]==0)w.mine.erase(mine);}
     else if(type==2){w.cave[cave]=std::max(0.,w.cave[cave]-moved);if(w.cave[cave]==0)w.cave.erase(cave);}
     else if(type==4){w.surface[surface]=std::max(0.,w.surface[surface]-moved/4);if(w.surface[surface]==0)w.surface.erase(surface);}
@@ -195,17 +208,20 @@ bool step_water(TerrainState& s,msl_context* ctx,double dt){
     for(auto [k,v]:w.surface)if(v>0)cell(k);
     for(auto [k,v]:w.surface)if(v>0)for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)cell({k[0]+x,k[1]+z});
     for(auto [k,v]:s.edits)for(int x=-2;x<2;++x)for(int z=-2;z<2;++z)cell({k[0]/2+x,k[1]/2+z});
+    // Sample catchment cells in rotating deterministic order; bounded sparse water remains authoritative.
+    if(w.catchment_rain&&rain>0){int side=s.wide?192:96,e=side/2;for(int i=0;i<64&&active.size()<2048;++i){unsigned q=w.rain_cursor++%unsigned(side*side);SectorKey k{int(q/side)-e,int(q%side)-e};if(surface_valid(k,s.wide)&&!base_water(s,k[0]*2+1,k[1]*2+1).present)cell(k);}}
     std::vector<SectorKey> keys(active.begin(),active.end());std::map<SectorKey,uint32_t> index;std::vector<msl_water_cell> cells;std::vector<msl_water_edge> edges;
-    for(size_t i=0;i<keys.size();++i){auto k=keys[i];index[k]=uint32_t(i);double x=k[0]*2+1,z=k[1]*2+1;auto fixed=base_water(s,x,z);cells.push_back({surface_height(s,x,z),fixed.present?0:std::min(24.,amount(w.surface,k)+rain),fixed.height,fixed.present?1u:0u});}
+    for(size_t i=0;i<keys.size();++i){auto k=keys[i];index[k]=uint32_t(i);double x=k[0]*2+1,z=k[1]*2+1;auto fixed=base_water(s,x,z);double old=amount(w.surface,k),depth=fixed.present?0:std::min(24.,old+rain);if(!fixed.present)w.rain_input=std::min(1e12,w.rain_input+std::max(0.,depth-old)*4);cells.push_back({surface_height(s,x,z),depth,fixed.height,fixed.present?1u:0u});}
     for(uint32_t i=0;i<keys.size();++i){auto k=keys[i];for(int axis=0;axis<2;++axis){auto n=k;++n[axis];auto found=index.find(n);if(found==index.end())continue;auto j=found->second;if(cells[i].fixed&&cells[j].fixed)continue;edges.push_back({i,j,surface_height(s,k[0]*2+1+(axis==0),k[1]*2+1+(axis==1)),uint32_t(axis)});}}
     std::vector<msl_water_result> results(keys.size());
     if(!keys.empty()&&msl_surface_step(ctx,cells.data(),cells.size(),edges.data(),edges.size(),dt,results.data(),results.size())!=MSL_OK)return false;
+    double before_surface=0,after_surface=0;for(size_t i=0;i<keys.size();++i)if(!cells[i].fixed){before_surface+=cells[i].depth*4;after_surface+=results[i].depth*4;}double exchange=after_surface-before_surface;if(exchange>0)w.source_input=std::min(1e12,w.source_input+exchange);else w.source_output=std::min(1e12,w.source_output-exchange);
     w.surface.clear();w.flow.clear();
     for(size_t i=0;i<keys.size();++i)if(!cells[i].fixed&&results[i].depth>0){w.surface[keys[i]]=results[i].depth;w.flow[keys[i]]={results[i].vx,results[i].vz};}
     if(w.underground){
         if(rain>0){
-            for(int x=0;x<22;++x)for(int z=0;z<4;++z){double px=19+2*x,pz=-3+2*z;if(std::abs(pz)<4&&((px>19&&px<27)||(px>53&&px<61))){SectorKey k{x,z};w.cave[k]=std::min(14.,amount(w.cave,k)+rain*4);}}
-            for(int x=0;x<12;++x)for(int z=0;z<12;++z){VoxelKey k{x,6,z};if(mine_valid(s,k)){double old=amount(w.mine,k);if(old==0)w.mine_order.push_back(k);w.mine[k]=std::min(8.,old+rain*4);}}
+            for(int x=0;x<22;++x)for(int z=0;z<4;++z){double px=19+2*x,pz=-3+2*z;if(std::abs(pz)<4&&((px>19&&px<27)||(px>53&&px<61))){SectorKey k{x,z};double old=amount(w.cave,k),next=std::min(14.,old+rain*4);w.cave[k]=next;w.rain_input=std::min(1e12,w.rain_input+next-old);}}
+            for(int x=0;x<12;++x)for(int z=0;z<12;++z){VoxelKey k{x,6,z};if(mine_valid(s,k)){double old=amount(w.mine,k);if(old==0)w.mine_order.push_back(k);w.mine[k]=std::min(8.,old+rain*4);w.rain_input=std::min(1e12,w.rain_input+w.mine[k]-old);}}
         }
         if(!w.cave.empty()){
             constexpr int n=88;std::vector<double> v(n),out(2*n);std::vector<int32_t> neighbors(n*2,-1),wet;
