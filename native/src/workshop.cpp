@@ -13,7 +13,7 @@
 
 namespace msl::app {
 using namespace detail;
-bool gear_contact(const Part& a,const Part& b){
+bool gear_contact(const Part& a,const Part& b){auto supported=[](const Part& p){return p.kind=="gear"||p.kind=="sprocket"||p.kind=="helical_gear";};if(!supported(a)||!supported(b))return false;
     auto axis=[](const Part& p){double x=p.rotation.x,y=p.rotation.y,z=p.rotation.z;return Vec3{std::cos(y)*(-std::sin(z))+std::sin(y)*std::sin(x)*std::cos(z),std::cos(x)*std::cos(z),std::sin(y)*std::sin(z)+std::cos(y)*std::sin(x)*std::cos(z)};};
     auto u=axis(a),v=axis(b);auto dot=[](Vec3 p,Vec3 q){return p.x*q.x+p.y*q.y+p.z*q.z;};if(std::abs(dot(u,v))<.995)return false;
     Vec3 delta{b.position.x-a.position.x,b.position.y-a.position.y,b.position.z-a.position.z};double axial=dot(delta,u),radial=std::sqrt(std::max(0.,dot(delta,delta)-axial*axial));
