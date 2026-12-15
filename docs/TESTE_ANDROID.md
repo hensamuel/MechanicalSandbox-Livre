@@ -48,3 +48,9 @@ Versão/commit, aparelho, Android, perfil, cena, passos para reproduzir, esperad
 
 ## Controles de exploração — incremento 29
 No mundo, com as ferramentas recolhidas, use o analógico esquerdo para andar e o direito para mirar. Coletar ataca ou colhe sob a mira; Usar interage, come, planta ou confirma uma peça de construção. Pular duas vezes rapidamente alterna voo na criação; enquanto estiver voando, mantenha Subir ou Descer pressionado. A lanterna continua no painel de exploração. Testar os quatro botões simultaneamente com os analógicos, abrir/fechar catálogo e alternar perspectiva. Verificar que a mira não permanece sobre menus. Esses controles precisam de validação física no Android.
+
+## Incremento 30 — Montagem e perspectivas
+- Em criação, ligue duas polias com correia aberta e depois cruzada. Use polia de dobro do diâmetro e confira RPM de metade do valor, invertido na cruzada. Afaste uma polia, incline-a ou desloque-a axialmente: a conexão deve ficar vermelha e a saída parar. Retorne à montagem original, ou remova e refaça a correia para outro vão.
+- Corrente: duas rodas dentadas coplanares e mesmo passo. Mude o passo ou afaste uma roda: a transmissão deve parar. Eixo explícito: engrenagem na direção axial de um eixo; deslocamento lateral interrompe a saída.
+- Alterne entre primeira pessoa, terceira por trás e terceira frontal. A frontal não exibe mira nem modifica o mundo por Coletar/Usar. Volte a uma perspectiva de interação; tente selecionar peças distantes e confirmar prévia após se afastar.
+- Posicione duas engrenagens perto do ponto correto usando grade ativa; a prévia deve ajustar o centro de encaixe (sem mudar significativamente a altura). Confirme e conecte manualmente. Fora da tolerância, não deve atrair peças distantes.

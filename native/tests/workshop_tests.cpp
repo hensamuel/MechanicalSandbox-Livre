@@ -17,6 +17,26 @@ int main(){
     CHECK(!w.connect(g2,g,"gear").empty());
     CHECK(w.step(1./60,controls));CHECK(std::abs(w.find(m)->rpm-120)<1e-8);CHECK(std::abs(w.find(g2)->rpm+60)<1e-8);CHECK(w.find(b)->charge<24000);
     CHECK(gear_contact(*w.find(g),*w.find(g2)));w.find(g2)->position.x+=.5;CHECK(w.step(1./60,controls)&&std::abs(w.find(g2)->rpm)<1e-8);w.find(g2)->position.x=5.325;w.find(g2)->position.y+=.5;CHECK(w.step(1./60,controls)&&std::abs(w.find(g2)->rpm)<1e-8);w.find(g2)->position.y=1;CHECK(w.step(1./60,controls)&&std::abs(w.find(g2)->rpm+60)<1e-8);auto save=w.state();auto bad=save;bad.parts[0].id=m;CHECK(!w.replace(bad).empty());CHECK(w.state().parts.size()==4);
+    {Part a,b;a.kind=b.kind="gear";b.teeth=24;b.position={1.25,0,0};CHECK(!gear_contact(a,b));CHECK(snap_gear_contact(b,a,.15)&&gear_contact(a,b)&&std::abs(b.position.x-1.325)<1e-8);b.position={2,0,0};CHECK(!snap_gear_contact(b,a,.15)&&b.position.x==2);b.position={1.25,.5,0};CHECK(!snap_gear_contact(b,a,.15));}
+    // Real fitted spans, pulley radii, opposite local axes and disconnected load.
+    {Workshop drive(1);std::array<double,8> ch{};int battery=drive.add("battery",{}),motor=drive.add("motor",{}),a=drive.add("pulley",{0,1,0}),b=drive.add("pulley",{2,1,0});
+     drive.find(b)->dimensions={1.6,.24,1.6};drive.find(b)->teeth=7;
+     CHECK(drive.connect(battery,motor,"wire").empty()&&drive.connect(motor,a,"shaft").empty()&&drive.connect(a,b,"belt").empty());
+     auto& link=drive.runtime().links.back();CHECK(std::abs(link.length-2)<1e-9&&mechanical_contact(*drive.find(a),*drive.find(b),link));
+     CHECK(drive.step(.016,ch)&&std::abs(drive.find(b)->rpm-60)<1e-8);
+     drive.find(b)->measured_load=1;drive.report_loads();CHECK(drive.find(a)->load_fraction>.9);
+     drive.find(b)->position.x=2.3;drive.report_loads();CHECK(drive.find(a)->load_fraction<.01);CHECK(drive.step(.016,ch)&&drive.find(b)->rpm==0);
+     drive.find(b)->position.x=2;drive.find(b)->position.y=1.2;CHECK(drive.step(.016,ch)&&drive.find(b)->rpm==0);
+     drive.find(b)->position.y=1;drive.find(b)->rotation.x=.3;CHECK(drive.step(.016,ch)&&drive.find(b)->rpm==0);
+     drive.find(b)->rotation.x=0;link.kind="cross_belt";CHECK(drive.step(.016,ch)&&std::abs(drive.find(b)->rpm+60)<1e-8);
+     drive.find(b)->rotation.x=3.141592653589793;CHECK(drive.step(.016,ch)&&std::abs(drive.find(b)->rpm-60)<1e-8);
+     drive.find(b)->position.x=.55;CHECK(!mechanical_contact(*drive.find(a),*drive.find(b),link));}
+    {Workshop drive(1);int a=drive.add("sprocket",{0,1,0}),b=drive.add("sprocket",{2,1,0});drive.find(b)->teeth=24;
+     CHECK(drive.connect(a,b,"chain").empty());auto& link=drive.runtime().links.back();CHECK(mechanical_contact(*drive.find(a),*drive.find(b),link));CHECK(std::abs(mechanical_contact_ratio(*drive.find(a),*drive.find(b),link)-.5)<1e-9);
+     int battery=drive.add("battery",{}),motor=drive.add("motor",{});std::array<double,8> ch{};CHECK(drive.connect(battery,motor,"wire").empty()&&drive.connect(motor,a,"shaft").empty());CHECK(drive.step(.016,ch)&&std::abs(drive.find(b)->rpm-60)<1e-8);
+     drive.find(b)->tooth_pitch=.05;CHECK(!mechanical_contact(*drive.find(a),*drive.find(b),drive.state().links.front()));CHECK(drive.step(.016,ch)&&drive.find(b)->rpm==0);}
+    {Part a,b;a.kind="axle";a.dimensions={.18,1.4,.18};b.kind="gear";b.position={0,.75,0};Link link{1,2,"shaft"};CHECK(mechanical_contact(a,b,link));b.position.x=.1;CHECK(!mechanical_contact(a,b,link));b.position={0,1.5,0};CHECK(!mechanical_contact(a,b,link));}
+    {Workshop drive(1);int battery=drive.add("battery",{}),motor=drive.add("motor",{}),a=drive.add("axle",{0,1,0}),b=drive.add("gear",{0,1.75,0});std::array<double,8> ch{};CHECK(drive.connect(battery,motor,"wire").empty()&&drive.connect(motor,a,"shaft").empty()&&drive.connect(a,b,"shaft").empty());CHECK(drive.step(.016,ch)&&drive.find(b)->rpm==120);drive.find(b)->position.z=.2;CHECK(drive.step(.016,ch)&&drive.find(b)->rpm==0);}
     w.erase(g);CHECK(w.state().links.size()==1);CHECK(w.replace(save).empty());CHECK(w.state().parts.size()==4);
     w.clear();b=w.add("battery",{});int r=w.add("resistor",{}),l=w.add("lamp",{}),pos=w.add("circuit_node",{}),mid=w.add("circuit_node",{}),neg=w.add("ground",{});
     for(auto c:std::vector<Link>{{b,pos,"terminal_p"},{b,neg,"terminal_n"},{r,pos,"terminal_p"},{r,mid,"terminal_n"},{l,mid,"terminal_p"},{l,neg,"terminal_n"}})CHECK(w.connect(c.a,c.b,c.kind).empty());

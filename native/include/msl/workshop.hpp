@@ -104,6 +104,12 @@ struct State {
     Life life;
 };
 bool gear_contact(const Part&,const Part&);
+bool snap_gear_contact(Part& candidate,const Part& target,double max_shift);
+// Analytical transmission mounted on parallel axes. Link.length is the fitted center span.
+Vec3 rotor_axis(const Part&);
+double transmission_radius(const Part&);
+bool mechanical_contact(const Part&,const Part&,const Link&);
+double mechanical_contact_ratio(const Part&,const Part&,const Link&);
 struct RailRoute {std::vector<int> segments;double length=0;};
 RailRoute plan_rail_route(const State&,int start,int destination,bool enabled_only=true);
 struct StructuralLoad {size_t link=0;double force=0,ratio=0;};

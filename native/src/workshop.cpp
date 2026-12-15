@@ -13,9 +13,28 @@
 
 namespace msl::app {
 using namespace detail;
-bool gear_contact(const Part& a,const Part& b){auto supported=[](const Part& p){return p.kind=="gear"||p.kind=="sprocket"||p.kind=="helical_gear";};if(!supported(a)||!supported(b))return false;
-    auto axis=[](const Part& p){double x=p.rotation.x,y=p.rotation.y,z=p.rotation.z;return Vec3{std::cos(y)*(-std::sin(z))+std::sin(y)*std::sin(x)*std::cos(z),std::cos(x)*std::cos(z),std::sin(y)*std::sin(z)+std::cos(y)*std::sin(x)*std::cos(z)};};
-    auto u=axis(a),v=axis(b);auto dot=[](Vec3 p,Vec3 q){return p.x*q.x+p.y*q.y+p.z*q.z;};if(std::abs(dot(u,v))<.995)return false;
+namespace {
+double dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+Vec3 separation(const Part& a,const Part& b){return {b.position.x-a.position.x,b.position.y-a.position.y,b.position.z-a.position.z};}
+bool toothed(const Part& p){return one(p.kind,{"gear","sprocket","helical_gear"});}
+bool axial_part(const Part& p){return one(p.kind,{"axle","gear","sprocket","helical_gear","pulley","flywheel","clutch","progressive_clutch","ratchet","bearing"});}
+double axial_half(const Part& p){return (toothed(p)||p.kind=="ratchet"?p.gear_thickness:p.dimensions.y)*p.scale*.5;}
+bool pitch_match(const Part& a,const Part& b){double pa=a.tooth_pitch*a.scale,pb=b.tooth_pitch*b.scale;return std::abs(pa-pb)<=std::max(pa,pb)*.05;}
+}
+Vec3 rotor_axis(const Part& p){
+    // Local rotation axes match the procedural rotor meshes (YXZ Euler).
+    double x=p.rotation.x,y=p.rotation.y,z=p.rotation.z;
+    if(one(p.kind,{"wheel","traction_tire"}))return {std::sin(y)*std::cos(x),-std::sin(x),std::cos(y)*std::cos(x)};
+    if(one(p.kind,{"winch","rail_wheel"}))return {std::cos(y)*std::cos(z)+std::sin(y)*std::sin(x)*std::sin(z),std::cos(x)*std::sin(z),-std::sin(y)*std::cos(z)+std::cos(y)*std::sin(x)*std::sin(z)};
+    return {std::cos(y)*(-std::sin(z))+std::sin(y)*std::sin(x)*std::cos(z),std::cos(x)*std::cos(z),std::sin(y)*std::sin(z)+std::cos(y)*std::sin(x)*std::cos(z)};
+}
+double transmission_radius(const Part& p){
+    if(p.kind=="pulley")return std::min(p.dimensions.x,p.dimensions.z)*p.scale*.4;
+    if(toothed(p)){double outer=std::clamp(p.teeth*p.tooth_pitch*p.scale,.08,8.);return outer-std::min(outer*.45,p.tooth_depth*p.scale)*.5;}
+    return 0;
+}
+bool gear_contact(const Part& a,const Part& b){if(!toothed(a)||!toothed(b))return false;
+    auto u=rotor_axis(a),v=rotor_axis(b);if(std::abs(dot(u,v))<.995)return false;
     Vec3 delta{b.position.x-a.position.x,b.position.y-a.position.y,b.position.z-a.position.z};double axial=dot(delta,u),radial=std::sqrt(std::max(0.,dot(delta,delta)-axial*axial));
     if(std::abs(axial)>=(a.gear_thickness*a.scale+b.gear_thickness*b.scale)*.5-.01)return false;
     double pa=a.tooth_pitch*a.scale,pb=b.tooth_pitch*b.scale;if(std::abs(pa-pb)>std::max(pa,pb)*.05)return false;
@@ -24,6 +43,46 @@ bool gear_contact(const Part& a,const Part& b){auto supported=[](const Part& p){
     double pitch=ra+rb-(da+db)*.5,tolerance=std::max(.005,std::min(da,db)*.28);
     if(a.kind=="helical_gear"||b.kind=="helical_gear"){if(a.kind!=b.kind||std::abs(a.helix_angle+b.helix_angle)>3)return false;}
     return std::abs(radial-pitch)<=tolerance;
+}
+bool snap_gear_contact(Part& candidate,const Part& target,double max_shift){
+    if(!toothed(candidate)||!toothed(target)||max_shift<0||!std::isfinite(max_shift))return false;
+    auto axis=rotor_axis(target),d=separation(target,candidate);double axial=dot(d,axis);Vec3 radial{d.x-axial*axis.x,d.y-axial*axis.y,d.z-axial*axis.z};double distance=std::sqrt(dot(radial,radial));
+    if(distance<1e-6)return false;
+    double correction=transmission_radius(candidate)+transmission_radius(target)-distance;
+    if(std::abs(correction)>max_shift)return false;
+    Part snapped=candidate;snapped.position.x+=radial.x/distance*correction;snapped.position.y+=radial.y/distance*correction;snapped.position.z+=radial.z/distance*correction;
+    if(!gear_contact(snapped,target))return false;
+    candidate.position=snapped.position;return true;
+}
+bool mechanical_contact(const Part& a,const Part& b,const Link& l){
+    if(l.kind=="gear")return gear_contact(a,b);
+    bool belt=l.kind=="belt"||l.kind=="cross_belt",chain=l.kind=="chain";
+    bool shaft=l.kind=="shaft"&&axial_part(a)&&axial_part(b)&&(a.kind=="axle"||b.kind=="axle");
+    if(!belt&&!chain&&!shaft)return true; // Internal/legacy drive ports have no explicit coupling geometry yet.
+    auto u=rotor_axis(a),v=rotor_axis(b),d=separation(a,b);double axial=dot(d,u),radial=std::sqrt(std::max(0.,dot(d,d)-axial*axial));
+    if(std::abs(dot(u,v))<.995)return false;
+    if(shaft)return radial<=.025&&std::abs(axial)<=axial_half(a)+axial_half(b)+.025;
+    if(belt&&(a.kind!="pulley"||b.kind!="pulley"))return false;
+    if(chain&&(a.kind!="sprocket"||b.kind!="sprocket"||!pitch_match(a,b)))return false;
+    double ra=transmission_radius(a),rb=transmission_radius(b);
+    // The rim planes must overlap, the fitted span must remain nearly constant,
+    // and the wheels cannot intersect (including flanges and tooth tips).
+    double width_a=(belt?a.dimensions.y*.65:a.gear_thickness)*a.scale;
+    double width_b=(belt?b.dimensions.y*.65:b.gear_thickness)*b.scale;
+    if(std::abs(axial)>std::min(width_a,width_b)*.20)return false;
+    double outer_a=belt?ra/.8:std::clamp(a.teeth*a.tooth_pitch*a.scale,.08,8.);
+    double outer_b=belt?rb/.8:std::clamp(b.teeth*b.tooth_pitch*b.scale,.08,8.);
+    if(radial<=outer_a+outer_b+.005)return false;
+    return l.length>0&&std::abs(radial-l.length)<=std::max(.025,l.length*.02);
+}
+double mechanical_contact_ratio(const Part& a,const Part& b,const Link& l){
+    bool shaft=l.kind=="shaft"&&axial_part(a)&&axial_part(b)&&(a.kind=="axle"||b.kind=="axle");
+    if(!shaft&&!one(l.kind,{"gear","chain","belt","cross_belt"}))return 1.;
+    double sign=dot(rotor_axis(a),rotor_axis(b))<0?-1.:1.;
+    if(l.kind=="gear"||l.kind=="chain")return sign*(l.kind=="gear"?-1.:1.)*double(a.teeth)/std::max(1,b.teeth);
+    if(l.kind=="belt"||l.kind=="cross_belt")return sign*(l.kind=="cross_belt"?-1.:1.)*transmission_radius(a)/std::max(.000001,transmission_radius(b));
+    if(shaft)return sign;
+    return 1.;
 }
 RailRoute plan_rail_route(const State& state,int start,int destination,bool enabled_only){
     struct Rail{int id;double length;Vec3 end[2];};std::vector<Rail> rails;std::unordered_map<int,size_t> ids;
@@ -259,7 +318,7 @@ std::string Workshop::replace(State next){
     state_=std::move(next);next_id_=n;topology_.valid=false;logistics_clock_=0;return {};
 }
 std::string Workshop::connect(int a,int b,std::string_view kind,double length){
-    Link link{a,b,std::string(kind),length};if(kind=="physical_rope")link.length*=1.12;if(kind=="winch_cable"){auto* p=find(a);if(p&&p->cable_min<=p->cable_max)link.length=std::clamp(length,p->cable_min,p->cable_max);}if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));
+    Link link{a,b,std::string(kind),length};if(one(kind,{"belt","cross_belt","chain"})){auto* pa=find(a);auto* pb=find(b);if(pa&&pb){auto d=separation(*pa,*pb);link.length=std::sqrt(dot(d,d));}}if(kind=="physical_rope")link.length*=1.12;if(kind=="winch_cable"){auto* p=find(a);if(p&&p->cable_min<=p->cable_max)link.length=std::clamp(length,p->cable_min,p->cable_max);}if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));
     auto e=validate(state_);if(!e.empty())state_.links.pop_back();else{topology_.valid=false;if(kind=="winch_guide"||kind=="winch_cable")for(auto& l:state_.links)if(l.a==a&&l.kind=="winch_cable"&&std::any_of(state_.links.begin(),state_.links.end(),[&](auto& g){return g.a==a&&g.kind=="winch_guide";}))l.route_pending=true;}return e;
 }
 std::vector<int> Workshop::connected(int id) const{

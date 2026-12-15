@@ -65,7 +65,7 @@ void Workshop::logistics_step(double dt){
 }
 void Workshop::report_loads(){
     if(!refresh_topology())return;auto& p=state_.parts;
-    auto& memo=scratch_.load_memo;memo.resize(p.size());std::set<std::pair<size_t,size_t>> disconnected;for(auto& l:state_.links)if(l.kind=="gear"){auto a=topology_.ix.at(l.a),b=topology_.ix.at(l.b);if(!gear_contact(p[a],p[b]))disconnected.insert({a,b});}
+    auto& memo=scratch_.load_memo;memo.resize(p.size());std::set<std::pair<size_t,size_t>> disconnected;for(auto& l:state_.links)if(drive(l.kind)){auto a=topology_.ix.at(l.a),b=topology_.ix.at(l.b);if(!mechanical_contact(p[a],p[b],l))disconnected.insert({a,b});}
     for(auto it=topology_.drive_order.rbegin();it!=topology_.drive_order.rend();++it){
         size_t i=*it;auto& q=p[i];double load=std::clamp(q.measured_load,0.,1.);
         auto& children=topology_.drives[i];double sum=0;size_t active=0;for(auto j:children){if(disconnected.contains({i,j}))continue;sum+=memo[j];++active;}
@@ -290,14 +290,13 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         if(q.kind=="flywheel")m.flags|=MSL_MECH_FLYWHEEL;
     }
     for(const auto& l:state_.links)if(drive(l.kind)){
-        size_t a=ix.at(l.a),b=ix.at(l.b);auto& m=mechanical_[b];auto& q=p[b];auto& src=p[a];if(l.kind=="gear"&&!gear_contact(src,q))continue;++mechanical_[a].branches;
+        size_t a=ix.at(l.a),b=ix.at(l.b);auto& m=mechanical_[b];auto& q=p[b];auto& src=p[a];if(!mechanical_contact(src,q,l))continue;++mechanical_[a].branches;
         if(l.kind=="planet_ring"){m.ring=int(a);continue;}
         m.parent=int(a);
         if(l.kind=="diff_left")m.diff_sign=1;
         if(l.kind=="diff_right")m.diff_sign=-1;
-        if(one(l.kind,{"gear","belt","cross_belt","chain"})&&one(src.kind,{"gear","sprocket","pulley","helical_gear"})&&one(q.kind,{"gear","sprocket","pulley","helical_gear"}))
-            m.ratio=l.kind=="gear"?double(src.teeth)/q.teeth:double(src.teeth)*src.scale/(double(q.teeth)*q.scale);
-        if(one(l.kind,{"gear","cross_belt","bevel_drive"}))m.ratio*=-1;
+        m.ratio*=mechanical_contact_ratio(src,q,l);
+        if(l.kind=="bevel_drive")m.ratio*=-1;
         if(l.kind=="bevel_drive")m.ratio*=double(src.teeth)*src.scale/std::max(1.,double(q.teeth)*q.scale);
         if(l.kind=="worm_drive")m.ratio*=double(src.worm_starts)/std::max(1,q.teeth);
         if(q.kind=="gearbox")m.ratio*=q.gear_ratio;
