@@ -14,3 +14,6 @@ Se necessário, use chmod +x no executável. Builds preview incluem run.sh e BUI
 Roteiro: testar a oficina inicial, Simular/Pausar, Novo mundo / semente, sobrevivência, inventário, salvar/abrir .msl e .mslr, mapa, conexões LAN com outra instância em user data separado (para não compartilhar arquivos locais), servidor dedicado, e diagnóstico/CSV. Preserve cópia dos saves antes de testar. Em caso de falha, abra pelo terminal e envie log, seed, BUILD.txt, GPU/driver e passos para reproduzir.
 
 Servidor: leia docs/SERVIDOR_LAN.md no repositório. Protocolo 3 requer builds compatíveis. Tráfego não cifrado; LAN confiável ou VPN.
+
+## Controles da prévia 2
+WASD move a câmera na garagem, Q/E sobe/desce, Shift acelera, botão central arrasta, direito orbita, roda aproxima/afasta, F foca seleção, Tab recolhe/abre ferramentas. No mundo, I abre inventário, M abre mapa.

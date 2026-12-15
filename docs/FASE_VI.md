@@ -77,3 +77,6 @@ Formato opcional .mslr: manifesto com SHA-256, regiões de 96 m, arquivos imutá
 
 ## Incremento 20 — Estado independente de jogadores (núcleo)
 SurvivalSession separa inventário, equipamento, atributos, posição e progresso por jogador, usando operações autoritativas sobre entidades compartilhadas. Colheita, fabricação, consumo, comércio, baús, plantio e pesquisa executam no contexto do jogador; teste garante que um recurso só possa ser coletado uma vez e o inventário do anfitrião não seja alterado. Movimento terrestre preliminar validado no servidor com orçamento de tempo, sem teleportes de cliente. Esta classe ainda não está conectada ao transporte LAN nem ao salvamento de perfis, e não representa sobrevivência cooperativa jogável.
+
+## Incremento 21 — Experiência de edição e interface
+Câmera de garagem com WASD, Q/E, Shift, arraste central, F para focar e translação de dois dedos. Interface compacta 1280×720, ferramentas recolhíveis por Tab, categorias com botões em múltiplas linhas e rolagem vertical, ações contextuais de seleção e exploração. I/M para inventário/mapa. Prévia Linux 2.

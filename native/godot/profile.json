@@ -84,6 +84,7 @@
     "PacketPeerUDP",
     "GridContainer",
     "AudioStreamWAV",
-    "AudioStreamPlayer3D"
+    "AudioStreamPlayer3D",
+    "HFlowContainer"
   ]
 }
