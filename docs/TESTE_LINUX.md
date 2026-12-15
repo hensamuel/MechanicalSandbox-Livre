@@ -21,3 +21,5 @@ WASD move a câmera na garagem, Q/E sobe/desce, Shift acelera, botão central ar
 A prévia 2 altera também vegetação, material do solo e fauna. Teste fluidez em movimento e estabilidade de FPS; a fauna usa LOD visual por distância.
 
 No mundo, pressione F para capturar o mouse e olhar livremente; Esc libera. Clique esquerdo coleta/ataca e direito interage, E interage, roda muda hotbar. Tab abre ferramentas e libera cursor.
+
+Prévia 3: menu inicial, mundos nomeados, F5 alterna perspectivas. Seed vazia gera número aleatório; texto/número fixa a geração. Mundos nomeados salvam independentemente em user://mundos. Esc libera mouse; pressione de novo para menu. Engrenagens distantes não transmitem movimento.

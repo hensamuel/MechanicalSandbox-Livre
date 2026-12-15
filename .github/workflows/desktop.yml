@@ -47,7 +47,7 @@ jobs:
           cp tools/linux/run-msl.sh dist/run.sh
           chmod +x dist/run.sh
           cp docs/TESTE_LINUX.md dist/LEIA-ME.md
-          printf 'commit=%s\nversion=3.0.0-linux-preview.2\n' "$GITHUB_SHA" > dist/BUILD.txt
+          printf 'commit=%s\nversion=3.0.0-linux-preview.3\n' "$GITHUB_SHA" > dist/BUILD.txt
           (cd dist && sha256sum MechanicalSandbox-CPP.x86_64 > SHA256SUMS)
           tar -czf MechanicalSandbox-CPP-Linux.tar.gz -C dist .
       - uses: actions/upload-artifact@v4

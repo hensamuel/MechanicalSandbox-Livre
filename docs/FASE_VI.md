@@ -89,3 +89,6 @@ Céu procedural com horizonte e iluminação por hora/clima, névoa de distânci
 
 ## Incremento 24 — Contato de engrenagens e câmera
 Engrenagens paralelas só transmitem torque/RPM quando os dentes têm módulo compatível, distância radial de engrenamento, sobreposição axial e eixos alinhados. Ligações antigas permanecem no save, mas ficam inativas quando separadas. Relação de transmissão por número de dentes; carga desconectada não é repassada. Exemplo inicial corrigido. Modelo analítico de contato, não simulação individual de dentes. F5 alterna primeira pessoa, terceira por trás e terceira frontal; câmera evita atravessar obstáculos. Correção de API de céu e passo de animais baseado no deslocamento de alvo.
+
+## Incremento 25 — Menu e mundos nomeados
+Menu inicial com um jogador, multijogador e configurações, lista de mundos em user://mundos, criação com nome, modo e semente opcional, salvamento por arquivo independente. Mundo novo sempre usa gerador 1, clima e cavernas regionais; mina inicial gerada igualmente nos dois modos. Limite atual 1536 m de largura. Criação e sobrevivência começam em exploração. Arquivos .msl anteriores podem ser abertos manualmente. Menu de rede ainda utiliza oficina cooperativa, não sobrevivência remota.
