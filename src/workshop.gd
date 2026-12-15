@@ -1008,11 +1008,14 @@ func _process(delta: float) -> void:
 	link_timer += delta
 	if show_links and link_timer >= 1.0/(15.0 if performance_mode==0 or graphics_effective==0 else 30.0):
 		link_timer = 0.0
-		var signature := link_state_signature()
-		if not running and last_link_render_valid and signature==link_signature:
-			return
-		link_signature = signature
-		last_link_render_valid = true
+		if not running:
+			var signature := link_state_signature()
+			if last_link_render_valid and signature==link_signature:
+				return
+			link_signature = signature
+			last_link_render_valid = true
+		else:
+			last_link_render_valid = false
 		line_mesh.clear_surfaces()
 		if not network.links.is_empty():
 			line_mesh.surface_begin(Mesh.PRIMITIVE_LINES,line_material)
@@ -4449,4 +4452,7 @@ func set_native_terrain(value: bool) -> void:
 	config.save("user://dispositivo.cfg")
 	if is_instance_valid(valley):
 		valley.native_terrain_enabled = value
+		# Discard cached or in-flight geometry computed by the previous backend.
+		valley.terrain_revision += 1
+		valley.prefetch_cache.clear()
 	message("Backend dos próximos lotes: "+("C++ (com fallback)" if value else "GDScript"))

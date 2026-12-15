@@ -256,5 +256,23 @@ func run() -> void:
 		quit(21)
 		return
 	print("BRIDGE PREFETCH: PASS")
+	world.clear_world()
+	var inert = world.spawn("block",Vector3.ZERO)
+	inert.rpm = 123.0
+	inert.available_torque = 45.0
+	world.network.native_enabled = true
+	world.network.solve_mechanical(world.parts,world.network.topology(),{})
+	if world.network.mechanical_backend!="Inativo" or inert.rpm!=0 or inert.available_torque!=0 or not world.network.native_ids.is_empty():
+		printerr("BRIDGE FAIL: montagem passiva")
+		quit(22)
+		return
+	var flywheel = world.spawn("flywheel",Vector3(2,0,0))
+	flywheel.previous_rpm = 50.0
+	world.network.solve_mechanical(world.parts,world.network.topology(),{})
+	if world.network.mechanical_backend!="C++" or world.network.native_ids.size()!=1 or absf(flywheel.rpm-48.33)>0.00001:
+		printerr("BRIDGE FAIL: inércia isolada")
+		quit(23)
+		return
+	print("BRIDGE PASSIVE: PASS")
 	print("BRIDGE RESULT: PASS")
 	quit()

@@ -389,7 +389,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				part.filter_state = lerpf(part.filter_state,part.signal_in,1.0-exp(-delta/maxf(part.period,0.01)))
 	for id in parts:
 		var part = parts[id]
-		var source := supply(id,parts,wires,{})
+		# Non-electrical parts with no incoming wire cannot be a source.
+		var source := supply(id,parts,wires,{}) if wires.has(id) or part.kind in ["battery","generator"] else -1
 		part.power = 1.0 if source >= 0 and running and part.enabled else 0.0
 		if part.channel > 0:
 			part.live_input = float(channels[clampi(part.channel-1,0,channels.size()-1)])
@@ -434,7 +435,7 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			if part.kind == "led":
 				part.power *= clampf(part.live_input,0,1)
 		part.rpm = 0.0
-		if part.screen != null:
+		if part.screen != null and (not running or not inputs.has(id)):
 			part.screen.text = "0 RPM"
 	if not running:
 		return
@@ -566,8 +567,8 @@ func solve_mechanical(parts: Dictionary,graph: Dictionary,powered: Dictionary) -
 	var diff_outputs: Dictionary = graph.diff_outputs
 	var branch_count: Dictionary = graph.branches
 	if native_enabled and native_mechanical(parts,incoming,ring_inputs,diff_outputs,branch_count,powered):
-		mechanical_backend = "C++"
-		mechanical_participants = native_solver.participants
+		mechanical_backend = "Inativo" if native_ids.is_empty() else "C++"
+		mechanical_participants = 0 if native_ids.is_empty() else native_solver.participants
 		return
 	var memo := {}
 	for id in parts:
@@ -577,9 +578,15 @@ func solve_mechanical(parts: Dictionary,graph: Dictionary,powered: Dictionary) -
 		parts[id].available_torque = torque_budget(id,parts,incoming,ring_inputs,branch_count,torque_memo)
 
 func native_mechanical(parts: Dictionary,incoming: Dictionary,ring_inputs: Dictionary,diff_outputs: Dictionary,branches: Dictionary,powered: Dictionary) -> bool:
-	if parts.is_empty() or not native_solver.available():
+	if not native_solver.available():
 		return false
-	var ids := parts.keys()
+	# Only nodes with dependencies or independent rotational state enter the ABI.
+	# Branches include sources of every DRIVE edge, including planetary rings.
+	var ids: Array = []
+	for id in parts:
+		var part = parts[id]
+		if incoming.has(id) or ring_inputs.has(id) or branches.has(id) or part.kind in ["planetary","flywheel"] or (part.kind=="motor" and powered.has(id)):
+			ids.append(id)
 	if ids!=native_ids:
 		native_ids = ids
 		native_index.clear()
@@ -653,9 +660,16 @@ func native_mechanical(parts: Dictionary,incoming: Dictionary,ring_inputs: Dicti
 		native_values[i*9+6] = wheel_delta
 		native_values[i*9+7] = torque
 		native_values[i*9+8] = part.mechanical_efficiency
-	var result: PackedFloat64Array = native_solver.mechanical_step(native_indices,native_values,native_workers)
-	if result.size()!=ids.size()*4:
-		return false
+	var result := PackedFloat64Array()
+	if not ids.is_empty():
+		result = native_solver.mechanical_step(native_indices,native_values,native_workers)
+		if result.size()!=ids.size()*4:
+			return false
+	# Commit only after a valid result. Omitted nodes have no incoming RPM or torque.
+	for id in parts:
+		if not native_index.has(id):
+			parts[id].rpm = 0.0
+			parts[id].available_torque = 0.0
 	for i in ids.size():
 		var part = parts[ids[i]]
 		part.rpm = result[i*4]
