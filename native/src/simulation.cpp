@@ -23,17 +23,27 @@ bool Workshop::refresh_topology(){
         if(l.kind=="fluid_actuator")t.actuator[a]=int(b);
         if(drive(l.kind))t.drives[a].push_back(b);
     }
+    // Cache deterministic topological orders. Input order remains link insertion order.
+    auto order=[&](const std::vector<std::vector<size_t>>& children,std::vector<size_t>& out){
+        std::vector<size_t> degree(n,0);for(auto& row:children)for(size_t j:row)++degree[j];
+        out.clear();out.reserve(n);for(size_t i=0;i<n;++i)if(!degree[i])out.push_back(i);
+        for(size_t k=0;k<out.size();++k)for(size_t j:children[out[k]])if(--degree[j]==0)out.push_back(j);
+        return out.size()==n;
+    };
+    std::vector<std::vector<size_t>> signal_children(n);
+    for(size_t i=0;i<n;++i)for(size_t j:t.inputs[i])signal_children[j].push_back(i);
+    if(!order(signal_children,t.signal_order)||!order(t.drives,t.drive_order))return false;
     t.valid=true;++topology_rebuilds_;return true;
 }
 void Workshop::report_loads(){
     if(!refresh_topology())return;auto& p=state_.parts;
-    auto& memo=scratch_.load_memo;memo.assign(p.size(),-1);
-    auto visit=[&](auto&& self,size_t i)->double{
-        if(memo[i]>=0)return memo[i];auto& q=p[i];double load=std::clamp(q.measured_load,0.,1.);
-        auto& children=topology_.drives[i];double sum=0;for(auto j:children)sum+=self(self,j);
-        if(!children.empty())load=std::max(load,sum/children.size());return memo[i]=load;
-    };
-    for(size_t i=0;i<p.size();++i)p[i].load_fraction=visit(visit,i);
+    auto& memo=scratch_.load_memo;memo.resize(p.size());
+    for(auto it=topology_.drive_order.rbegin();it!=topology_.drive_order.rend();++it){
+        size_t i=*it;auto& q=p[i];double load=std::clamp(q.measured_load,0.,1.);
+        auto& children=topology_.drives[i];double sum=0;for(auto j:children)sum+=memo[j];
+        if(!children.empty())load=std::max(load,sum/children.size());
+        memo[i]=q.load_fraction=load;
+    }
 }
 bool Workshop::step(double dt,const std::array<double,8>& channels){
     if(!ctx_||!bounded(dt,0,1))return false;
@@ -52,9 +62,9 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             q.control=q.kind=="button"?(a>.5?q.control_max:q.control_rest):q.control_return?(a>=0?std::lerp(q.control_rest,q.control_max,a):std::lerp(q.control_rest,q.control_min,-a)):q.control_min+(q.control_max-q.control_min)*(a+1)*.5;
         }
     }
-    auto& memo=scratch.memo;memo.resize(n);auto& mark=scratch.mark;mark.assign(n,0);scratch.signal_values.resize(n);
-    std::function<double(size_t)> logic=[&](size_t i)->double{
-        if(mark[i]==2)return memo[i];if(mark[i]==1)return 0;mark[i]=1;
+    auto& memo=scratch.memo;memo.resize(n);scratch.signal_values.resize(n);
+    auto logic=[&](size_t i){return memo[i];};
+    for(size_t i:topology_.signal_order){
         auto& q=p[i];auto k=std::string_view(q.kind);double value=q.signal;
         auto& in=scratch.signal_values[i];in.clear();in.reserve(inputs[i].size());for(auto j:inputs[i])in.push_back(logic(j));
         double first=in.empty()?0:in[0];
@@ -79,8 +89,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(k=="tilt_sensor")value=q.sensor_value;
         else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor","altitude_sensor","sensor","water_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
         else if(spec(k)->rotor)value=q.rpm/600;
-        if(!q.enabled)value=0;mark[i]=2;return memo[i]=q.signal=std::clamp(value,-1.,1.);
-    };
+        if(!q.enabled)value=0;memo[i]=q.signal=std::clamp(value,-1.,1.);
+    }
     for(size_t i=0;i<n;++i){
         for(auto j:inputs[i]){double value=logic(j);if(std::abs(value)>std::abs(p[i].signal_in))p[i].signal_in=value;}
     }

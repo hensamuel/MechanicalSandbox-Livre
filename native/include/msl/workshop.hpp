@@ -105,6 +105,7 @@ class Workshop {
         std::unordered_map<int,size_t> ix;
         std::vector<std::vector<size_t>> wires,inputs,drives;
         std::vector<int> pos,neg,hose,actuator;
+        std::vector<size_t> signal_order,drive_order;
     } topology_;
     uint64_t topology_rebuilds_=0;
     struct WireLoad {size_t dest,source;std::vector<size_t> route;double volts=0,amps=0,load_voltage=0;};

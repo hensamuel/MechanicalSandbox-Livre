@@ -99,5 +99,5 @@ const std::vector<PartSpec>& catalog(){
         {"marine_propeller","Hélice aquática",{1.1,.3,1.1},1.2,0x719fb5,true}
     };return list;
 }
-const PartSpec* spec(std::string_view kind){for(const auto& s:catalog())if(kind==s.kind)return &s;return nullptr;}
+const PartSpec* spec(std::string_view kind){static const auto index=[](){std::unordered_map<std::string_view,const PartSpec*> out;out.reserve(catalog().size());for(const auto& s:catalog())out.emplace(s.kind,&s);return out;}();auto it=index.find(kind);return it==index.end()?nullptr:it->second;}
 }

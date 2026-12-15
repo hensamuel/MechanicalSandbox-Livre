@@ -14,3 +14,8 @@ Base: native-core, 1d7b9f2. Distribuição e versão estável continuam adiadas.
 3.1 juntas universais reais, tensionadores e rolamento físico; 3.2 conversores e fontes; 3.3 direção, pneus, transmissão veicular; 3.4 polias/correntes/cabos com contato e içamento avançado; 3.5 gráficos e circuitos complexos; 3.6 retorno hidráulico explícito e pneumática; 3.7 rotores e dinâmica aquática/aerodinâmica avançada; 3.8 expansão espacial/cavernas/mineração volumétrica; 3.9 editor paramétrico extensível; 4.0 revisão de escala, máquinas e arquitetura.
 
 Não marcar a Fase V como concluída; esta revisão é o primeiro incremento integrado.
+
+## Revisão 2 — escala e arquitetura (4.0 parcial)
+- Busca no catálogo por índice imutável, em vez de percorrer as 95 entradas a cada consulta.
+- Ordens topológicas de sinais e propagação de carga mecânica cacheadas, com avaliação iterativa (sem recursão nesses dois caminhos). A ordem das portas continua sendo a ordem de inserção das conexões.
+- Regressões com duas cadeias de 12.000 peças, sem limite artificial novo. São testes de núcleo, não previsão de FPS nem de capacidade gráfica. Busca de caminhos de alimentação e demais solvers ainda precisam de revisão de escala.

@@ -127,5 +127,11 @@ int main(){
      ch[0]=.8;CHECK(phase.step(.016,ch));CHECK(std::abs(phase.find(mem)->memory_value-.25)<1e-8);ch[2]=0;CHECK(phase.step(.016,ch));CHECK(std::abs(phase.find(out)->sensor_value-.25)<1e-8);
      auto state=phase.state();CHECK(phase.replace(state).empty());CHECK(std::abs(phase.find(mem)->memory_value-.25)<1e-8);}
     {Workshop phase(1);std::array<double,8> ch{};int b=phase.add("battery",{}),lamp=phase.add("lamp",{}),sensor=phase.add("current_sensor",{}),display=phase.add("display",{});CHECK(phase.connect(b,lamp,"wire").empty());CHECK(phase.connect(lamp,sensor,"signal").empty());CHECK(phase.connect(sensor,display,"signal").empty());CHECK(phase.step(.016,ch));CHECK(phase.find(sensor)->sensor_value>0);CHECK(phase.step(.016,ch));CHECK(phase.find(display)->sensor_value>0);}
+    {Workshop phase(2);State state;constexpr int count=12000;state.parts.reserve(count);state.links.reserve(count-1);
+     for(int i=1;i<=count;++i){Part p;p.id=i;p.kind=i==1?"lever":"signal_math";if(i==1)p.control=.375;state.parts.push_back(p);if(i>1)state.links.push_back({i-1,i,"signal"});}
+     CHECK(phase.replace(std::move(state)).empty());std::array<double,8> ch{};CHECK(phase.step(.016,ch));CHECK(std::abs(phase.find(count)->signal-.375)<1e-8);auto builds=phase.topology_rebuilds();CHECK(phase.step(.016,ch)&&phase.topology_rebuilds()==builds);}
+    {Workshop phase(2);State state;constexpr int count=12000;state.parts.reserve(count);state.links.reserve(count-1);
+     for(int i=1;i<=count;++i){Part p;p.id=i;p.kind="axle";if(i==count)p.measured_load=.8;state.parts.push_back(p);if(i>1)state.links.push_back({i-1,i,"shaft"});}
+     CHECK(phase.replace(std::move(state)).empty());phase.report_loads();CHECK(std::abs(phase.find(1)->load_fraction-.8)<1e-8);}
     std::cout<<"WORKSHOP CORE PASS\n";
 }
