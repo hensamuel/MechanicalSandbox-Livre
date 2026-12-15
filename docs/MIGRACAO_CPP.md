@@ -12,3 +12,5 @@ Quarta etapa: integração de cinco terrenos na oficina C++ (plano, obstáculos,
 A oficina só cria cena e modelo em runtime (não no editor); o teste headless é chamado após o ciclo de entrada na árvore, e o projeto isolado registra explicitamente a extensão antes da validação.
 
 Etapa 5: solda, dobradiça, pino, slider e suspensão; configuração de eixo, limites, exclusão de colisão, ruptura por separação em três ticks e forças de mola/amortecimento. Dados de junta persistem em .msl. Ruptura por impulso de impacto, servo, cordas segmentadas e guincho ainda não foram portados. Os controles de junta iniciais alteram a última junta da peça selecionada; edição detalhada dos pivôs e limites ainda não tem UI própria.
+
+O decodificador valida explicitamente números inteiros do JSON (Godot pode devolver float), não depende de igualdade de Variants de tipos diferentes e só substitui a saída depois de validar tudo. Autoteste registra transmissão, salvamento, rejeição de corrupção, cena, terreno e juntas separadamente.

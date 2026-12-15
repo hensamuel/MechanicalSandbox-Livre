@@ -50,6 +50,7 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <unordered_map>
 #include <memory>
@@ -329,13 +330,15 @@ class MSLWorkshop : public Node3D {
         root["parts"]=parts;root["links"]=links;return root;
     }
     String package(){String payload=JSON::stringify(encode_state());Dictionary e;e["format"]="MechanicalSandbox-Livre";e["schema"]=1;e["kind"]="world";e["payload"]=payload;e["sha256"]=payload.sha256_text();return JSON::stringify(e);}
-    String decode(const String& raw,State& next){
+    String decode(const String& raw,State& output){
+        State next;
         if(raw.to_utf8_buffer().size()>4194304)return "Arquivo excede 4 MiB.";
         Variant parsed=JSON::parse_string(raw);if(parsed.get_type()!=Variant::DICTIONARY)return "Pacote inválido.";Dictionary e=parsed;
-        if(e.get("format","")!=Variant("MechanicalSandbox-Livre")||e.get("schema",0)!=Variant(1)||e.get("kind","")!=Variant("world")||e.get("payload",Variant()).get_type()!=Variant::STRING)return "Cabeçalho inválido.";
-        String payload=e["payload"];if(e.get("sha256","")!=Variant(payload.sha256_text()))return "SHA-256 inválido.";
+        Variant format=e.get("format",Variant()),schema=e.get("schema",Variant()),kind=e.get("kind",Variant());
+        if(format.get_type()!=Variant::STRING||String(format)!="MechanicalSandbox-Livre"||!integer(schema)||int(schema)!=1||kind.get_type()!=Variant::STRING||String(kind)!="world"||e.get("payload",Variant()).get_type()!=Variant::STRING)return "Cabeçalho inválido.";
+        String payload=e["payload"];Variant checksum=e.get("sha256",Variant());if(checksum.get_type()!=Variant::STRING||String(checksum)!=payload.sha256_text())return "SHA-256 inválido.";
         parsed=JSON::parse_string(payload);if(parsed.get_type()!=Variant::DICTIONARY)return "Mundo inválido.";Dictionary d=parsed;
-        if(d.get("version",0)!=Variant(1)||d.get("parts",Variant()).get_type()!=Variant::ARRAY||d.get("links",Variant()).get_type()!=Variant::ARRAY)return "Mundo inválido.";
+        Variant version=d.get("version",Variant());if(!integer(version)||int(version)!=1||d.get("parts",Variant()).get_type()!=Variant::ARRAY||d.get("links",Variant()).get_type()!=Variant::ARRAY)return "Mundo inválido.";
         Variant mode=d.get("terrain",0);if(!integer(mode))return "Terreno inválido.";next.terrain.mode=int(mode);
         for(auto* key:{"wide_valley","dynamic_water","underground_water","rain_accumulation"})if(bool(d.get(key,false)))return "Recurso de ambiente ainda não migrado.";
         for(auto* key:{"terrain_edits","voxel_edits"})if(d.has(key)){
@@ -363,7 +366,7 @@ class MSLWorkshop : public Node3D {
             for(auto pair:std::initializer_list<std::pair<const char*,int*>>{{"teeth",&p.teeth},{"sun_teeth",&p.sun_teeth},{"ring_teeth",&p.ring_teeth},{"channel",&p.channel},{"logic",&p.logic_mode},{"count_limit",&p.count_limit}}){Variant x=row.get(pair.first,*pair.second);if(!integer(x))return "Inteiro inválido.";*pair.second=int(x);}
             for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"anchored",&p.anchored},{"enabled",&p.enabled},{"control_invert",&p.control_invert}}){Variant x=row.get(pair.first,*pair.second);if(x.get_type()!=Variant::BOOL)return "Estado inválido.";*pair.second=bool(x);}
             Variant program=row.get("program","a");if(program.get_type()!=Variant::STRING)return "Programa inválido.";p.program=str(String(program));
-            p.air=row.get("fluid_medium",p.kind=="compressor"||p.kind=="air_tank"||p.kind=="pneumatic"?"air":"oil")==Variant("air");
+            Variant medium=row.get("fluid_medium",String(p.kind=="compressor"||p.kind=="air_tank"||p.kind=="pneumatic"?"air":"oil"));if(medium.get_type()!=Variant::STRING||(String(medium)!="air"&&String(medium)!="oil"))return "Fluido inválido.";p.air=String(medium)=="air";
             if(p.kind=="air_tank")p.pressure=p.pressure_limit*p.fluid_volume/std::max(.001,p.fluid_capacity);
             next.parts.push_back(std::move(p));
         }
@@ -377,7 +380,7 @@ class MSLWorkshop : public Node3D {
                 for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"custom",&j.custom},{"limited",&j.limited},{"exclude_collision",&j.exclude_collision},{"breakable",&j.breakable}}){Variant val=jd.get(pair.first,*pair.second);if(val.get_type()!=Variant::BOOL)return "Estado de junta inválido.";*pair.second=bool(val);}
             }
             next.links.push_back(std::move(link));}
-        return gs(Model::validate(next));
+        String error=gs(Model::validate(next));if(error.is_empty())output=std::move(next);return error;
     }
     void save(){
         String path="user://oficina_cpp.msl",temp=path+".tmp",backup=path+".bak";
@@ -462,13 +465,21 @@ class MSLWorkshop : public Node3D {
         if(!b.body->is_freeze_enabled())b.body->apply_central_force(axis*force);
     }
     void self_test(){
-        demo();std::array<double,8> ch{};bool ok=model_->step(1./60,ch)&&std::abs(model_->find(4)->rpm+60)<.001;
-        State next;String raw=package();ok=ok&&decode(raw,next).is_empty()&&next.parts.size()==4&&next.links.size()==3;
-        ok=ok&&!decode(raw.replace("MechanicalSandbox-Livre","Invalido"),next).is_empty();
-        ok=ok&&visuals_.size()==4&&camera_&&catalog_&&inspection_;
-        model_->runtime().terrain.mode=4;auto edited=msl::app::sculpt(model_->runtime().terrain,0,0,4,-1);msl::app::carve(model_->runtime().terrain,{3,3,5});rebuild_terrain();
-        State terrain;ok=ok&&terrain_tiles_.size()==64&&mine_tiles_.size()==18&&!edited.empty()&&decode(package(),terrain).is_empty()&&terrain.terrain.edits.size()>0&&terrain.terrain.removed.size()==1;
-        int frame=model_->add("block",{0,4,0}),wheel=model_->add("wheel",{1,4,0});build_part(*model_->find(frame));build_part(*model_->find(wheel));ok=ok&&model_->connect(frame,wheel,"hinge").empty();build_joints();ok=ok&&joints_.size()==1;clear_joints();
+        bool ok=true;
+        auto check=[&](const char* title,bool pass){UtilityFunctions::print(String("NATIVE APP ")+title+": "+(pass?"PASS":"FAIL"));ok=ok&&pass;};
+        demo();std::array<double,8> ch{};bool stepped=model_->step(1./60,ch);
+        UtilityFunctions::print("NATIVE APP RPM: ",model_->find(4)->rpm);
+        check("TRANSMISSION",stepped&&std::abs(model_->find(4)->rpm+60)<.001);
+        State next;String raw=package();String err=decode(raw,next);UtilityFunctions::print("NATIVE APP SAVE DETAIL: ",err);
+        check("SAVE",err.is_empty()&&next.parts.size()==4&&next.links.size()==3);
+        check("CORRUPTION",!decode(raw.replace("MechanicalSandbox-Livre","Invalido"),next).is_empty()&&next.parts.size()==4);
+        check("SCENE",visuals_.size()==4&&camera_&&catalog_&&inspection_);
+        model_->runtime().terrain.mode=4;auto edited=msl::app::sculpt(model_->runtime().terrain,0,0,4,-1);bool carved=msl::app::carve(model_->runtime().terrain,{3,3,5});rebuild_terrain();
+        State terrain;err=decode(package(),terrain);UtilityFunctions::print("NATIVE APP TERRAIN DETAIL: ",err);
+        check("TERRAIN",terrain_tiles_.size()==64&&mine_tiles_.size()==18&&!edited.empty()&&carved&&err.is_empty()&&terrain.terrain.edits.size()>0&&terrain.terrain.removed.size()==1);
+        int frame=model_->add("block",{0,4,0}),wheel=model_->add("wheel",{1,4,0});build_part(*model_->find(frame));build_part(*model_->find(wheel));auto joint_err=model_->connect(frame,wheel,"hinge");build_joints();
+        State joints;err=decode(package(),joints);UtilityFunctions::print("NATIVE APP JOINT DETAIL: ",err);
+        check("JOINT",joint_err.empty()&&joints_.size()==1&&err.is_empty()&&joints.links.back().kind=="hinge");clear_joints();
         UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
     }
 protected:
