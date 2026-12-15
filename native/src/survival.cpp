@@ -1,4 +1,5 @@
 #include "msl/workshop.hpp"
+#include "msl/part_geometry.hpp"
 #include <algorithm>
 #include <cmath>
 #include <random>
