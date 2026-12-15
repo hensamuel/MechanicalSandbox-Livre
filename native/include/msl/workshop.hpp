@@ -12,6 +12,8 @@ struct Vec3 { double x=0,y=0,z=0; };
 struct PartSpec { const char* kind; const char* name; Vec3 size; double mass; uint32_t color; bool rotor; };
 const std::vector<PartSpec>& catalog();
 const PartSpec* spec(std::string_view kind);
+struct ProgramResult { double value=0; std::string error; };
+ProgramResult evaluate(std::string_view program,const std::vector<double>& inputs,double time);
 struct Part {
     int id=0;
     std::string kind;
@@ -22,6 +24,11 @@ struct Part {
     double rpm=0,torque=0,power=0,amps=0,measured_voltage=0,node_voltage=0,pressure=0,phase=0;
     int teeth=12,sun_teeth=12,ring_teeth=24,channel=0;
     double diff_bias=0;
+    double signal=0,signal_in=0,elapsed=0,period=2,duty=.5,threshold=.5,gain=1,bias=0,filter=0;
+    double control=0,control_min=-1,control_max=1,control_rest=0,sensor_value=0;
+    int logic_mode=0,count_limit=10,pulse_count=0;
+    bool last_high=false,control_invert=false;
+    std::string program="a",program_error;
     bool enabled=true,anchored=true,air=false;
 };
 struct Link { int a=0,b=0; std::string kind; double length=1; };

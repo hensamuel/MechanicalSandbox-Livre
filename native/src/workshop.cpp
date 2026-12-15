@@ -5,6 +5,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <numeric>
+#include <sstream>
+#include <cstdlib>
 
 namespace msl::app {
 const std::vector<PartSpec>& catalog(){
@@ -44,22 +46,70 @@ const std::vector<PartSpec>& catalog(){
         {"valve","Válvula",{.5,.35,.5},.5,0xceb68b,false},
         {"hydraulic","Cilindro hidráulico",{.35,1.2,.35},1.5,0x95adb9,false},
         {"pneumatic","Cilindro pneumático",{.35,1.2,.35},1.5,0x9eb9ce,false},
-        {"gauge","Manômetro",{.45,.5,.3},.5,0xc5d0de,false}
+        {"gauge","Manômetro",{.45,.5,.3},.5,0xc5d0de,false},
+        {"lever","Alavanca",{.6,.22,.6},.3,0x65778a,false},
+        {"button","Botão",{.45,.25,.45},.2,0xc85e54,false},
+        {"pot","Potenciômetro",{.45,.25,.45},.2,0x788a9c,false},
+        {"comparator","Comparador",{.6,.25,.45},.2,0x6e9d86,false},
+        {"signal_math","Operação analógica",{.6,.25,.45},.2,0x8f84ac,false},
+        {"timer","Temporizador",{.5,.3,.5},.3,0xb19be1,false},
+        {"logic","Porta lógica",{.5,.3,.5},.3,0x9c8ee1,false},
+        {"pwm","Gerador PWM",{.5,.25,.5},.2,0x8f84ac,false},
+        {"counter","Contador",{.5,.3,.5},.2,0x8f84ac,false},
+        {"filter","Filtro RC de sinal",{.5,.25,.5},.2,0x8f84ac,false},
+        {"controller","Controlador",{.8,.3,.55},.4,0x66857e,false},
+        {"relay","Relé",{.5,.3,.25},.2,0xd2a368,false},
+        {"transistor","Transistor",{.48,.28,.35},.2,0x58636c,false},
+        {"display","Display",{.85,.45,.25},.5,0x364451,false},
+        {"meter","Amperímetro",{.85,.45,.25},.5,0x364451,false},
+        {"voltmeter","Voltímetro",{.85,.45,.25},.5,0x364451,false},
+        {"torque_meter","Medidor de torque",{.85,.45,.25},.5,0x364451,false},
+        {"speed_sensor","Sensor velocidade",{.45,.3,.45},.2,0x5ebbc5,false},
+        {"tilt_sensor","Sensor inclinação",{.45,.3,.45},.2,0x5ebbc5,false},
+        {"accel_sensor","Sensor aceleração",{.42,.28,.42},.2,0x5ebbc5,false},
+        {"gyro_sensor","Sensor rotação",{.42,.28,.42},.2,0x68a6c6,false},
+        {"altitude_sensor","Sensor altitude",{.42,.28,.42},.2,0x88b9ab,false},
+        {"thruster","Propulsor",{.55,.9,.55},1.5,0xda886f,false},
+        {"bevel","Engrenagem cônica",{1,.45,1},1,0xd9b376,true},
+        {"worm","Sem-fim",{.55,1,.55},.8,0xa9b7c2,true},
+        {"damper","Amortecedor",{.35,.9,.35},1.2,0x7d9bad,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){for(const auto& s:catalog())if(kind==s.kind)return &s;return nullptr;}
 namespace {
 bool one(std::string_view s,std::initializer_list<std::string_view> list){return std::find(list.begin(),list.end(),s)!=list.end();}
-bool drive(std::string_view s){return one(s,{"shaft","gear","belt","cross_belt","chain","planet_ring","diff_left","diff_right"});}
-bool source(std::string_view s){return one(s,{"battery","generator","switch","resistor","fuse","diode"});}
-bool load(std::string_view s){return one(s,{"motor","lamp","led","pump","compressor"});}
-bool component(std::string_view s){return source(s)||load(s)||s=="capacitor";}
+bool drive(std::string_view s){return one(s,{"shaft","gear","belt","cross_belt","chain","planet_ring","diff_left","diff_right","bevel_drive","worm_drive"});}
+bool source(std::string_view s){return one(s,{"battery","generator","switch","resistor","fuse","diode","relay"});}
+bool load(std::string_view s){return one(s,{"motor","lamp","led","pump","compressor","thruster"});}
+bool component(std::string_view s){return source(s)||load(s)||s=="capacitor"||s=="transistor";}
 int fluid_kind(std::string_view s){
     const std::array<std::string_view,8> k={"reservoir","pump","compressor","air_tank","valve","hydraulic","pneumatic","gauge"};
     auto it=std::find(k.begin(),k.end(),s);return it==k.end()?-1:int(it-k.begin());
 }
 bool vec_ok(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<=10000;}
 bool bounded(double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;}
+}
+ProgramResult evaluate(std::string_view program,const std::vector<double>& inputs,double time){
+    if(program.size()>4096||!std::isfinite(time))return {0,"Programa inválido."};
+    std::istringstream stream{std::string(program)};std::string token;std::vector<double> stack;stack.reserve(64);int count=0;
+    while(stream>>token){
+        if(++count>64)return {0,"Máximo de 64 instruções."};
+        char* end=nullptr;double literal=std::strtod(token.c_str(),&end);
+        if(end!=token.c_str()&&*end=='\0'&&std::isfinite(literal))stack.push_back(std::clamp(literal,-100000.,100000.));
+        else if(token.size()==1&&token[0]>='a'&&token[0]<='d'){size_t i=size_t(token[0]-'a');stack.push_back(i<inputs.size()?inputs[i]:0.);}
+        else if(token=="t")stack.push_back(time);
+        else if(one(token,{"sin","cos","abs","neg","not","clamp"})){
+            if(stack.empty())return {0,"Falta operando: "+token};auto& x=stack.back();
+            if(token=="sin")x=std::sin(x);else if(token=="cos")x=std::cos(x);else if(token=="abs")x=std::abs(x);else if(token=="neg")x=-x;else if(token=="not")x=x>.5?0:1;else x=std::clamp(x,-1.,1.);
+        }else if(one(token,{"+","-","*","/","min","max",">","<","and","or"})){
+            if(stack.size()<2)return {0,"Faltam operandos: "+token};double b=stack.back();stack.pop_back();double a=stack.back(),v=0;
+            if(token=="+")v=a+b;else if(token=="-")v=a-b;else if(token=="*")v=a*b;else if(token=="/")v=std::abs(b)>1e-6?a/b:0;
+            else if(token=="min")v=std::min(a,b);else if(token=="max")v=std::max(a,b);else if(token==">")v=a>b;else if(token=="<")v=a<b;else if(token=="and")v=a>.5&&b>.5;else v=a>.5||b>.5;
+            stack.back()=std::clamp(v,-100000.,100000.);
+        }else return {0,"Instrução desconhecida: "+token};
+    }
+    if(stack.size()!=1||!std::isfinite(stack[0]))return {0,"O programa deve deixar um valor na pilha."};
+    return {std::clamp(stack[0],-1.,1.),{}};
 }
 Workshop::Workshop(unsigned workers):ctx_(msl_create(workers),msl_destroy){}
 Part* Workshop::find(int id){for(auto& p:state_.parts)if(p.id==id)return &p;return nullptr;}
@@ -69,6 +119,9 @@ int Workshop::add(std::string_view kind,Vec3 position){
     Part p;p.id=next_id_++;p.kind=kind;p.position=position;p.dimensions=s->size;p.mass=s->mass;
     p.air=one(kind,{"compressor","air_tank","pneumatic"});
     if(p.air)p.pressure_limit=300;
+    if(kind=="button"){p.control_min=0;p.control_max=1;}
+    if(kind=="altitude_sensor")p.gain=50;
+    if(kind=="gyro_sensor")p.gain=180;
     if(kind=="air_tank")p.fluid_volume=0;
     state_.parts.push_back(p);return p.id;
 }
@@ -92,11 +145,16 @@ std::string Workshop::validate(const State& s){
            !bounded(p.thrust,0,250)||!bounded(p.pressure_limit,10,2000)||!bounded(p.flow_limit,.01,2)||
            !bounded(p.fluid_capacity,.1,20)||!bounded(p.fluid_volume,0,p.fluid_capacity)||!bounded(p.stroke,.05,2)||
            !bounded(p.area,.0001,.01)||!bounded(p.extension,0,p.stroke)||!bounded(p.diff_bias,-1,1)||
-           p.teeth<4||p.teeth>128||p.sun_teeth<1||p.ring_teeth<1||p.channel<0||p.channel>8)return "Peça ou propriedade inválida.";
+           p.teeth<4||p.teeth>128||p.sun_teeth<1||p.ring_teeth<1||p.channel<0||p.channel>8||
+           !bounded(p.period,.05,60)||!bounded(p.duty,0,1)||!bounded(p.threshold,-1,1)||!bounded(p.gain,-1000,1000)||!bounded(p.bias,-1,1)||
+           !bounded(p.control_min,-1,1)||!bounded(p.control_max,p.control_min,1)||!bounded(p.control_rest,p.control_min,p.control_max)||
+           !bounded(p.control,-1,1)||p.logic_mode<0||p.logic_mode>3||p.count_limit<1||p.count_limit>1000||p.program.size()>4096)return "Peça ou propriedade inválida.";
     }
     std::unordered_set<std::string> unique,ports;
     std::unordered_set<int> wired,terminal;
-    std::array<std::unordered_map<int,std::vector<int>>,3> graphs;
+    std::array<std::unordered_map<int,std::vector<int>>,4> graphs;
+    std::unordered_map<int,int> signal_count;
+    std::unordered_set<int> circuit_nodes;
     for(const auto& l:s.links){
         if(!by.contains(l.a)||!by.contains(l.b)||l.a==l.b||!bounded(l.length,0,10000))return "Conexão inválida.";
         auto a=by[l.a],b=by[l.b];auto k=std::string_view(l.kind);
@@ -107,6 +165,8 @@ std::string Workshop::validate(const State& s){
             if(k=="planet_ring"&&b->kind!="planetary")return "Coroa requer planetária.";
             if(one(k,{"diff_left","diff_right"})&&(a->kind!="differential"||!port(l.a,k)))return "Saída diferencial inválida.";
             if(k=="gear"&&(!one(a->kind,{"gear","sprocket"})||!one(b->kind,{"gear","sprocket"})))return "Escolha duas engrenagens.";
+            if(k=="bevel_drive"&&(a->kind!="bevel"||b->kind!="bevel"))return "Escolha engrenagens cônicas.";
+            if(k=="worm_drive"&&(a->kind!="worm"||!one(b->kind,{"gear","sprocket"})))return "Sem-fim requer engrenagem.";
             if(!port(l.b,k=="planet_ring"?"ring":"drive"))return "Entrada mecânica ocupada.";
             graphs[0][l.a].push_back(l.b);
         }else if(k=="wire"){
@@ -114,7 +174,7 @@ std::string Workshop::validate(const State& s){
             wired.insert(l.a);wired.insert(l.b);graphs[1][l.a].push_back(l.b);
         }else if(one(k,{"terminal_p","terminal_n"})){
             if(!component(a->kind)||!one(b->kind,{"ground","circuit_node"})||!port(l.a,k))return "Terminal inválido.";
-            terminal.insert(l.a);
+            terminal.insert(l.a);circuit_nodes.insert(l.b);if(circuit_nodes.size()>32)return "Limite de 32 nós elétricos.";
         }else if(k=="hose"){
             bool compatible=(a->kind=="reservoir"&&b->kind=="pump")||
                 (one(a->kind,{"pump","compressor","air_tank","valve"})&&one(b->kind,{"air_tank","valve","hydraulic","pneumatic","gauge"}));
@@ -122,7 +182,13 @@ std::string Workshop::validate(const State& s){
             graphs[2][l.a].push_back(l.b);
         }else if(k=="fluid_actuator"){
             if(!one(a->kind,{"hydraulic","pneumatic"})||!port(l.a,k))return "Haste incompatível.";
-        }else if(!one(k,{"rope","spring"}))return "Conexão ainda não suportada na oficina C++.";
+        }else if(k=="signal"){
+            bool from=spec(a->kind)->rotor||one(a->kind,{"battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor"});
+            bool to=one(b->kind,{"display","meter","voltmeter","torque_meter","logic","relay","motor","thruster","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor"});
+            if(!from||!to)return "Porta de sinal incompatível.";
+            int count=++signal_count[l.b];if((b->kind=="controller"&&count>4)||(!one(b->kind,{"logic","signal_math","controller"})&&count>1))return "Entradas de sinal ocupadas.";
+            graphs[3][l.a].push_back(l.b);
+        }else if(!one(k,{"rope","spring","damper"}))return "Conexão ainda não suportada na oficina C++.";
     }
     for(auto id:terminal)if(wired.contains(id))return "Não misture cabos e terminais.";
     for(const auto& g:graphs){
@@ -147,22 +213,63 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(auto x:channels)if(!bounded(x,-1,1))return false;
     auto& p=state_.parts;size_t n=p.size();
     std::unordered_map<int,size_t> ix;ix.reserve(n);for(size_t i=0;i<n;++i)ix[p[i].id]=i;
-    std::vector<std::vector<size_t>> wires(n);
+    std::vector<std::vector<size_t>> wires(n),inputs(n);
     std::vector<int> pos(n,-2),neg(n,-2),hose(n,-1),actuator(n,-1);
     for(const auto& l:state_.links){
         size_t a=ix.at(l.a),b=ix.at(l.b);
         if(l.kind=="wire")wires[b].push_back(a);
+        if(l.kind=="signal")inputs[b].push_back(a);
         if(l.kind=="terminal_p")pos[a]=int(b);
         if(l.kind=="terminal_n")neg[a]=int(b);
         if(l.kind=="hose")hose[b]=int(a);
         if(l.kind=="fluid_actuator")actuator[a]=int(b);
     }
-    auto command=[&](const Part& q){return q.channel?channels[size_t(q.channel-1)]:1.;};
-    for(auto& q:p){q.power=0;q.amps=0;q.measured_voltage=0;}
+    for(auto& q:p){
+        q.power=0;q.amps=0;q.measured_voltage=0;q.signal_in=0;
+        if(one(q.kind,{"timer","pwm","controller"}))q.elapsed+=dt;
+        if(q.channel&&one(q.kind,{"lever","button","pot"})){
+            double a=channels[size_t(q.channel-1)];
+            q.control=q.kind=="button"?(a>.5?q.control_max:q.control_rest):q.control_min+(q.control_max-q.control_min)*(a+1)*.5;
+        }
+    }
+    std::vector<double> memo(n);std::vector<uint8_t> mark(n,0);
+    std::function<double(size_t)> logic=[&](size_t i)->double{
+        if(mark[i]==2)return memo[i];if(mark[i]==1)return 0;mark[i]=1;
+        auto& q=p[i];auto k=std::string_view(q.kind);double value=q.signal;
+        std::vector<double> in;in.reserve(inputs[i].size());for(auto j:inputs[i])in.push_back(logic(j));
+        double first=in.empty()?0:in[0];
+        if(k=="battery")value=q.charge/q.capacity;
+        else if(k=="switch")value=q.enabled?1:0;
+        else if(one(k,{"lever","button","pot"}))value=q.enabled?q.control*(q.control_invert?-1:1):0;
+        else if(k=="comparator")value=!in.empty()&&first>=q.threshold?1:0;
+        else if(k=="signal_math")value=std::accumulate(in.begin(),in.end(),0.)*q.gain+q.bias;
+        else if(k=="timer")value=std::fmod(q.elapsed,q.period)<q.period*.5?1:0;
+        else if(k=="pwm")value=std::fmod(q.elapsed,q.period)<q.period*(in.empty()?q.duty:std::clamp(first,0.,1.))?1:0;
+        else if(k=="counter")value=double(q.pulse_count)/q.count_limit;
+        else if(k=="filter")value=q.filter;
+        else if(k=="controller"){auto r=evaluate(q.program,in,q.elapsed);q.program_error=r.error;value=q.enabled?r.value:0;}
+        else if(k=="logic"){int on=int(std::count_if(in.begin(),in.end(),[](double x){return x>.5;}));value=q.logic_mode==0?(!in.empty()&&on==int(in.size())):q.logic_mode==1?on>0:q.logic_mode==2?on==0:on%2;}
+        else if(one(k,{"circuit_node","ground"}))value=q.node_voltage/12;
+        else if(k=="capacitor")value=q.cap_voltage/12;
+        else if(k=="transistor")value=q.enabled&&q.signal_in>=q.threshold?1:0;
+        else if(one(k,{"gauge","hydraulic","pneumatic"}))value=q.pressure/q.pressure_limit;
+        else if(k=="tilt_sensor")value=q.sensor_value;
+        else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor","altitude_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
+        else if(spec(k)->rotor)value=q.rpm/600;
+        mark[i]=2;return memo[i]=q.signal=std::clamp(value,-1.,1.);
+    };
+    for(size_t i=0;i<n;++i){
+        for(auto j:inputs[i]){double value=logic(j);if(std::abs(value)>std::abs(p[i].signal_in))p[i].signal_in=value;}
+    }
+    for(size_t i=0;i<n;++i){auto& q=p[i];
+        if(q.kind=="counter"){bool high=q.signal_in>.5;if(high&&!q.last_high)q.pulse_count=(q.pulse_count+1)%(q.count_limit+1);q.last_high=high;}
+        else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
+    }
+    auto command=[&](const Part& q){double v=q.channel?channels[size_t(q.channel-1)]:1.;return !inputs[ix.at(q.id)].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic"})?v*q.signal_in:v;};
     // The directional wire path is re-evaluated after every fuse/charge change.
     std::function<bool(size_t,std::vector<size_t>&,std::vector<bool>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<bool>& seen){
         auto& q=p[i];if(seen[i])return false;seen[i]=true;
-        if(!q.enabled)return false;
+        if(!q.enabled||(q.kind=="relay"&&q.signal_in<.5))return false;
         if((q.kind=="battery"&&q.charge>0)||(q.kind=="generator"&&std::abs(q.rpm)>10)){route.push_back(i);return true;}
         for(auto j:wires[i])if(path(j,route,seen)){route.push_back(i);return true;}
         return false;
@@ -189,6 +296,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             else if(q.kind=="generator"&&std::abs(q.rpm)>10){g=1/std::max(q.internal_resistance,.02);e=std::clamp(std::abs(q.rpm)*q.voltage/120.,0.,48.);}
             else if(q.kind=="capacitor"){g=q.capacitance/std::max(dt,.001);e=q.cap_voltage;}
             else if(one(q.kind,{"switch","fuse"}))g=50;
+            else if(q.kind=="relay")g=q.signal_in>=.5?50:1e-8;
+            else if(q.kind=="transistor")g=q.signal_in>=q.threshold?1/std::max(q.resistance,.02):1e-8;
             else if(one(q.kind,{"resistor","lamp"}))g=1/q.resistance;
             else if(q.kind=="diode"){gon=20;eon=.7;threshold=.7;}
             else if(q.kind=="led"){gon=1/q.resistance;eon=2;threshold=2;}
@@ -239,7 +348,9 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         if(l.kind=="diff_right")m.diff_sign=-1;
         if(one(l.kind,{"gear","belt","cross_belt","chain"})&&one(src.kind,{"gear","sprocket","pulley"})&&one(q.kind,{"gear","sprocket","pulley"}))
             m.ratio=double(src.teeth)*src.scale/(double(q.teeth)*q.scale);
-        if(one(l.kind,{"gear","cross_belt"}))m.ratio*=-1;
+        if(one(l.kind,{"gear","cross_belt","bevel_drive"}))m.ratio*=-1;
+        if(l.kind=="bevel_drive")m.ratio*=double(src.teeth)*src.scale/std::max(1.,double(q.teeth)*q.scale);
+        if(l.kind=="worm_drive")m.ratio/=std::max(1,q.teeth);
         if(q.kind=="gearbox")m.ratio*=q.gear_ratio;
         if(q.kind=="brake")m.ratio*=1-std::clamp(std::abs(command(q)),0.,1.);
         if(q.kind=="clutch"&&(!q.enabled||std::abs(command(q))<.1))m.ratio=0;
@@ -247,6 +358,13 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(auto& m:mechanical_)m.branches=std::max(1u,m.branches);
     if(msl_mechanical_step(ctx_.get(),mechanical_.data(),n,mechanical_out_.data(),n)!=MSL_OK)return false;
     for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
+    for(size_t i=0;i<n;++i)if(one(p[i].kind,{"display","meter","voltmeter","torque_meter"})&&!inputs[i].empty()){
+        auto& source=p[inputs[i][0]];auto& dest=p[i];
+        if(dest.kind=="meter")dest.sensor_value=source.amps;
+        else if(dest.kind=="voltmeter")dest.sensor_value=source.kind=="battery"?source.voltage:source.measured_voltage;
+        else if(dest.kind=="torque_meter")dest.sensor_value=source.torque;
+        else dest.sensor_value=spec(source.kind)->rotor?source.rpm:source.signal;
+    }
     return true;
 }
 }

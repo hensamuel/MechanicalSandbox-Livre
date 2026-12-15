@@ -18,5 +18,12 @@ int main(){
     w.clear();b=w.add("battery",{});int res=w.add("reservoir",{}),pump=w.add("pump",{}),valve=w.add("valve",{}),c=w.add("hydraulic",{}),block=w.add("block",{0,1,0});
     CHECK(w.connect(b,pump,"wire").empty());CHECK(w.connect(res,pump,"hose").empty());CHECK(w.connect(pump,valve,"hose").empty());CHECK(w.connect(valve,c,"hose").empty());CHECK(w.connect(c,block,"fluid_actuator").empty());
     CHECK(w.step(.016,controls));CHECK(w.find(c)->pressure>0&&w.find(c)->extension>0);CHECK(w.find(res)->fluid_volume==2);
+    CHECK(std::abs(evaluate("a b + 2 /",{.4,.8},0).value-.6)<1e-9);
+    CHECK(!evaluate("a +",{1},0).error.empty());
+    w.clear();b=w.add("battery",{});m=w.add("motor",{});int lever=w.add("lever",{}),ctrl=w.add("controller",{}),display=w.add("display",{});
+    w.find(lever)->channel=1;w.find(ctrl)->program="a .5 *";
+    CHECK(w.connect(b,m,"wire").empty());CHECK(w.connect(lever,ctrl,"signal").empty());CHECK(w.connect(ctrl,m,"signal").empty());CHECK(w.connect(m,display,"signal").empty());
+    CHECK(!w.connect(ctrl,ctrl,"signal").empty());
+    controls[0]=.8;CHECK(w.step(.016,controls));CHECK(std::abs(w.find(m)->rpm-48)<1e-8);CHECK(std::abs(w.find(display)->sensor_value-48)<1e-8);
     std::cout<<"WORKSHOP CORE PASS\n";
 }

@@ -32,6 +32,8 @@
     "JSON",
     "Engine",
     "SceneTree",
-    "Viewport"
+    "Viewport",
+    "LineEdit",
+    "Label3D"
   ]
 }
