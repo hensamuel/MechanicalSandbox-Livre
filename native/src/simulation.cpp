@@ -129,7 +129,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(k=="transistor")value=q.enabled&&first>=q.threshold?1:0;
         else if(one(k,{"gauge","hydraulic","double_cylinder","pneumatic"}))value=q.pressure/q.pressure_limit;
         else if(k=="tilt_sensor")value=q.sensor_value;
-        else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor","altitude_sensor","sensor","water_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
+        else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor",altitude_sensor","sensor","water_sensor","rail_occupancy_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
         else if(spec(k)->rotor)value=q.rpm/600;
         if(!q.enabled)value=0;memo[i]=q.signal=std::clamp(value,-1.,1.);
     }
@@ -142,7 +142,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(q.kind=="logic_memory"){auto& in=inputs[i];bool high=in.size()==2&&logic(in[1])>.5;if(q.enabled&&high&&!q.memory_clock)q.memory_value=logic(in[0]);q.memory_clock=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","combustion_engine","variable_propeller","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","combustion_engine","variable_propeller","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo",piston","gripper","water_pump","rail_segment"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // Renewable sources have a fresh energy budget each tick, not hidden storage.
     double sunlight=state_.terrain.mode==4?std::clamp(std::sin((state_.hour-6)*.2617993878),0.,1.):1.;

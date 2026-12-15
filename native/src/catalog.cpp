@@ -138,6 +138,7 @@ const std::vector<PartSpec>& catalog(){
         {"ac_rectifier","Retificador CA-CC",{.6,.35,.5},1,0x81a0ad,false},
         {"vehicle_seat","Banco de comando",{.7,.85,.75},2,0x605d70,false},
         {"rail_segment","Trecho de ferrovia",{1.5,.22,3.6},5,0x827c72,false},
+        {"rail_occupancy_sensor","Sensor de ocupação ferroviária",{.3,.8,.3},.6,0x757784,false},
         {"rail_wheel","Eixo ferroviário",{1.4,.65,.65},3,0x8b929b,true}
     };return list;
 }

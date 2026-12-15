@@ -82,6 +82,8 @@
     "TCPServer",
     "StreamPeerTCP",
     "PacketPeerUDP",
-    "GridContainer"
+    "GridContainer",
+    "AudioStreamWAV",
+    "AudioStreamPlayer3D"
   ]
 }

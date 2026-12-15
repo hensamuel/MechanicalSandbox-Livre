@@ -61,7 +61,7 @@ struct JointSettings {
     bool custom=false,limited=false,exclude_collision=true,breakable=false;
     int axis=2;
     Vec3 pivot;
-    double lower=-90,upper=90,break_distance=.4,break_impulse=80;
+    double lower=-90,upper=90,break_distance=.4,break_impulse=80,break_force=5000;
 };
 struct Link { int a=0,b=0; std::string kind; double length=1; JointSettings joint; double runtime_length=0;
     int rope_segments=0,cable_nodes=8;double rope_radius=.065,rope_density=.16,cable_radius=.055;
@@ -102,6 +102,8 @@ struct State {
     TerrainState terrain;
     Life life;
 };
+struct StructuralLoad {size_t link=0;double force=0,ratio=0;};
+std::vector<StructuralLoad> structural_loads(const State&);
 const std::array<std::string_view,8>& example_names();
 const std::array<std::string_view,8>& example_tips();
 std::string make_example(int index,State& output);

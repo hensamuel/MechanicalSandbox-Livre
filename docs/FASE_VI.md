@@ -55,3 +55,8 @@ Inversor CA de reserva finita recarregável, tensão bipolar senoidal e retifica
 
 ## Incremento 14 — Interfaces e servidor próprio
 Inventário em grade de 28 tipos de item, seleção e ações de consumo/equipamento/atalho; inventário continua agregado no núcleo, sem limite de pilhas físicas. Editor visual sequencial de blocos RPN com entradas, constantes e operações, validação antes de aplicar. Servidor dedicado usa o mesmo executável Godot em modo headless, com arquivo JSON local e salvamento atômico a cada 5 segundos quando há mudanças. Somente oficina criativa pausada. Não requer infraestrutura central.
+
+## Incremento 15 — Estruturas, ferrovias e áudio
+- Cargas gravitacionais e momento aproximado transmitidos por uma floresta de soldas a apoios fixados. Soldas frágeis com limite em N podem romper por sobrecarga, com redução por desgaste. Gamerule optativa; não substitui análise por elementos finitos nem distribui cargas por múltiplos apoios de modo exato. Campo break_force persistido no modelo v14.
+- Sensor de ocupação ferroviária com sinal normalizado, comando de habilitação de segmentos por automação. Permite construir intertravamentos e desviar em bifurcações via sinais; não é roteador automático. Catálogo 138.
+- Sons procedurais originais: hum de máquina conforme RPM/carga, impactos espaciais, limite de vozes próximas (4 mobile/8 PC), opção de desligar áudio.
