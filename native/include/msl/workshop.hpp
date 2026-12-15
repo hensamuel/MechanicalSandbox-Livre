@@ -21,7 +21,7 @@ struct Part {
     double mass=1,scale=1,target_rpm=120,torque_limit=60,efficiency=.95,gear_ratio=1;
     double voltage=12,charge=24000,capacity=24000,resistance=4,internal_resistance=.1,capacitance=.2,cap_voltage=0;
     double current_limit=5,thrust=30,pressure_limit=600,flow_limit=.12,fluid_volume=2,fluid_capacity=2,stroke=.7,area=.001,extension=0;
-    double rpm=0,torque=0,power=0,amps=0,measured_voltage=0,node_voltage=0,pressure=0,phase=0;
+    double rpm=0,torque=0,power=0,amps=0,measured_voltage=0,node_voltage=0,pressure=0,phase=0,live_input=1;
     int teeth=12,sun_teeth=12,ring_teeth=24,channel=0;
     double diff_bias=0;
     double signal=0,signal_in=0,elapsed=0,period=2,duty=.5,threshold=.5,gain=1,bias=0,filter=0;

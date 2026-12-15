@@ -25,5 +25,6 @@ int main(){
     CHECK(w.connect(b,m,"wire").empty());CHECK(w.connect(lever,ctrl,"signal").empty());CHECK(w.connect(ctrl,m,"signal").empty());CHECK(w.connect(m,display,"signal").empty());
     CHECK(!w.connect(ctrl,ctrl,"signal").empty());
     controls[0]=.8;CHECK(w.step(.016,controls));CHECK(std::abs(w.find(m)->rpm-48)<1e-8);CHECK(std::abs(w.find(display)->sensor_value-48)<1e-8);
+    controls[0]=0;CHECK(w.step(.016,controls));CHECK(w.find(m)->rpm==0&&w.find(m)->live_input==0);
     std::cout<<"WORKSHOP CORE PASS\n";
 }

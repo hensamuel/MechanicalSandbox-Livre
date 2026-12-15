@@ -142,7 +142,7 @@ class MSLWorkshop : public Node3D {
     void build_part(const Part& p){
         auto* s=msl::app::spec(p.kind);if(!s)return;
         Visual x;x.body=memnew(RigidBody3D);x.body->set_name(String("Peca_")+String::num_int64(p.id));
-        x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze(true);add_child(x.body);
+        x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze_enabled(true);add_child(x.body);
         x.body->set_position(v(p.position));x.body->set_rotation(v(p.rotation));
         Vector3 size=v(p.dimensions)*p.scale;
         auto* col=memnew(CollisionShape3D);Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(size);col->set_shape(shape);x.body->add_child(col);
@@ -161,13 +161,13 @@ class MSLWorkshop : public Node3D {
     void remove_visuals(){
         for(auto& [id,x]:visuals_){remove_child(x.body);x.body->queue_free();}visuals_.clear();
     }
-    void rebuild(){remove_visuals();for(auto& p:model_->state().parts)build_part(p);selected_=origin_=0;draw_links();inspect();}
+    void rebuild(){remove_visuals();for(auto& p:model_->state().parts)build_part(p);selected_=origin_=0;placing_=linking_=false;draw_links();inspect();}
     void select(int id){
         selected_=id;if(program_){auto* p=model_->find(id);program_->set_visible(p&&p->kind=="controller");if(p&&p->kind=="controller")program_->set_text(gs(p->program));}for(auto& [i,x]:visuals_){auto* p=model_->find(i);if(p)x.material->set_albedo(i==id?Color(.75,.60,1):color(msl::app::spec(p->kind)->color));}inspect();
     }
     void inspect(){
         if(!inspection_)return;auto* p=model_->find(selected_);
-        if(!p){inspection_->set_text(String::num_int64(model_->state().parts.size())+" peças • "+String::num_int64(model_->state().links.size())+" conexões");return;}
+        if(!p){if(program_)program_->hide();inspection_->set_text(String::num_int64(model_->state().parts.size())+" peças • "+String::num_int64(model_->state().links.size())+" conexões");return;}
         inspection_->set_text(String(msl::app::spec(p->kind)->name)+" #"+String::num_int64(p->id)+" | "+String::num(p->rpm,1)+" RPM | "+String::num(p->torque,1)+" Nm | "+String::num(p->measured_voltage,2)+" V | "+String::num(p->pressure,1)+" kPa | "+(p->anchored?"Fixa":"Livre")+" | canal "+String::num_int64(p->channel)+" | sinal "+String::num(p->signal,2)+(p->program_error.empty()?String():String(" | ")+gs(p->program_error)));
     }
     void draw_links(){
@@ -187,7 +187,7 @@ class MSLWorkshop : public Node3D {
         return id;
     }
     void tap(Vector2 point){
-        if(running_)return;
+        if(running_){select(pick(point));return;}
         if(placing_){auto o=camera_->project_ray_origin(point),d=camera_->project_ray_normal(point);if(std::abs(d.y)<.0001)return;double t=-o.y/d.y;if(t<0)return;
             auto p=o+d*t;auto& s=msl::app::catalog()[size_t(std::max(0,catalog_->get_selected()))];p.x=std::round(p.x*4)/4;p.z=std::round(p.z*4)/4;p.y=s.size.y*.5;
             int id=model_->add(s.kind,plain(p));if(!id){message("Limite de peças atingido.");return;}build_part(*model_->find(id));select(id);return;}
@@ -262,8 +262,8 @@ class MSLWorkshop : public Node3D {
         err=gs(model_->replace(std::move(next)));if(!err.is_empty()){message(err);return;}rebuild();message("Oficina restaurada.");
     }
     void toggle(){
-        if(!running_){before_=model_->state();running_=true;placing_=linking_=false;for(auto& p:model_->state().parts)visuals_.at(p.id).body->set_freeze(p.anchored);play_->set_text("Pausar");message("Simulação em C++; Reset retorna ao estado inicial.");}
-        else{running_=false;for(auto& [id,x]:visuals_)x.body->set_freeze(true);play_->set_text("Simular");message("Pausado.");}
+        if(!running_){before_=model_->state();running_=true;placing_=linking_=false;for(auto& p:model_->state().parts)visuals_.at(p.id).body->set_freeze_enabled(p.anchored);play_->set_text("Pausar");message("Simulação em C++; Reset retorna ao estado inicial.");}
+        else{running_=false;for(auto& [id,x]:visuals_)x.body->set_freeze_enabled(true);play_->set_text("Simular");message("Pausado.");}
     }
     void force_link(const msl::app::Link& l){
         if(l.kind!="fluid_actuator"&&l.kind!="spring"&&l.kind!="rope"&&l.kind!="damper")return;
@@ -307,10 +307,10 @@ public:
         switch(id){
             case 6:p->position.x-=.25;break;case 7:p->position.x+=.25;break;case 8:p->position.y+=.25;break;case 9:p->position.y=std::max(.05,p->position.y-.25);break;
             case 10:p->rotation.y+=1.57079632679;break;case 11:p->anchored=!p->anchored;break;case 12:p->enabled=!p->enabled;break;
-            case 13:{int old=selected_;remove_child(x.body);x.body->queue_free();visuals_.erase(old);model_->erase(old);select(0);draw_links();return;}
+            case 13:{int old=selected_;if(origin_==old)origin_=0;remove_child(x.body);x.body->queue_free();visuals_.erase(old);model_->erase(old);select(0);draw_links();return;}
             case 20:p->target_rpm=std::max(-600.,p->target_rpm-30);break;case 21:p->target_rpm=std::min(600.,p->target_rpm+30);break;case 22:p->channel=p->channel==active_channel_+1?0:active_channel_+1;break;
             case 23:if(p->kind=="logic")p->logic_mode=(p->logic_mode+1)%4;else if(p->kind=="valve"||p->kind=="gauge"){if(std::any_of(model_->state().links.begin(),model_->state().links.end(),[&](auto& l){return l.kind=="hose"&&(l.a==p->id||l.b==p->id);})){message("Remova as mangueiras antes de alterar o fluido.");return;}p->air=!p->air;}break;
-            case 24:p->control=std::max(-1.,p->control-.1);break;case 25:p->control=std::min(1.,p->control+.1);break;default:return;
+            case 24:p->control=std::max(p->control_min,p->control-.1);break;case 25:p->control=std::min(p->control_max,p->control+.1);break;default:return;
         }
         x.body->set_position(v(p->position));x.body->set_rotation(v(p->rotation));draw_links();inspect();
     }
@@ -329,7 +329,7 @@ public:
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
             if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);}
             if(!p.anchored&&p.kind=="propeller")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*std::clamp(p.rpm/120.,-5.,5.)*p.thrust);
-            if(!p.anchored&&p.kind=="thruster")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*p.power*p.thrust*(p.channel?channels_[size_t(p.channel-1)]:1.)*(p.signal_in!=0?p.signal_in:1.));
+            if(!p.anchored&&p.kind=="thruster")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*p.power*p.thrust*p.live_input);
             if(x.display)x.display->set_text(String::num(p.kind=="gauge"?p.pressure:p.sensor_value,2));
             if(p.kind=="lamp"||p.kind=="led"){x.material->set_feature(BaseMaterial3D::FEATURE_EMISSION,p.power>.01);x.material->set_emission(Color(1,.83,.35));}
         }

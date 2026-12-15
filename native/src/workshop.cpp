@@ -265,7 +265,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         if(q.kind=="counter"){bool high=q.signal_in>.5;if(high&&!q.last_high)q.pulse_count=(q.pulse_count+1)%(q.count_limit+1);q.last_high=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    auto command=[&](const Part& q){double v=q.channel?channels[size_t(q.channel-1)]:1.;return !inputs[ix.at(q.id)].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic"})?v*q.signal_in:v;};
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?channels[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic"})?v*q.signal_in:v;}
+    auto command=[](const Part& q){return q.live_input;};
     // The directional wire path is re-evaluated after every fuse/charge change.
     std::function<bool(size_t,std::vector<size_t>&,std::vector<bool>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<bool>& seen){
         auto& q=p[i];if(seen[i])return false;seen[i]=true;
@@ -281,7 +282,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         double amps=volts/(q.resistance+r)*(q.kind=="lamp"?1.:std::abs(command(q)));bool tripped=false;
         for(auto j:route)if(j!=i&&j!=route.front()){p[j].amps+=amps;if(p[j].kind=="fuse"&&p[j].amps>p[j].current_limit){p[j].enabled=false;tripped=true;}}
         if(!tripped){q.amps=amps;q.measured_voltage=volts*q.resistance/(q.resistance+r);q.power=std::clamp(q.measured_voltage/12.,0.,4.);
-            src.amps+=amps;if(src.kind=="battery")src.charge=std::max(0.,src.charge-volts*amps*dt);}
+            src.amps+=amps;if(q.kind=="led")q.power*=std::clamp(command(q),0.,1.);if(src.kind=="battery")src.charge=std::max(0.,src.charge-volts*amps*dt);}
     }
     std::vector<int> nodes(n,-2),ends;std::vector<size_t> elements,non_ground;
     std::vector<double> initial,models,out;
