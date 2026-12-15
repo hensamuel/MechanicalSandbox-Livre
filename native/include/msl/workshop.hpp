@@ -161,6 +161,8 @@ public:
     std::string lock_group(const std::vector<int>& ids,bool locked);
     bool step(double dt,const std::array<double,8>& channels);
     std::string refuel(int tank);
+    std::string craft_at(size_t recipe);
+    std::string build_permission(std::string_view kind) const;
     std::string machine_transfer(int id,Item,int count,bool deposit);
     std::string configure_machine(int id,int recipe,int filter);
     bool mine_into_machine(int id,VoxelKey);
