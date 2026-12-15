@@ -36,3 +36,7 @@ Não marcar a Fase V como concluída; esta revisão é o primeiro incremento int
 ## Revisão 6 — biomas, recursos e agricultura
 - Quatro regiões ecológicas determinísticas por semente (pradaria, floresta, rochosa, úmida), com distribuição distinta de recursos e indicação no HUD. Não modifica setores já gerados nem amplia o limite físico do vale. São biomas de povoamento, não nova malha de terreno.
 - Areia, argila, vidro, tijolos, aço e fio de cobre; quatro novas receitas. Inventários antigos de 15 itens são preenchidos com zeros na leitura, modelo .msl v6. Depósitos visuais novos. Gamerules de irrigação opcional (poço/água/chuva) e rotina simples de moradores por horário. Sem pathfinding de navegação completa.
+
+## Revisão 7 — redes escaláveis e realimentação
+- Alimentação direcional em ordem topológica, com árvore de caminhos escolhidos e correntes acumuladas de trás para frente. Complexidade linear em peças e conexões por tick, sem DFS recursiva nem cópia de rota por carga; mesma prioridade de entrada e corte de fusível no tick de disparo. Regressão de 12 mil peças com duas cargas. Solver nodal permanece separado.
+- Atraso explícito de um tick, com estado persistido pelo campo memory_value já existente. Realimentação permitida somente se todo ciclo atravessa um atraso; ciclos combinacionais continuam rejeitados. Permite PID em malha fechada. Catálogo 111.

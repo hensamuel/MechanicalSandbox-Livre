@@ -111,7 +111,8 @@ const std::vector<PartSpec>& catalog(){
         {"double_cylinder","Cilindro de retorno explícito",{.4,1.3,.4},1.8,0x95adb9,false},
         {"steering_controller","Controlador de direção Ackermann",{.65,.3,.5},.4,0x8f84ac,false},
         {"traction_tire","Roda com aderência lateral",{1,1,.35},1.2,0x414754,true},
-        {"oscilloscope","Osciloscópio de sinal",{.85,.45,.3},.6,0x364451,false}
+        {"oscilloscope","Osciloscópio de sinal",{.85,.45,.3},.6,0x364451,false},
+        {"signal_delay","Atraso de sinal (1 tick)",{.5,.3,.45},.25,0x8f84ac,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){static const auto index=[](){std::unordered_map<std::string_view,const PartSpec*> out;out.reserve(catalog().size());for(const auto& s:catalog())out.emplace(s.kind,&s);return out;}();auto it=index.find(kind);return it==index.end()?nullptr:it->second;}

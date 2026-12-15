@@ -114,13 +114,15 @@ class Workshop {
         std::unordered_map<int,size_t> ix;
         std::vector<std::vector<size_t>> wires,inputs,drives;
         std::vector<int> pos,neg,hose,actuator,return_port;
-        std::vector<size_t> signal_order,drive_order;
+        std::vector<size_t> signal_order,drive_order,wire_order;
     } topology_;
     uint64_t topology_rebuilds_=0;
-    struct WireLoad {size_t dest,source;std::vector<size_t> route;double volts=0,amps=0,load_voltage=0;};
+    struct WireLoad {size_t dest,source;double volts=0,amps=0,load_voltage=0;};
     struct Scratch {
         std::vector<double> load_memo,memo,branch_current,demand_joules,source_scale,initial,models,out,fv,fo;
-        std::vector<uint8_t> mark,seen;
+        std::vector<uint8_t> mark,seen,wire_live;
+        std::vector<int> wire_parent,wire_source;
+        std::vector<double> wire_resistance,wire_voltage,wire_source_voltage;
         std::vector<std::vector<double>> signal_values;
         std::vector<size_t> route,elements,non_ground,fp;
         std::vector<WireLoad> loads;
