@@ -32,3 +32,7 @@ Não marcar a Fase V como concluída; esta revisão é o primeiro incremento int
 ## Revisão 5 — veículos, cabos e instrumentação
 - Controlador Ackermann com entre-eixos, bitola, lado e ângulo configuráveis (usar dois controladores e servos para a direção); roda com correção lateral limitada pela aderência e peso, sem modelo de pneu deformável; osciloscópio com 120 amostras em memória e gráfico textual dos 32 pontos mais recentes.
 - Removido teto de quatro cordas e dois cabos segmentados: corpos físicos passam a respeitar orçamento de qualidade/plataforma, com fallback explícito ideal. Até 12 guias por cabo ideal. Rompimento de guincho opcional por esforço acima da resistência (campo cable_breakable), limpeza apenas dos nós correspondentes. Ainda não há contato contínuo nos vãos de cabos nem simulação de correntes articuladas. Catálogo 110 peças.
+
+## Revisão 6 — biomas, recursos e agricultura
+- Quatro regiões ecológicas determinísticas por semente (pradaria, floresta, rochosa, úmida), com distribuição distinta de recursos e indicação no HUD. Não modifica setores já gerados nem amplia o limite físico do vale. São biomas de povoamento, não nova malha de terreno.
+- Areia, argila, vidro, tijolos, aço e fio de cobre; quatro novas receitas. Inventários antigos de 15 itens são preenchidos com zeros na leitura, modelo .msl v6. Depósitos visuais novos. Gamerules de irrigação opcional (poço/água/chuva) e rotina simples de moradores por horário. Sem pathfinding de navegação completa.

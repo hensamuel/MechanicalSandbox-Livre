@@ -6,15 +6,18 @@
 #include <string_view>
 #include <vector>
 namespace msl::app {
-enum class Item:int { wood,stone,ore,copper,iron,coal,seed,wheat,berry,meat,bread,coin,pickaxe,axe,hoe,count };
+enum class Item:int { wood,stone,ore,copper,iron,coal,seed,wheat,berry,meat,bread,coin,pickaxe,axe,hoe,sand,clay,glass,brick,steel,copper_wire,count };
 constexpr int item_count=int(Item::count);
 using Inventory=std::array<int,item_count>;
-struct Rules {bool keep_inventory=false,hunger=true,natural_regeneration=true,fall_damage=true,drowning=true,animal_spawn=true,npc_spawn=true,crop_growth=true,daylight_cycle=true,weather_cycle=true,mob_damage=true,do_drops=true,machine_damage=true;int difficulty=1;};
-inline constexpr std::array<std::pair<const char*,bool Rules::*>,13> rule_fields{{{"keepInventory",&Rules::keep_inventory},{"doHunger",&Rules::hunger},{"naturalRegeneration",&Rules::natural_regeneration},{"fallDamage",&Rules::fall_damage},{"drowningDamage",&Rules::drowning},{"doAnimalSpawning",&Rules::animal_spawn},{"doNPCSpawning",&Rules::npc_spawn},{"doCropGrowth",&Rules::crop_growth},{"doDaylightCycle",&Rules::daylight_cycle},{"doWeatherCycle",&Rules::weather_cycle},{"mobDamage",&Rules::mob_damage},{"doEntityDrops",&Rules::do_drops},{"machineDamage",&Rules::machine_damage}}};
-enum class EntityKind:int { tree,bush,rock,ore,cow,sheep,chicken,wolf,villager,crop,house,market,well,chest };
+struct Rules {bool keep_inventory=false,hunger=true,natural_regeneration=true,fall_damage=true,drowning=true,animal_spawn=true,npc_spawn=true,crop_growth=true,daylight_cycle=true,weather_cycle=true,mob_damage=true,do_drops=true,machine_damage=true,crop_irrigation=false,villager_schedule=true;int difficulty=1;};
+inline constexpr std::array<std::pair<const char*,bool Rules::*>,15> rule_fields{{{"keepInventory",&Rules::keep_inventory},{"doHunger",&Rules::hunger},{"naturalRegeneration",&Rules::natural_regeneration},{"fallDamage",&Rules::fall_damage},{"drowningDamage",&Rules::drowning},{"doAnimalSpawning",&Rules::animal_spawn},{"doNPCSpawning",&Rules::npc_spawn},{"doCropGrowth",&Rules::crop_growth},{"doDaylightCycle",&Rules::daylight_cycle},{"doWeatherCycle",&Rules::weather_cycle},{"mobDamage",&Rules::mob_damage},{"doEntityDrops",&Rules::do_drops},{"machineDamage",&Rules::machine_damage},{"doCropIrrigation",&Rules::crop_irrigation},{"doVillagerSchedules",&Rules::villager_schedule}}};
+enum class EntityKind:int { tree,bush,rock,ore,cow,sheep,chicken,wolf,villager,crop,house,market,well,chest,sand_deposit,clay_deposit };
 struct WorldEntity {int id=0;EntityKind kind=EntityKind::tree;double x=0,z=0,hp=1,growth=0;bool removed=false;int stock=12;double cooldown=0;bool tamed=false;Inventory stored{};};
 struct Life {bool enabled=false,survival=false,initialized=false;Rules rules;Inventory items{};double entity_clock=0;double health=20,food=20,stamina=20,oxygen=20,age=0,px=0,py=2,pz=0,spawn_x=0,spawn_z=0;int deaths=0,next_id=1000001;std::map<int,WorldEntity> entities;std::set<SectorKey> generated;};
 struct Recipe {std::string_view name;Item output;int amount;Inventory cost;};
+enum class Biome:int { meadow,forest,rocky,wetland };
+Biome biome_at(const TerrainState&,double x,double z);
+std::string_view biome_name(Biome);
 std::string_view item_name(Item);
 std::string_view entity_name(EntityKind);
 const std::vector<Recipe>& recipes();
