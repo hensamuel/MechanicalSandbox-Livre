@@ -20,3 +20,5 @@ O anfitrião pode executar a física; convidados recebem poses em lotes até 10 
 
 ## Protocolo 3 — permissões
 Use `observer_token` opcional no JSON do servidor dedicado ou senha de observador na interface. Deve ser diferente da senha de edição e conter ao menos oito caracteres. Observadores recebem o estado e as poses, mas não podem editar. Clientes precisam da mesma versão de protocolo. Ainda não há identidade persistente ou ACL individual.
+
+O núcleo `SurvivalSession` separa atributos e inventários de convidados, mas ainda não está exposto ao protocolo de rede; a versão testável continua limitada à oficina cooperativa.

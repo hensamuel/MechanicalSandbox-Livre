@@ -74,3 +74,6 @@ Formato opcional .mslr: manifesto com SHA-256, regiões de 96 m, arquivos imutá
 - Protocolo 3 com credenciais separadas para edição e observação; autorização no servidor, campos de senha mascarados e teste loopback de observador.
 - Roteamento por Dijkstra entre pontas de trilhos ancorados, respeitando distância e ângulo entre segmentos; seleção visual dos trechos de uma rota. Não controla trens automaticamente nem reserva vias.
 - Versão 3.0.0-linux-preview.1, exportação Linux x86-64 com instruções, launcher, identificação do commit e checksum do executável. Distribuição final permanece adiada.
+
+## Incremento 20 — Estado independente de jogadores (núcleo)
+SurvivalSession separa inventário, equipamento, atributos, posição e progresso por jogador, usando operações autoritativas sobre entidades compartilhadas. Colheita, fabricação, consumo, comércio, baús, plantio e pesquisa executam no contexto do jogador; teste garante que um recurso só possa ser coletado uma vez e o inventário do anfitrião não seja alterado. Movimento terrestre preliminar validado no servidor com orçamento de tempo, sem teleportes de cliente. Esta classe ainda não está conectada ao transporte LAN nem ao salvamento de perfis, e não representa sobrevivência cooperativa jogável.
