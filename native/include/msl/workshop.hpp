@@ -47,6 +47,7 @@ struct Part {
     double wheelbase=2.5,track_width=1.5,steer_angle=35,tire_grip=1;
     bool steer_left=true;
     std::vector<float> scope_samples;size_t scope_cursor=0;
+    Inventory cargo{},products{};int processing_recipe=3,item_filter=-1;double process_energy=0;
     bool memory_clock=false;
     bool control_return=false,cable_brake=true,load_feedback=false,motor_dynamics=false;
     double motor_inertia=.12,motor_drag=.04,measured_load=0,actual_rpm=0;
@@ -54,6 +55,8 @@ struct Part {
     bool guide_fallback=false;
     bool enabled=true,anchored=true,air=false,edit_locked=false;
 };
+int storage_capacity(std::string_view kind);
+int inventory_total(const Inventory& items);
 struct JointSettings {
     bool custom=false,limited=false,exclude_collision=true,breakable=false;
     int axis=2;
@@ -115,9 +118,11 @@ class Workshop {
         std::unordered_map<int,size_t> ix;
         std::vector<std::vector<size_t>> wires,inputs,drives;
         std::vector<int> pos,neg,hose,actuator,return_port,fuel_port;
-        std::vector<size_t> signal_order,drive_order,wire_order;
+        std::vector<size_t> signal_order,drive_order,wire_order,storage_parts;
+        std::vector<std::pair<size_t,size_t>> item_routes;
     } topology_;
     uint64_t topology_rebuilds_=0;
+    double logistics_clock_=0;
     struct WireLoad {size_t dest,source;double volts=0,amps=0,load_voltage=0;};
     struct Scratch {
         std::vector<double> load_memo,memo,branch_current,demand_joules,source_scale,initial,models,out,fv,fo;
@@ -156,6 +161,10 @@ public:
     std::string lock_group(const std::vector<int>& ids,bool locked);
     bool step(double dt,const std::array<double,8>& channels);
     std::string refuel(int tank);
+    std::string machine_transfer(int id,Item,int count,bool deposit);
+    std::string configure_machine(int id,int recipe,int filter);
+    bool mine_into_machine(int id,VoxelKey);
+    void logistics_step(double dt);
     std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
     bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}
     void set_workers(unsigned n){if(n!=msl_workers(ctx_.get())){auto* next=msl_create(n);if(next)ctx_.reset(next);}}

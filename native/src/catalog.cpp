@@ -115,7 +115,9 @@ const std::vector<PartSpec>& catalog(){
         {"signal_delay","Atraso de sinal (1 tick)",{.5,.3,.45},.25,0x8f84ac,false},
         {"combustion_engine","Motor térmico a combustível",{1,.85,.85},3.8,0x96979b,true},
         {"fuel_tank","Reservatório de combustível",{.8,.65,.8},1.2,0xb7884a,false},
-        {"variable_propeller","Hélice de passo variável",{1.4,.25,1.4},1.5,0xc3d4df,true}
+        {"variable_propeller","Hélice de passo variável",{1.4,.25,1.4},1.5,0xc3d4df,true},
+        {"item_buffer","Armazém industrial",{1.1,1.1,1.1},3,0xad956e,false},
+        {"industrial_processor","Processador industrial",{1.25,1,1},4,0x8298aa,true}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){static const auto index=[](){std::unordered_map<std::string_view,const PartSpec*> out;out.reserve(catalog().size());for(const auto& s:catalog())out.emplace(s.kind,&s);return out;}();auto it=index.find(kind);return it==index.end()?nullptr:it->second;}

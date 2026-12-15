@@ -87,8 +87,18 @@ bool Workshop::erase(int id){
     auto n=state_.parts.size();std::erase_if(state_.parts,[&](const Part& p){return p.id==id;});
     std::erase_if(state_.links,[&](const Link& l){return l.a==id||l.b==id;});topology_.valid=false;return state_.parts.size()!=n;
 }
+int storage_capacity(std::string_view kind){return kind=="item_buffer"?512:kind=="industrial_processor"||kind=="drill"?128:kind=="conveyor"?32:0;}
+int inventory_total(const Inventory& items){return std::accumulate(items.begin(),items.end(),0);}
+namespace {bool machine_near(const Life& life,const Part& p){return !life.survival||(life.enabled&&std::hypot(std::hypot(p.position.x-life.px,p.position.z-life.pz),p.position.y-life.py)<=6);}}
+std::string Workshop::machine_transfer(int id,Item item,int count,bool deposit){
+    auto* p=find(id);int i=int(item);auto& life=state_.life;if(!p||!storage_capacity(p->kind)||!machine_near(life,*p)||i<0||i>=item_count||count<=0||count>512)return "Máquina ou quantidade inválida.";
+    if(deposit){if(p->kind=="drill"||life.items[i]<count||inventory_total(p->cargo)+count>storage_capacity(p->kind))return "Entrada cheia ou itens insuficientes.";life.items[i]-=count;p->cargo[i]+=count;}
+    else {if(p->cargo[i]+p->products[i]<count||life.items[i]>1000000000-count)return "Quantidade indisponível.";int produced=std::min(count,p->products[i]);p->products[i]-=produced;p->cargo[i]-=count-produced;life.items[i]+=count;}return {};
+}
+std::string Workshop::configure_machine(int id,int recipe,int filter){auto* p=find(id);if(!p||!storage_capacity(p->kind)||!machine_near(state_.life,*p)||recipe<0||size_t(recipe)>=recipes().size()||filter< -1||filter>=item_count)return "Configuração inválida.";if(p->processing_recipe!=recipe)p->process_energy=0;p->processing_recipe=recipe;p->item_filter=filter;return {};}
+bool Workshop::mine_into_machine(int id,VoxelKey key){auto* p=find(id);if(!p||p->kind!="drill"||!occupied(state_.terrain,key)||key[1]<=0)return false;auto loot=mine_loot(state_.terrain,key);bool collect=state_.life.enabled&&state_.life.rules.do_drops;if(collect&&inventory_total(p->products)+inventory_total(loot)>storage_capacity(p->kind))return false;if(!carve(state_.terrain,key))return false;if(collect)for(int i=0;i<item_count;++i)p->products[i]+=loot[i];return true;}
 std::string Workshop::refuel(int id){auto* p=find(id);if(!p||p->kind!="fuel_tank")return "Selecione um reservatório de combustível.";auto& l=state_.life;if(l.survival&&(!l.enabled||std::hypot(p->position.x-l.px,p->position.z-l.pz)>5||std::abs(p->position.y-l.py)>5))return "Aproxime-se do reservatório.";double amount=50000;if(p->fuel_capacity-p->fuel_energy<amount-1e-8)return "Espaço insuficiente para uma carga de combustível.";Inventory cost{};cost[int(Item::coal)]=1;if(!pay(l,cost))return "É necessário um carvão.";p->fuel_energy=std::min(p->fuel_capacity,p->fuel_energy+amount);return {};}
-void Workshop::clear(){state_=State{};next_id_=1;topology_.valid=false;}
+void Workshop::clear(){state_=State{};next_id_=1;topology_.valid=false;logistics_clock_=0;}
 std::string Workshop::validate(const State& s){
     if(auto error=validate_terrain(s.terrain);!error.empty())return error;if(auto error=validate_life(s.life);!error.empty())return error;
     if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30)||!vec_ok(s.wind)||s.weather<0||s.weather>2||!bounded(s.hour,0,24)||!bounded(s.day_minutes,1,60)||!bounded(s.snap_step,0,5)||s.performance<0||s.performance>2||s.cpu_profile<0||s.cpu_profile>3||s.extra_json.size()>4194304)return "Limite ou gravidade inválida.";
@@ -97,6 +107,7 @@ std::string Workshop::validate(const State& s){
     if(!vec_ok(s.view_target)||!vec_ok(s.view_free)||!bounded(s.view_fov,20,120)||!bounded(s.view_speed,.1,50)||!bounded(s.view_sensitivity,.1,5)||!bounded(s.view_yaw,-100000,100000)||!bounded(s.view_pitch,-1.57,1.57)||!bounded(s.view_distance,1,300))return "Câmera inválida.";
     std::unordered_map<int,const Part*> by;
     for(const auto& p:s.parts){
+        int storage=storage_capacity(p.kind);for(int n:p.cargo)if(n<0||n>storage)return "Inventário de máquina inválido.";for(int n:p.products)if(n<0||n>storage)return "Saída de máquina inválida.";if(inventory_total(p.cargo)>storage||inventory_total(p.products)>storage||((p.kind!="industrial_processor"&&p.kind!="drill")&&inventory_total(p.products)>0)||(p.kind=="drill"&&inventory_total(p.cargo)>0)||p.processing_recipe<0||size_t(p.processing_recipe)>=recipes().size()||p.item_filter< -1||p.item_filter>=item_count||!bounded(p.process_energy,0,500))return "Configuração industrial inválida.";
         if(!spec(p.kind)||p.id<=0||p.id>=2147483646||!by.emplace(p.id,&p).second||
            !vec_ok(p.position)||!vec_ok(p.rotation)||!vec_ok(p.dimensions)||
            !bounded(p.dimensions.x,.01,100)||!bounded(p.dimensions.y,.01,100)||!bounded(p.dimensions.z,.01,100)||
@@ -151,6 +162,8 @@ std::string Workshop::validate(const State& s){
                 (one(a->kind,{"pump","compressor","air_tank","valve","directional_valve"})&&one(b->kind,{"air_tank","valve","directional_valve","hydraulic","double_cylinder","pneumatic","gauge"}));
             if(!compatible||a->air!=b->air||!port(l.b,"hose"))return "Mangueira incompatível.";
             graphs[2][l.a].push_back(l.b);
+        }else if(k=="item_route"){
+            if(!storage_capacity(a->kind)||!storage_capacity(b->kind)||b->kind=="drill"||!port(l.a,"item_route"))return "Rota de itens incompatível ou saída ocupada.";
         }else if(k=="fuel_line"){
             if(a->kind!="fuel_tank"||b->kind!="combustion_engine"||!port(l.b,k))return "Conexão de combustível inválida.";
         }else if(k=="fluid_return"){
@@ -188,7 +201,7 @@ std::string Workshop::validate(const State& s){
 std::string Workshop::replace(State next){
     auto e=validate(next);if(!e.empty())return e;
     int n=1;for(auto& p:next.parts)n=std::max(n,p.id+1);
-    state_=std::move(next);next_id_=n;topology_.valid=false;return {};
+    state_=std::move(next);next_id_=n;topology_.valid=false;logistics_clock_=0;return {};
 }
 std::string Workshop::connect(int a,int b,std::string_view kind,double length){
     Link link{a,b,std::string(kind),length};if(kind=="physical_rope")link.length*=1.12;if(kind=="winch_cable"){auto* p=find(a);if(p&&p->cable_min<=p->cable_max)link.length=std::clamp(length,p->cable_min,p->cable_max);}if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));

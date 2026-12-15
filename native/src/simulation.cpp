@@ -12,8 +12,8 @@ bool Workshop::refresh_topology(){
     if(same)return true;
     t.valid=false;if(!validate(state_).empty())return false;
     size_t n=p.size();t.parts.clear();t.links.clear();t.ix.clear();t.ix.reserve(n);t.wires.assign(n,{});t.inputs.assign(n,{});t.drives.assign(n,{});
-    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);t.return_port.assign(n,-1);t.fuel_port.assign(n,-1);
-    for(size_t i=0;i<n;++i){t.parts.emplace_back(p[i].id,p[i].kind);t.ix.emplace(p[i].id,i);}
+    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);t.return_port.assign(n,-1);t.fuel_port.assign(n,-1);t.storage_parts.clear();t.item_routes.clear();
+    for(size_t i=0;i<n;++i){t.parts.emplace_back(p[i].id,p[i].kind);t.ix.emplace(p[i].id,i);if(storage_capacity(p[i].kind))t.storage_parts.push_back(i);}
     for(auto& l:links){t.links.emplace_back(l.a,l.b,l.kind);auto a=t.ix.at(l.a),b=t.ix.at(l.b);
         if(l.kind=="wire")t.wires[b].push_back(a);
         if(l.kind=="signal")t.inputs[b].push_back(a);
@@ -23,6 +23,7 @@ bool Workshop::refresh_topology(){
         if(l.kind=="fluid_actuator")t.actuator[a]=int(b);
         if(l.kind=="fluid_return")t.return_port[a]=int(b);
         if(l.kind=="fuel_line")t.fuel_port[b]=int(a);
+        if(l.kind=="item_route")t.item_routes.emplace_back(a,b);
         if(drive(l.kind))t.drives[a].push_back(b);
     }
     // Cache deterministic topological orders. Input order remains link insertion order.
@@ -36,6 +37,30 @@ bool Workshop::refresh_topology(){
     for(size_t i=0;i<n;++i){if(p[i].kind!="signal_delay")for(size_t j:t.inputs[i])signal_children[j].push_back(i);for(size_t j:t.wires[i])wire_children[j].push_back(i);}
     if(!order(signal_children,t.signal_order)||!order(t.drives,t.drive_order)||!order(wire_children,t.wire_order))return false;
     t.valid=true;++topology_rebuilds_;return true;
+}
+void Workshop::logistics_step(double dt){
+    if(topology_.storage_parts.empty())return;auto& parts=state_.parts;
+    for(size_t i:topology_.storage_parts){auto& p=parts[i];if(p.kind!="industrial_processor"||!p.enabled)continue;auto& recipe=recipes()[size_t(p.processing_recipe)];bool ready=inventory_total(p.products)+recipe.amount<=storage_capacity(p.kind);
+        for(int j=0;j<item_count;++j)if(p.cargo[j]<recipe.cost[j])ready=false;
+        if(!ready){p.process_energy=0;continue;}
+        double watts=std::min(1000.,std::abs(p.rpm)*std::max(0.,p.torque)*.104719755);
+        if(watts<=.01)continue;p.process_energy=std::min(500.,p.process_energy+watts*dt);
+        p.measured_load=std::max(p.measured_load,std::min(1.,watts/1000.));
+        if(p.process_energy>=500){for(int j=0;j<item_count;++j)p.cargo[j]-=recipe.cost[j];p.products[int(recipe.output)]+=recipe.amount;p.process_energy=0;}
+    }
+    logistics_clock_+=dt;
+    while(logistics_clock_>=.25){logistics_clock_-=.25;if(topology_.item_routes.empty())continue;
+        // Plan all transfers before applying any: an item can travel only one hop per tick.
+        struct Transfer{size_t a,b;int item;};std::vector<Transfer> pending;pending.reserve(topology_.item_routes.size());std::unordered_map<size_t,int> incoming;
+        for(auto [a,b]:topology_.item_routes){auto& from=parts[a];auto& to=parts[b];if(!from.enabled||!to.enabled)continue;
+            if(std::hypot(std::hypot(from.position.x-to.position.x,from.position.z-to.position.z),from.position.y-to.position.y)>12)continue;
+            if((from.kind=="conveyor"&&(std::abs(from.rpm)<5||from.torque<=0))||(to.kind=="conveyor"&&(std::abs(to.rpm)<5||to.torque<=0)))continue;
+            if(inventory_total(to.cargo)+incoming[b]>=storage_capacity(to.kind))continue;
+            auto& source=(from.kind=="industrial_processor"||from.kind=="drill")?from.products:from.cargo;
+            for(int j=0;j<item_count;++j)if(source[j]>0&&(from.item_filter<0||from.item_filter==j)){pending.push_back({a,b,j});++incoming[b];break;}
+        }
+        for(auto move:pending){auto& from=parts[move.a];auto& source=(from.kind=="industrial_processor"||from.kind=="drill")?from.products:from.cargo;--source[move.item];++parts[move.b].cargo[move.item];}
+    }
 }
 void Workshop::report_loads(){
     if(!refresh_topology())return;auto& p=state_.parts;
@@ -262,6 +287,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     if(msl_mechanical_step(ctx_.get(),mechanical_.data(),n,mechanical_out_.data(),n)!=MSL_OK)return false;
     for(size_t i=0;i<n;++i)if(p[i].kind=="fuel_tank")p[i].fuel_energy=std::max(0.,p[i].fuel_energy-fuel_demand[i]);
     step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
+    logistics_step(dt);
     for(auto& q:p){if(q.kind=="rack")q.mechanism_position=std::clamp(q.mechanism_position+q.rpm/60*dt*q.tooth_pitch*q.teeth,-q.linear_travel,q.linear_travel);else if(q.kind=="crank")q.mechanism_position=std::sin(q.phase)*q.crank_radius;else if(q.kind=="piston")q.mechanism_position=std::clamp(q.live_input*q.power,-1.,1.)*q.stroke;}
     for(auto& l:state_.links)if(l.kind=="winch_cable"){auto& q=p[ix.at(l.a)];if(l.runtime_length<=0)l.runtime_length=l.length;/* Reeling occurs against measured span length in the physics adapter. */}
     for(size_t i=0;i<n;++i)if(one(p[i].kind,{"display","meter","voltmeter","torque_meter"})&&!inputs[i].empty()){
