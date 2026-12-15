@@ -65,5 +65,27 @@ func run() -> void:
 	if fallback.native_batches!=0 or fallback.last_batch_backend!="GDScript":
 		quit(6)
 		return
+	valley.set_flood_enabled(true)
+	fallback.set_flood_enabled(true)
+	for v in [valley,fallback]:
+		v.sculpt(Vector3(0,0,0),5,-2)
+		v.flood.refresh_cells(v)
+		v.flood.depths[Vector2i(0,0)] = 1.8
+		v.flood.depths[Vector2i(-1,0)] = 0.8
+	for tick in 20:
+		valley.flood.step(valley,0.25)
+		fallback.flood.step(fallback,0.25)
+		if valley.flood.last_backend!="C++":
+			printerr("BRIDGE FAIL: água superficial sem núcleo")
+			quit(7)
+			return
+		for c in valley.flood.cells:
+			var a: float = valley.flood.depths.get(c,0)
+			var b: float = fallback.flood.depths.get(c,0)
+			if absf(a-b)>0.00001 or not Vector3(valley.flood.flow.get(c,Vector3.ZERO)).is_equal_approx(Vector3(fallback.flood.flow.get(c,Vector3.ZERO))):
+				printerr("BRIDGE FAIL: divergência hídrica ",tick," ",c," ",a," ",b)
+				quit(8)
+				return
+	print("BRIDGE WATER: PASS — 20 passos equivalentes")
 	print("BRIDGE RESULT: PASS")
 	quit()

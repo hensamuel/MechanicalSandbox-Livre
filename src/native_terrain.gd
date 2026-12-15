@@ -43,3 +43,15 @@ func calculate(keys: Array,edits: Dictionary,workers: int) -> Array:
 		result.append(arrays)
 	participants = backend.last_participants()
 	return result
+
+func surface_step(cells: PackedFloat64Array,edges: PackedInt32Array,sills: PackedFloat64Array,delta: float,workers: int) -> PackedFloat64Array:
+	participants = 0
+	if not available():
+		return PackedFloat64Array()
+	if backend==null:
+		backend = ClassDB.instantiate("MSLTerrain")
+	if backend==null or backend.abi_version()!=1 or not backend.has_method("surface_step"):
+		return PackedFloat64Array()
+	var result: PackedFloat64Array = backend.surface_step(cells,edges,sills,delta,workers)
+	participants = backend.last_participants()
+	return result

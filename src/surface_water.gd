@@ -12,6 +12,12 @@ var sources := {}
 var dirty := true
 var visual: MeshInstance3D
 var material: StandardMaterial3D
+var native_graph_dirty := true
+var native_keys: Array = []
+var native_edges := PackedInt32Array()
+var native_sills := PackedFloat64Array()
+var last_backend := "GDScript"
+var native_participants := 0
 
 func setup(mat: StandardMaterial3D) -> void:
 	material = mat
@@ -54,6 +60,7 @@ func restore(raw) -> void:
 	dirty = true
 
 func refresh_cells(valley) -> void:
+	native_graph_dirty = true
 	cells.clear()
 	beds.clear()
 	sources.clear()
@@ -84,6 +91,7 @@ func add_cell(valley,c: Vector2i) -> void:
 	if (pos.x>=16 and pos.x<=64 and absf(pos.z)<9) or valley.quarry_area(pos.x,pos.z):
 		return
 	cells[c] = true
+	native_graph_dirty = true
 	beds[c] = valley.surface_height(pos.x,pos.z)
 	var base: Dictionary = valley.base_water_sample(pos)
 	if not base.is_empty():
@@ -96,6 +104,11 @@ func step(valley,delta: float) -> void:
 	if dirty:
 		refresh_cells(valley)
 	flow.clear()
+	last_backend = "GDScript"
+	native_participants = 0
+	if valley.native_terrain_enabled and native_step(valley,delta):
+		rebuild_visual(valley)
+		return
 	for c in cells:
 		for d in [Vector2i.RIGHT,Vector2i.DOWN]:
 			var n: Vector2i = c+d
@@ -243,3 +256,60 @@ func rain(valley,depth: float) -> float:
 			depths[c] = float(depths.get(c,0))+added
 			total += added*STEP*STEP
 	return total
+
+func rebuild_native_graph(valley) -> void:
+	native_keys = cells.keys()
+	native_edges.clear()
+	native_sills.clear()
+	var indices := {}
+	for i in native_keys.size():
+		indices[native_keys[i]] = i
+	for i in native_keys.size():
+		var c: Vector2i = native_keys[i]
+		for d in [Vector2i.RIGHT,Vector2i.DOWN]:
+			var n: Vector2i = c+d
+			if not indices.has(n) or (sources.has(c) and sources.has(n)):
+				continue
+			native_edges.append(i)
+			native_edges.append(indices[n])
+			native_edges.append(0 if d==Vector2i.RIGHT else 1)
+			var mid := (center(c)+center(n))*0.5
+			native_sills.append(valley.surface_height(mid.x,mid.z))
+	native_graph_dirty = false
+
+func native_step(valley,delta: float) -> bool:
+	if not valley.native_terrain.available() or cells.is_empty():
+		return false
+	if native_graph_dirty:
+		rebuild_native_graph(valley)
+	var packed := PackedFloat64Array()
+	packed.resize(native_keys.size()*4)
+	for i in native_keys.size():
+		var c: Vector2i = native_keys[i]
+		packed[i*4] = float(beds[c])
+		packed[i*4+1] = float(depths.get(c,0))
+		packed[i*4+2] = float(sources.get(c,0))
+		packed[i*4+3] = 1.0 if sources.has(c) else 0.0
+	var workers: int = preload("res://src/terrain_batch.gd").worker_count(valley.worker_mode,OS.get_processor_count(),OS.has_feature("mobile"))
+	var result: PackedFloat64Array = valley.native_terrain.surface_step(packed,native_edges,native_sills,delta,workers)
+	if result.size()!=packed.size():
+		return false
+	var inserted: Array = []
+	for i in native_keys.size():
+		var c: Vector2i = native_keys[i]
+		var first := int(result[i*4+3])
+		if not sources.has(c):
+			if depths.has(c):
+				depths[c] = result[i*4]
+			elif first!=4294967295:
+				inserted.append([first,i])
+		if first!=4294967295:
+			flow[c] = Vector3(result[i*4+1],0,result[i*4+2])
+	# Keep insertion order of newly wetted cells consistent with the original edge scan.
+	inserted.sort_custom(func(a,b): return a[0]<b[0] or (a[0]==b[0] and a[1]<b[1]))
+	for item in inserted:
+		var i: int = item[1]
+		depths[native_keys[i]] = result[i*4]
+	last_backend = "C++"
+	native_participants = valley.native_terrain.participants
+	return true

@@ -5,6 +5,7 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
 #include <vector>
@@ -16,6 +17,7 @@ class MSLTerrain : public RefCounted {
 protected:
     static void _bind_methods(){
         ClassDB::bind_method(D_METHOD("generate_batch","keys","edit_coords","edit_values","workers"), &MSLTerrain::generate_batch);
+        ClassDB::bind_method(D_METHOD("surface_step","cells","edges","sills","delta","workers"), &MSLTerrain::surface_step);
         ClassDB::bind_method(D_METHOD("last_participants"), &MSLTerrain::last_participants);
         ClassDB::bind_method(D_METHOD("abi_version"), &MSLTerrain::abi_version);
     }
@@ -23,6 +25,31 @@ public:
     ~MSLTerrain(){msl_destroy(ctx_);}
     int abi_version() const {return int(msl_abi_version());}
     int last_participants() const {return participants_;}
+    PackedFloat64Array surface_step(const PackedFloat64Array& cell_data,const PackedInt32Array& edge_data,
+            const PackedFloat64Array& sills,double delta,int workers){
+        participants_=0;
+        if(cell_data.size()%4||edge_data.size()%3||edge_data.size()/3!=sills.size()||
+           cell_data.size()/4>MSL_MAX_WATER_CELLS||sills.size()>MSL_MAX_WATER_EDGES||workers<1||workers>32)return {};
+        if(!ctx_||int(msl_workers(ctx_))!=workers){msl_destroy(ctx_);ctx_=msl_create(uint32_t(workers));}
+        if(!ctx_)return {};
+        std::vector<msl_water_cell> cells;cells.reserve(cell_data.size()/4);
+        std::vector<msl_water_edge> edges;edges.reserve(sills.size());
+        for(int64_t i=0;i<cell_data.size();i+=4){
+            if(cell_data[i+3]!=0&&cell_data[i+3]!=1)return {};
+            cells.push_back({cell_data[i],cell_data[i+1],cell_data[i+2],uint32_t(cell_data[i+3])});
+        }
+        for(int64_t i=0;i<sills.size();++i)
+            edges.push_back({uint32_t(edge_data[i*3]),uint32_t(edge_data[i*3+1]),sills[i],uint32_t(edge_data[i*3+2])});
+        std::vector<msl_water_result> output(cells.size());
+        if(msl_surface_step(ctx_,cells.data(),cells.size(),edges.data(),edges.size(),delta,output.data(),output.size())!=MSL_OK)return {};
+        participants_=int(msl_last_participants(ctx_));
+        PackedFloat64Array result;result.resize(cells.size()*4);
+        auto* data=result.ptrw();
+        for(size_t i=0;i<output.size();++i){
+            data[i*4]=output[i].depth;data[i*4+1]=output[i].vx;data[i*4+2]=output[i].vz;data[i*4+3]=output[i].first_edge;
+        }
+        return result;
+    }
     Array generate_batch(const PackedInt32Array& keys,const PackedInt32Array& coords,
                          const PackedFloat32Array& values,int workers){
         participants_=0;

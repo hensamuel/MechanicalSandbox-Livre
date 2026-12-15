@@ -40,6 +40,22 @@ int main(){
     CHECK(msl_terrain_batch(b,keys.data(),keys.size(),dup,2,p.data(),p.size(),pc.data(),pc.size())==MSL_INVALID);
     msl_sector bad{1,0};
     CHECK(msl_terrain_batch(b,&bad,1,nullptr,0,p.data(),p.size(),pc.data(),pc.size())==MSL_INVALID);
+    // Four independent islands with ordered edges, finite water and fixed reservoirs.
+    std::vector<msl_water_cell> wc;
+    std::vector<msl_water_edge> we;
+    for(uint32_t k=0;k<16;k+=4){
+        wc.insert(wc.end(),{{0,2,0,0},{0,0,0,0},{0,0,0,0},{0,0,1,1}});
+        we.insert(we.end(),{{k,k+1,0,0},{k+1,k+2,3,0},{k+2,k+3,0,1}});
+    }
+    std::vector<msl_water_result> wa(wc.size()),wb(wc.size());
+    CHECK(msl_surface_step(a,wc.data(),wc.size(),we.data(),we.size(),.25,wa.data(),wa.size())==MSL_OK);
+    CHECK(msl_surface_step(b,wc.data(),wc.size(),we.data(),we.size(),.25,wb.data(),wb.size())==MSL_OK);
+    for(size_t i=0;i<wa.size();++i){
+        CHECK(wa[i].depth==wb[i].depth&&wa[i].vx==wb[i].vx&&wa[i].vz==wb[i].vz&&wa[i].first_edge==wb[i].first_edge);
+    }
+    CHECK(std::abs(wa[0].depth+wa[1].depth-2)<1e-12);
+    CHECK(wa[2].depth>0&&wa[3].depth==0&&wa[2].vz<0);
+    CHECK(msl_surface_step(a,wc.data(),wc.size(),we.data(),we.size(),2,wa.data(),wa.size())==MSL_INVALID);
     msl_destroy(a);msl_destroy(b);
     std::cout<<"TEST RESULT: PASS\n";
 }

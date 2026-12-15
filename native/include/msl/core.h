@@ -48,6 +48,17 @@ MSL_API int msl_terrain_batch(msl_context* ctx,
     uint32_t* counts, size_t counts_capacity);
 MSL_API double msl_height_at(double x, double z);
 
+/* Surface water v1. Cell and edge order must match the existing terrain graph.
+   Fixed heads are reservoirs. Edges in each connected component remain ordered.
+   No caller data is changed; output holds depth, flow and first touched edge. */
+typedef struct { double bed, depth, fixed_head; uint32_t fixed; } msl_water_cell;
+typedef struct { uint32_t a,b; double sill; uint32_t axis; } msl_water_edge;
+typedef struct { double depth; float vx,vz; uint32_t first_edge; } msl_water_result;
+enum { MSL_MAX_WATER_CELLS=2048, MSL_MAX_WATER_EDGES=4096 };
+MSL_API int msl_surface_step(msl_context* ctx, const msl_water_cell* cells, size_t count,
+    const msl_water_edge* edges, size_t edge_count, double delta,
+    msl_water_result* output, size_t capacity);
+
 #ifdef __cplusplus
 }
 #endif

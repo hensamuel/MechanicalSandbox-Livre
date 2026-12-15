@@ -2482,7 +2482,7 @@ func open_performance() -> void:
 	property_box.add_child(graphics_picker)
 	property_toggle("Simplificar terreno distante (LOD visual)",terrain_lod,set_terrain_lod)
 	if ClassDB.class_exists("MSLTerrain"):
-		property_toggle("Terreno nativo C++ (experimental)",terrain_native,set_native_terrain)
+		property_toggle("Núcleo C++: terreno e água superficial (experimental)",terrain_native,set_native_terrain)
 	var detail := Label.new()
 	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras, MSAA 2× e maior distância de folhagem."
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2755,6 +2755,7 @@ func refresh_diagnostics() -> void:
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 		if dynamic_water:
 			lines.append("Água em escavações: %.1f m³ | Células: %d/2048" % [valley.flood.volume(),valley.flood.cells.size()])
+			lines.append("Água superficial: %s | participantes: %d" % [valley.flood.last_backend,valley.flood.native_participants])
 			if underground_water:
 				lines.append("Água na mina: %.2f m³ | Células molhadas: %d" % [valley.mine_water.volume(),valley.mine_water.water.size()])
 				lines.append("Água na caverna: %.2f m³ | Células molhadas: %d/88" % [valley.cave_water.volume(),valley.cave_water.water.size()])
