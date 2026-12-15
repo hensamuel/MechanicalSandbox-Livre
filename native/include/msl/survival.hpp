@@ -13,7 +13,7 @@ struct Rules {bool keep_inventory=false,hunger=true,natural_regeneration=true,fa
 inline constexpr std::array<std::pair<const char*,bool Rules::*>,13> rule_fields{{{"keepInventory",&Rules::keep_inventory},{"doHunger",&Rules::hunger},{"naturalRegeneration",&Rules::natural_regeneration},{"fallDamage",&Rules::fall_damage},{"drowningDamage",&Rules::drowning},{"doAnimalSpawning",&Rules::animal_spawn},{"doNPCSpawning",&Rules::npc_spawn},{"doCropGrowth",&Rules::crop_growth},{"doDaylightCycle",&Rules::daylight_cycle},{"doWeatherCycle",&Rules::weather_cycle},{"mobDamage",&Rules::mob_damage},{"doEntityDrops",&Rules::do_drops},{"machineDamage",&Rules::machine_damage}}};
 enum class EntityKind:int { tree,bush,rock,ore,cow,sheep,chicken,wolf,villager,crop,house,market,well };
 struct WorldEntity {int id=0;EntityKind kind=EntityKind::tree;double x=0,z=0,hp=1,growth=0;bool removed=false;int stock=12;double cooldown=0;};
-struct Life {bool enabled=false,survival=false,initialized=false;Rules rules;Inventory items{};double health=20,food=20,stamina=20,oxygen=20,age=0,px=0,py=2,pz=0,spawn_x=0,spawn_z=0;int deaths=0,next_id=1000001;std::map<int,WorldEntity> entities;std::set<SectorKey> generated;};
+struct Life {bool enabled=false,survival=false,initialized=false;Rules rules;Inventory items{};double entity_clock=0;double health=20,food=20,stamina=20,oxygen=20,age=0,px=0,py=2,pz=0,spawn_x=0,spawn_z=0;int deaths=0,next_id=1000001;std::map<int,WorldEntity> entities;std::set<SectorKey> generated;};
 struct Recipe {std::string_view name;Item output;int amount;Inventory cost;};
 std::string_view item_name(Item);
 std::string_view entity_name(EntityKind);

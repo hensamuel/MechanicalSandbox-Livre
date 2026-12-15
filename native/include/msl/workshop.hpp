@@ -87,8 +87,8 @@ struct State {
     TerrainState terrain;
     Life life;
 };
-const std::array<std::string_view,7>& example_names();
-const std::array<std::string_view,7>& example_tips();
+const std::array<std::string_view,8>& example_names();
+const std::array<std::string_view,8>& example_tips();
 std::string make_example(int index,State& output);
 class Workshop {
     std::unique_ptr<msl_context,decltype(&msl_destroy)> ctx_;
