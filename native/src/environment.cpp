@@ -126,6 +126,25 @@ double add_water(TerrainState& s,double x,double y,double z,double volume){
     auto k=surface_cell(x,z);if(!surface_valid(k)||base_water(s,k[0]*2+1,k[1]*2+1).present||(!w.surface.contains(k)&&w.surface.size()>=2048))return 0;
     double old=amount(w.surface,k),moved=std::min(volume,(24-old)*4);if(moved>0)w.surface[k]=old+moved/4;return moved;
 }
+double transfer_water(TerrainState& s,double ax,double ay,double az,double bx,double by,double bz,double volume){
+    if(s.mode!=4||!s.water.enabled||!finite_between(volume,0,1000000)||!finite_between(ax,-96,96)||!finite_between(az,-96,96)||!finite_between(ay,-20,50))return 0;
+    if(!finite_between(bx,-96,96)||!finite_between(bz,-96,96)||!finite_between(by,-20,50))return 0;
+    auto sample=sample_water(s,ax,ay,az);if(!sample.present||ay>sample.height)return 0;
+    auto& w=s.water;
+    auto mine=mine_cell(ax,ay,az);auto cave=cave_cell(ax,az);auto surface=surface_cell(ax,az);
+    int type=0;double available=0;
+    if(w.underground&&mine_valid(s,mine)){type=1;available=amount(w.mine,mine);if(mine==mine_cell(bx,by,bz))return 0;}
+    else if(w.underground&&cave_valid(cave)&&ay>=-.1&&ay<3.6){type=2;available=amount(w.cave,cave);if(cave==cave_cell(bx,bz)&&by>=-.1&&by<3.6)return 0;}
+    else if(base_water(s,ax,az).present){type=3;available=volume;}
+    else{type=4;available=amount(w.surface,surface)*4;if(surface==surface_cell(bx,bz))return 0;}
+    double request=std::min(volume,available);if(request<=0)return 0;
+    double moved=base_water(s,bx,bz).present&&by>=surface_height(s,bx,bz)?request:add_water(s,bx,by,bz,request);
+    if(moved<=0)return 0;
+    if(type==1){w.mine[mine]=std::max(0.,w.mine[mine]-moved);if(w.mine[mine]==0)w.mine.erase(mine);}
+    else if(type==2){w.cave[cave]=std::max(0.,w.cave[cave]-moved);if(w.cave[cave]==0)w.cave.erase(cave);}
+    else if(type==4){w.surface[surface]=std::max(0.,w.surface[surface]-moved/4);if(w.surface[surface]==0)w.surface.erase(surface);}
+    return moved;
+}
 double water_volume(const TerrainState& s){
     double sum=0;for(auto [k,v]:s.water.surface)sum+=v*4;for(auto [k,v]:s.water.cave)sum+=v;for(auto [k,v]:s.water.mine)sum+=v;return sum;
 }

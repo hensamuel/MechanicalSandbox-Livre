@@ -46,6 +46,11 @@
     "HingeJoint3D",
     "PinJoint3D",
     "SliderJoint3D",
-    "FileDialog"
+    "FileDialog",
+    "CylinderShape3D",
+    "CapsuleShape3D",
+    "CapsuleMesh",
+    "Shape3D",
+    "Mesh"
   ]
 }

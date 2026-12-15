@@ -54,5 +54,7 @@ int main(){
     CHECK(w.connect(winch,hook,"winch_cable",3).empty());CHECK(w.connect(winch,guide,"winch_guide").empty());CHECK(w.connect(arm,hook,"physical_rope",2).empty());
     CHECK(w.connect(water_pump,intake,"water_intake").empty());CHECK(w.connect(water_pump,outlet,"water_outlet").empty());CHECK(!w.connect(water_pump,intake,"water_outlet").empty());
     CHECK(w.step(.016,controls));CHECK(w.state().links.size()==8);
+    w.clear();auto& wet=w.runtime().terrain;wet.mode=4;wet.water.enabled=true;wet.water.underground=true;
+    CHECK(add_water(wet,1,0,1,4)==4);double level=surface_height(wet,1,1);CHECK(transfer_water(wet,1,level,1,3,level,1,1)==1);CHECK(std::abs(water_volume(wet)-4)<1e-9);
     std::cout<<"WORKSHOP CORE PASS\n";
 }

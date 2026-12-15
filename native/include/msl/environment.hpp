@@ -42,6 +42,7 @@ std::vector<msl_vertex> base_water_mesh();
 std::string validate_water(const TerrainState&);
 double add_water(TerrainState&,double x,double y,double z,double volume);
 double water_volume(const TerrainState&);
+double transfer_water(TerrainState&,double ax,double ay,double az,double bx,double by,double bz,double volume);
 bool step_water(TerrainState&,msl_context*,double dt);
 WaterSample sample_water(const TerrainState&,double x,double y,double z);
 std::vector<msl_vertex> dynamic_water_mesh(const TerrainState&);
