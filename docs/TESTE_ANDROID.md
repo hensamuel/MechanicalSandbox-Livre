@@ -1,6 +1,6 @@
 # Roteiro de teste Android — MechanicalSandbox Livre
 
-by HS_Artist • 2.11.0-dev • distribuição de teste, não versão estável
+by HS_Artist • 2.12.0-dev • distribuição de teste, não versão estável
 
 ## Instalação
 - Usar APK arm64 da execução aprovada da branch dev. Conferir compilacao.txt, SHA256SUMS.txt e assinatura.txt. Sem os secrets descritos em ASSINATURA_TESTE.md, o APK debug pode ter assinatura diferente entre runners; antes de desinstalar, exportar mundos/montagens em .msl e copiar para fora do diretório privado do app. Não apagar dados para resolver atualização sem backup.
@@ -24,3 +24,5 @@ by HS_Artist • 2.11.0-dev • distribuição de teste, não versão estável
 
 ## Relato
 Versão/commit, aparelho, Android, perfil, cena, passos para reproduzir, esperado, ocorrido, relatório de benchmark e captura opcional. Não publicar dados pessoais.
+
+- Veículo suspenso: simular, observar curso e compressão, dirigir sobre os obstáculos, pausar e resetar. Bancada de sensores: verificar leituras em displays e encaminhar sinais a um controlador; testar sensor de água em região inundada.

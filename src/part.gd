@@ -79,6 +79,12 @@ var mechanism_phase := 0.0
 var linear_position := 0.0
 var damping := 12.0
 var spring_rate := 75.0
+var suspension_travel := 0.25
+var suspension_force := 250.0
+var suspension_compression := 0.0
+var suspension_measured := 0.0
+var sensor_previous_velocity := Vector3.ZERO
+var sensor_initialized := false
 var dimensions := Vector3.ONE
 var sun_teeth := 12
 var ring_teeth := 36
@@ -143,6 +149,13 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	var size: Vector3 = data.size
 	mass = data.mass
 	anchored = kind in ["gear","motor","pulley","sprocket","axle","generator","servo","display","battery","switch","sensor","timer","logic","resistor","fuse","relay","meter","brake","clutch","flywheel","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","gearbox","reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","pwm","counter","filter","diode","differential","planetary","bevel","worm","rack","crank","damper","voltmeter","torque_meter","circuit_node","ground","capacitor","transistor","controller"]
+	if kind in Catalog.EXTRA_SENSORS:
+		anchored = true
+		gain = 20.0 if kind=="accel_sensor" else (180.0 if kind=="gyro_sensor" else (50.0 if kind=="altitude_sensor" else 2.0))
+	if kind=="strut":
+		anchored = true
+		spring_rate = 350
+		damping = 25
 	if kind in ["air_tank","compressor","pneumatic"]:
 		fluid_medium = "air"
 		pressure_limit = 300.0
@@ -173,6 +186,15 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 	spin = Node3D.new()
 	add_child(spin)
 	match kind:
+		"strut":
+			Catalog.cylinder(self,0.13,0.42,data.color)
+			Catalog.cylinder(self,0.16,0.065,Color("#657582")).position.y = 0.18
+			Catalog.cylinder(self,0.16,0.065,Color("#657582")).position.y = -0.18
+			for i in 5:
+				Catalog.cylinder(self,0.16,0.025,Color("#d9bf80")).position.y = -0.12+i*0.06
+		"wheel_hub":
+			Catalog.box(self,size,data.color)
+			Catalog.cylinder(self,0.13,0.30,Color("#bac4cd")).rotation.x = PI/2
 		"water_pump":
 			Catalog.box(self,Vector3(0.8,0.16,0.7),data.color,Vector3(0,-0.27,0))
 			Catalog.cylinder(self,0.28,0.46,data.color).rotation.z = PI/2
@@ -427,7 +449,7 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			camera_node.near = 0.05
 			camera_node.far = 120.0
 			add_child(camera_node)
-		"speed_sensor", "tilt_sensor", "comparator", "signal_math":
+		"speed_sensor", "tilt_sensor", "accel_sensor", "gyro_sensor", "altitude_sensor", "water_sensor", "comparator", "signal_math":
 			Catalog.box(self,size,data.color)
 			Catalog.box(self,Vector3(0.22,0.04,0.16),Color("#233b3b"),Vector3(0,size.y/2+0.02,0))
 			for i in 3:
@@ -502,6 +524,12 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			base_positions[node] = node.position
 
 func set_running(active: bool) -> void:
+	sensor_initialized = false
+	sensor_previous_velocity = linear_velocity
+	suspension_compression = 0
+	suspension_measured = 0
+	if kind in Catalog.EXTRA_SENSORS:
+		signal_value = 0
 	freeze = not active or anchored
 	if not active:
 		linear_velocity = Vector3.ZERO
@@ -603,7 +631,7 @@ func serialize() -> Dictionary:
 		"drum_radius":drum_radius,"cable_min":cable_min,"cable_max":cable_max,"cable_strength":cable_strength,"cable_brake":cable_brake,
 		"internal_resistance":internal_resistance,"capacitance":capacitance,"cap_voltage":cap_voltage,
 		"program":program,"load_feedback":load_feedback, "worm_starts":worm_starts, "linear_travel":linear_travel,
-		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,
+		"crank_radius":crank_radius,"damping":damping,"spring_rate":spring_rate,"suspension_travel":suspension_travel,"suspension_force":suspension_force,
 		"dimensions":[dimensions.x,dimensions.y,dimensions.z], "sun_teeth":sun_teeth, "ring_teeth":ring_teeth,
 		"diff_bias":diff_bias, "servo_range":servo_range, "servo_torque":servo_torque,
 		"finish_color":finish_color, "friction":surface_friction, "bounce":surface_bounce,
@@ -743,3 +771,20 @@ func add_cargo_wall(size: Vector3,offset: Vector3,color: Color) -> void:
 	cargo_shapes.append(node)
 	cargo_base_sizes.append(size)
 	Catalog.box(self,size,color,offset)
+
+func sample_sensor(delta: float,water_depth: float = 0.0) -> void:
+	match kind:
+		"accel_sensor":
+			if sensor_initialized:
+				var raw := (linear_velocity-sensor_previous_velocity).length()/maxf(0.001,delta)
+				signal_value = lerpf(signal_value,raw,1.0-exp(-delta*12.0))
+			else:
+				signal_value = 0
+			sensor_previous_velocity = linear_velocity
+			sensor_initialized = true
+		"gyro_sensor":
+			signal_value = rad_to_deg(angular_velocity.length())
+		"altitude_sensor":
+			signal_value = global_position.y
+		"water_sensor":
+			signal_value = maxf(0,water_depth)

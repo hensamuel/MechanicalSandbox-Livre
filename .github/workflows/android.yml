@@ -89,14 +89,14 @@ jobs:
           cat build/assinatura.txt
           (cd build && sha256sum MechanicalSandbox-Livre.apk > SHA256SUMS.txt)
           {
-            printf 'versao=2.11.0-dev\ncommit=%s\nrun=%s\nassinatura=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$signing"
+            printf 'versao=2.12.0-dev\ncommit=%s\nrun=%s\nassinatura=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$signing"
             printf 'godot='
             godot --version
             printf 'arquitetura=arm64-v8a\ncanal=desenvolvimento\n'
           } > build/compilacao.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: MechanicalSandbox-Livre-2.11.0-dev-arm64
+          name: MechanicalSandbox-Livre-2.12.0-dev-arm64
           path: |
             build/MechanicalSandbox-Livre.apk
             build/SHA256SUMS.txt

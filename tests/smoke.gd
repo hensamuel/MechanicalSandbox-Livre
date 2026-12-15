@@ -1010,5 +1010,50 @@ func run() -> void:
 	ok = check(world.valley.river_sample(inside33).is_empty(),"água da caverna desativável") and ok
 	world.load_example(9)
 	ok = check(world.terrain_mode==4 and world.parts.size()==5 and world.valley.cave_water.volume()>100 and world.network.links.size()==4,"exemplo de drenagem da caverna") and ok
+	world.clear_world()
+	world.set_terrain(0)
+	var Suspension34 = preload("res://src/suspension.gd")
+	var strut34 = world.spawn("strut",Vector3(0,3,0))
+	var hub34 = world.spawn("wheel_hub",Vector3(0,2.4,0))
+	var wheel34 = world.spawn("wheel",Vector3(0,2.4,0.4))
+	ok = check(world.network.connect_parts(strut34,wheel34,"suspension")!="" and world.network.connect_parts(strut34,hub34,"suspension").is_empty(),"validação de suspensão") and ok
+	ok = check(Suspension34.force_value(0.4,0.6,0,350,25,250)>0 and Suspension34.force_value(0.6,0.6,1,350,25,250)<0 and Suspension34.force_value(0.1,2.5,0,2000,25,250)==250,"mola amortecida limitada") and ok
+	world.toggle_run()
+	ok = check(world.joints.size()==1 and world.joints[0] is SliderJoint3D,"suspensão cria restrição prismática") and ok
+	await physics_frame
+	world.toggle_run()
+	ok = check(world.joints.is_empty(),"suspensão removida ao pausar") and ok
+	strut34.suspension_travel = 0.35
+	strut34.spring_rate = 900
+	var suspension_save34: Dictionary = world.world_data()
+	world.restore_world(suspension_save34)
+	ok = check(world.network.links[0].kind=="suspension" and is_equal_approx(world.parts[1].suspension_travel,0.35) and world.parts[1].spring_rate==900,"persistência da suspensão") and ok
+	world.clear_world()
+	var gyro34 = world.spawn("gyro_sensor",Vector3(0,3,0))
+	var accel34 = world.spawn("accel_sensor",Vector3(1,3,0))
+	var altitude34 = world.spawn("altitude_sensor",Vector3(2,3,0))
+	var depth34 = world.spawn("water_sensor",Vector3(3,0.5,0))
+	var display34 = world.spawn("display",Vector3(4,3,0))
+	gyro34.angular_velocity = Vector3(0,PI,0)
+	gyro34.sample_sensor(0.1)
+	altitude34.sample_sensor(0.1)
+	accel34.sample_sensor(0.1)
+	accel34.linear_velocity = Vector3(2,0,0)
+	accel34.sample_sensor(0.1)
+	depth34.sample_sensor(0.1,0.5)
+	ok = check(absf(gyro34.signal_value-180)<0.01 and altitude34.signal_value==3 and accel34.signal_value>0 and depth34.signal_value==0.5,"leituras dos quatro sensores") and ok
+	ok = check(world.network.connect_parts(gyro34,display34,"signal").is_empty() and absf(world.network.logic_value(gyro34.uid,world.parts,{},{} )-1.0)<0.001,"sinal de giroscópio normalizado") and ok
+	world.load_example(10)
+	var count34 := 0
+	for edge34 in world.network.links:
+		if edge34.kind=="suspension":
+			count34 += 1
+	ok = check(count34==4 and Portable32.validate(world.world_data()).is_empty(),"exemplo de quatro suspensões válido") and ok
+	world.toggle_run()
+	await physics_frame
+	ok = check(world.joints.size()>=12,"juntas do veículo suspenso") and ok
+	world.toggle_run()
+	world.load_example(11)
+	ok = check(world.parts.size()==7 and world.network.links.size()==6,"bancada de sensores") and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

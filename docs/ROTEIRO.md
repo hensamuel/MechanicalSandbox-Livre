@@ -126,3 +126,6 @@ Validação semântica prévia, restauração sem perda silenciosa, recuperaçã
 Chuva com acúmulo opcional, reservatório finito da caverna, drenagem por bombas entre os três meios e exemplo. Pendentes: escoamento natural pelas entradas, pressão ascendente, infiltração/erosão, estabilidade em aparelhos e assinatura de distribuição.
 
 Infraestrutura de distribuição privada: assinatura de teste persistente opcional, checksums e metadados do APK, logs de validação. Chave ainda depende de configuração privada pelo proprietário.
+
+## Avanço 2.12.0-dev
+Suspensão prismática com manga e dobradiça separada, quatro sensores e dois exemplos. Pendentes: direção articulada, contato realista de pneus, refinamento de peças repetidas e validação no aparelho.

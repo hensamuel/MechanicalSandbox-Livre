@@ -2,6 +2,7 @@ extends RefCounted
 ## Modelo inicial de transmissão ideal, sem contato entre dentes ou torque sob carga.
 ## Cada componente tem no máximo uma entrada de transmissão. Ciclos são rejeitados.
 const Catalog = preload("res://src/catalog.gd")
+const Suspension = preload("res://src/suspension.gd")
 const Fluids = preload("res://src/fluid_network.gd")
 const Circuit = preload("res://src/circuit.gd")
 const Controller = preload("res://src/controller.gd")
@@ -97,7 +98,7 @@ func validate_connection(a,b,kind: String,check_geometry: bool = true) -> String
 		if reaches(b.uid, a.uid, {}):
 			return "Ciclo de transmissão não permitido nesta versão."
 	elif kind == "signal":
-		if not (Catalog.rotor(a.kind) or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor"]) or not b.kind in ["display","meter","voltmeter","torque_meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","gripper"]:
+		if not (Catalog.rotor(a.kind) or a.kind in Catalog.EXTRA_SENSORS or a.kind=="strut" or a.kind in ["sensor","battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor"]) or not b.kind in ["display","meter","voltmeter","torque_meter","logic","relay","motor","servo","thruster","piston","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","gripper"]:
 			return "Sinal: sensor, rotor, bateria ou interruptor → display."
 		if signal_reaches(b.uid,a.uid,{}):
 			return "Ciclo lógico não suportado."
@@ -111,6 +112,17 @@ func validate_connection(a,b,kind: String,check_geometry: bool = true) -> String
 					count += 1
 			if count>=4:
 				return "Controlador aceita quatro entradas (a–d)."
+	elif kind=="suspension":
+		if a.kind!="strut" or b.kind!="wheel_hub":
+			return "Suspensão: corpo telescópico → manga de eixo."
+		for edge in links:
+			if edge.kind==kind and (edge.a==a.uid or edge.b==b.uid):
+				return "Suspensão ou manga já conectada."
+		if check_geometry:
+			var axial := Suspension.distance(a,b)
+			var offset: Vector3 = b.global_position-a.global_position
+			if axial<0.25 or axial>2.5 or offset.slide(Suspension.axis_of(a)).length()>0.2:
+				return "Posicione a manga entre 0,25 e 2,5 m no eixo −Y local da suspensão."
 	elif kind=="physical_rope":
 		var count := 0
 		for edge in links:
@@ -168,6 +180,8 @@ func connect_parts(a,b,kind: String) -> String:
 	if not error.is_empty():
 		return error
 	var length: float = maxf(0.25,a.position.distance_to(b.position))
+	if kind=="suspension":
+		length = Suspension.distance(a,b)
 	if kind=="physical_rope":
 		length *= 1.12
 	if kind=="winch_cable":
@@ -242,6 +256,9 @@ func logic_value(id: int, parts: Dictionary, inputs: Dictionary, memo: Dictionar
 		"lever","button","pot": value = part.output_control() if part.enabled else 0.0
 		"speed_sensor": value = clampf(part.linear_velocity.length()/maxf(part.gain,0.1),0,1)
 		"tilt_sensor": value = clampf(part.global_basis.y.dot(Vector3.UP),-1,1)
+		"accel_sensor","gyro_sensor","altitude_sensor","water_sensor":
+			value = clampf(part.signal_value/maxf(part.gain,0.1),-1,1) if part.enabled else 0.0
+		"strut": value = clampf(part.suspension_compression/maxf(0.05,part.suspension_travel),-1,1) if part.enabled else 0.0
 		"comparator":
 			var sources: Array = inputs.get(id,[])
 			value = 1.0 if not sources.is_empty() and logic_value(sources[0],parts,inputs,memo) >= part.threshold else 0.0
@@ -470,6 +487,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				"gauge","hydraulic","pneumatic": label.text = "%.0f kPa" % source.pressure
 				"circuit_node","ground","capacitor": label.text = "%.2f V" % source.measured_voltage
 				"speed_sensor": label.text = "%.1f m/s" % source.linear_velocity.length()
+				"accel_sensor","gyro_sensor","altitude_sensor","water_sensor": label.text = "%.2f %s" % [source.signal_value,Catalog.sensor_unit(source.kind)]
+				"strut": label.text = "%.0f mm" % (source.suspension_compression*1000)
 				"tilt_sensor": label.text = "%.0f°" % rad_to_deg(acos(clampf(source.global_basis.y.dot(Vector3.UP),-1,1)))
 				_: label.text = "%d RPM" % roundi(source.rpm)
 		elif edge.kind=="winch_cable":
@@ -487,6 +506,8 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 				load_part.apply_central_force(force)
 			if not mechanism.freeze:
 				mechanism.apply_central_force(-force)
+		elif edge.kind=="suspension":
+			Suspension.tick(parts[edge.a],parts[edge.b],edge)
 		elif edge.kind in ["rope","spring","actuator","damper"]:
 			var a = parts[edge.a]
 			var b = parts[edge.b]
@@ -713,7 +734,7 @@ func move_guide(index: int,direction: int) -> bool:
 func connected_ids(seeds: Array,mechanical_only: bool = false) -> Dictionary:
 	var adjacency := {}
 	for edge in links:
-		if mechanical_only and not (edge.kind in DRIVE or edge.kind in ["weld","hinge","pin","slider","spring","rope","physical_rope","actuator","damper","linear_drive","servo_joint","winch_cable","winch_guide","fluid_actuator"]):
+		if mechanical_only and not (edge.kind in DRIVE or edge.kind in ["weld","hinge","pin","slider","spring","rope","physical_rope","actuator","damper","linear_drive","servo_joint","winch_cable","winch_guide","fluid_actuator","suspension"]):
 			continue
 		if not adjacency.has(edge.a):
 			adjacency[edge.a] = []

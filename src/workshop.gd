@@ -23,8 +23,9 @@ const Explorer = preload("res://src/explorer.gd")
 const Weather = preload("res://src/weather.gd")
 const SAVE_PATH = "user://workshop.json"
 const MAX_PARTS = 180
-const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −","winch_cable":"Cabo de içamento","winch_guide":"Polia-guia do guincho","physical_rope":"Corda física segmentada","water_intake":"Captação de água","water_outlet":"Descarga de água"}
-const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9"),"winch_cable":Color("#c8bca5"),"winch_guide":Color("#a89674"),"physical_rope":Color("#b7a58a"),"water_intake":Color("#5c9fbe"),"water_outlet":Color("#8cd8da")}
+const Suspension = preload("res://src/suspension.gd")
+const LINK_NAMES = {"wire":"Cabo", "shaft":"Eixo", "gear":"Dentes", "belt":"Correia", "cross_belt":"Correia cruzada", "chain":"Corrente", "rope":"Corda", "signal":"Sinal", "weld":"Solda", "hinge":"Dobradiça", "pin":"Pivô", "slider":"Deslizante", "spring":"Mola", "actuator":"Atuador", "hose":"Mangueira", "fluid_actuator":"Haste do cilindro","planet_ring":"Coroa planetária","diff_left":"Diferencial E","diff_right":"Diferencial D","servo_joint":"Articulação servo","bevel_drive":"Engrenamento cônico","worm_drive":"Sem-fim","linear_drive":"Saída linear","damper":"Amortecimento","terminal_p":"Terminal +","terminal_n":"Terminal −","winch_cable":"Cabo de içamento","winch_guide":"Polia-guia do guincho","physical_rope":"Corda física segmentada","water_intake":"Captação de água","water_outlet":"Descarga de água","suspension":"Suspensão telescópica"}
+const LINK_COLORS = {"wire":Color("#72e0ae"),"shaft":Color("#adb8ca"),"gear":Color("#f2bd72"),"belt":Color("#b99fff"),"cross_belt":Color("#b99fff"),"chain":Color("#d9e0e9"),"rope":Color("#b6a48b"),"signal":Color("#6dcaff"),"weld":Color("#a9aeb8"),"hinge":Color("#d0b788"),"pin":Color("#9cc7de"),"slider":Color("#e5ab88"),"spring":Color("#a9d1d7"),"actuator":Color("#f6a4a4"),"hose":Color("#54b6c9"),"fluid_actuator":Color("#c2d0d8"),"planet_ring":Color("#e2bd78"),"diff_left":Color("#d7c29c"),"diff_right":Color("#d7c29c"),"servo_joint":Color("#b6a0e3"),"bevel_drive":Color("#e2bd78"),"worm_drive":Color("#e2bd78"),"linear_drive":Color("#9fc0d6"),"damper":Color("#a9d1d7"),"terminal_p":Color("#e98d80"),"terminal_n":Color("#7c9cc9"),"winch_cable":Color("#c8bca5"),"winch_guide":Color("#a89674"),"physical_rope":Color("#b7a58a"),"water_intake":Color("#5c9fbe"),"water_outlet":Color("#8cd8da"),"suspension":Color("#d6bb80")}
 var network = Network.new()
 var parts := {}
 var next_id := 1
@@ -864,6 +865,8 @@ func _physics_process(delta: float) -> void:
 		consume_impacts()
 		check_joint_strain()
 		destruction.tick(self,delta)
+	if running:
+		update_sensors(delta)
 	paused_network_timer += delta
 	if running or paused_network_timer>=0.1:
 		network.solve(parts,running,delta,channels)
@@ -1190,7 +1193,9 @@ func restore_world(data) -> void:
 		part.linear_travel = clampf(float(row.get("linear_travel",0.8)),0.05,3)
 		part.crank_radius = clampf(float(row.get("crank_radius",0.25)),0.05,0.4)
 		part.damping = clampf(float(row.get("damping",12)),0,100)
-		part.spring_rate = clampf(float(row.get("spring_rate",75)),0,500)
+		part.spring_rate = clampf(float(row.get("spring_rate",part.spring_rate)),0,2000 if part.kind=="strut" else 500)
+		part.suspension_travel = clampf(float(row.get("suspension_travel",0.25)),0.05,0.8)
+		part.suspension_force = clampf(float(row.get("suspension_force",250)),10,2000)
 		part.sun_teeth = clampi(int(row.get("sun_teeth",12)),8,48)
 		part.ring_teeth = clampi(int(row.get("ring_teeth",36)),part.sun_teeth+8,120)
 		part.diff_bias = clampf(float(row.get("diff_bias",0)),-1,1)
@@ -1286,6 +1291,8 @@ func duplicate_selected() -> void:
 	copy.crank_radius = source.crank_radius
 	copy.damping = source.damping
 	copy.spring_rate = source.spring_rate
+	copy.suspension_travel = source.suspension_travel
+	copy.suspension_force = source.suspension_force
 	copy.mass = source.mass
 	copy.thrust = source.thrust
 	copy.part_name = source.part_name
@@ -1382,6 +1389,9 @@ func build_joints() -> void:
 	clear_joints()
 	joint_break_count = 0
 	for edge in network.links:
+		if edge.kind=="suspension":
+			joints.append(Suspension.create_joint(self,parts[edge.a],parts[edge.b],edge))
+			continue
 		if not edge.kind in ["weld","hinge","pin","slider","servo_joint"]:
 			continue
 		var a = parts[edge.a]
@@ -1675,6 +1685,14 @@ func open_properties() -> void:
 		property_number("Curso por lado (m)",0.05,3,part.linear_travel,0.05,func(v): part.linear_travel = v)
 	if part.kind=="crank":
 		property_number("Raio excêntrico (m)",0.05,0.4,part.crank_radius,0.01,func(v): part.crank_radius = v)
+	if part.kind in Catalog.EXTRA_SENSORS:
+		property_number("Leitura a 100% ("+Catalog.sensor_unit(part.kind)+")",0.1,1000,part.gain,0.1,func(v): part.gain = v)
+	if part.kind=="strut":
+		property_number("Rigidez (N/m)",0,2000,part.spring_rate,10,func(v): part.spring_rate = v)
+		property_number("Amortecimento (N·s/m)",0,100,part.damping,1,func(v): part.damping = v)
+		property_number("Força máxima (N)",10,2000,part.suspension_force,10,func(v): part.suspension_force = v)
+		if not running:
+			property_number("Curso por lado (m)",0.05,0.8,part.suspension_travel,0.05,func(v): part.suspension_travel = v)
 	if part.kind=="damper":
 		property_number("Rigidez (N/m)",0,500,part.spring_rate,5,func(v): part.spring_rate = v)
 		property_number("Amortecimento",0,100,part.damping,1,func(v): part.damping = v)
@@ -2564,7 +2582,7 @@ func open_connection_picker() -> void:
 	clear_property_box()
 	var groups := {
 		"Transmissão": ["shaft","gear","bevel_drive","worm_drive","belt","cross_belt","chain","planet_ring","diff_left","diff_right","linear_drive"],
-		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint","winch_cable","winch_guide","physical_rope"],
+		"Juntas e forças": ["weld","hinge","pin","slider","rope","spring","damper","actuator","servo_joint","winch_cable","winch_guide","physical_rope","suspension"],
 		"Eletricidade e sinais": ["wire","terminal_p","terminal_n","signal"],
 		"Fluidos": ["hose","fluid_actuator","water_intake","water_outlet"]}
 	for title in groups:
@@ -2598,7 +2616,7 @@ func setup_finish_dialogs(root: Control) -> void:
 	var content := VBoxContainer.new()
 	examples_dialog.add_child(content)
 	example_picker = OptionButton.new()
-	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática","Veículo de tração independente","Bomba ambiental e reservatório","Pêndulo de corda física","Benchmark: 100 corpos","Drenagem da caverna"]:
+	for title in ["Redução por engrenagens","Elevador hidráulico","Circuito RC","Transmissão por correia","Sinalização automática","Veículo de tração independente","Bomba ambiental e reservatório","Pêndulo de corda física","Benchmark: 100 corpos","Drenagem da caverna","Veículo com suspensão","Bancada de sensores"]:
 		example_picker.add_item(title)
 	content.add_child(example_picker)
 	example_description = Label.new()
@@ -2645,7 +2663,9 @@ func update_example_description(index: int) -> void:
 		"Motor e bomba levam água do rio a uma depressão escavada. Inicie a simulação e acompanhe o nível e a vazão.",
 		"Uma extremidade fixa e uma carga suspensa por segmentos articulados. Inicie a simulação para observar o balanço e as colisões.",
 		"100 blocos livres, em uma grade regular com quatro níveis. Inicie a simulação e execute Ajustes → Benchmark de 20 s; mantenha a câmera parada para comparar aparelhos.",
-		"Caverna parcialmente inundada, bomba mecânica e saída para escavação superficial. Simule para acompanhar a drenagem; o clima pode repor água pelas aberturas."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
+		"Caverna parcialmente inundada, bomba mecânica e saída para escavação superficial. Simule para acompanhar a drenagem; o clima pode repor água pelas aberturas.",
+		"Quatro suspensões independentes com mangas e dobradiças de roda. Controle de tração pelos canais 2 e 4 na pista de obstáculos.",
+		"Contrapeso livre com acelerômetro, giroscópio e altímetro ligados a displays. Observe a queda e a reação ao contato."][index]+"\n\nCarregar substitui a oficina atual. Salve antes se quiser preservá-la."
 
 func load_example(index: int) -> void:
 	if running:
@@ -2663,6 +2683,8 @@ func load_example(index: int) -> void:
 		7: rope_demo()
 		8: benchmark_demo()
 		9: cave_drain_demo()
+		10: suspension_demo()
+		11: sensor_demo()
 	recovery_dirty = true
 
 func belt_demo() -> void:
@@ -3122,6 +3144,12 @@ func refresh_live_info() -> void:
 	live_info.visible = running and selected!=null
 	if not live_info.visible:
 		return
+	if selected.kind in Catalog.EXTRA_SENSORS:
+		live_info.text = "%s • %.2f %s" % [Catalog.ITEMS[selected.kind].name,selected.signal_value,Catalog.sensor_unit(selected.kind)]
+		return
+	if selected.kind=="strut":
+		live_info.text = "Suspensão • %.0f mm • %.1f N" % [selected.suspension_compression*1000,selected.suspension_measured]
+		return
 	if selected.kind=="water_pump":
 		live_info.text = "Bomba ambiental • %.1f RPM • %.1f Nm • %.2f L/s" % [selected.rpm,selected.available_torque,selected.pump_measured*1000]
 		return
@@ -3135,6 +3163,10 @@ func open_live_properties() -> void:
 	clear_property_box()
 	var info := Label.new()
 	info.text = "Integridade: %.0f / %.0f\n" % [selected.health,selected.durability] + "%s\nRPM: %.1f\nTensão: %.2f V\nCorrente: %.2f A\nTorque disponível: %.1f Nm\nPressão: %.1f kPa\nSinal: %.3f\nVelocidade linear: %.2f m/s" % [Catalog.ITEMS[selected.kind].name,selected.rpm,selected.measured_voltage,selected.amps,selected.available_torque,selected.pressure,selected.signal_in,selected.linear_velocity.length()]
+	if selected.kind in Catalog.EXTRA_SENSORS:
+		info.text += "\nLeitura: %.2f %s" % [selected.signal_value,Catalog.sensor_unit(selected.kind)]
+	if selected.kind=="strut":
+		info.text += "\nCompressão: %.0f mm | Força: %.1f N" % [selected.suspension_compression*1000,selected.suspension_measured]
 	if selected.kind=="water_pump":
 		info.text += "\nVazão ambiental: %.2f L/s" % (selected.pump_measured*1000)
 	if selected.kind=="winch":
@@ -4150,6 +4182,8 @@ func open_connection_detail(index: int) -> void:
 		button(property_box,"Configurar junta",edit_joint.bind(index))
 	elif edge.kind in ["physical_rope","winch_cable"]:
 		button(property_box,"Configurar cabo",edit_cable.bind(index))
+	elif edge.kind=="suspension":
+		property_number("Comprimento de repouso (m)",0.25,2.5,float(edge.length),0.05,func(v): checkpoint(); edge.length = v)
 	elif edge.kind in ["rope","spring","damper","actuator"]:
 		property_number("Comprimento de repouso (m)",0.25,100,float(edge.length),0.05,func(v): checkpoint(); edge.length = v)
 	elif edge.kind=="winch_guide":
@@ -4244,3 +4278,87 @@ func cave_drain_demo() -> void:
 	update_camera()
 	select_part(pump)
 	message("Caverna inundada. Simule para drenar pela bomba ambiental.")
+
+func update_sensors(delta: float) -> void:
+	for part in parts.values():
+		if not part.kind in Catalog.EXTRA_SENSORS:
+			continue
+		var depth := 0.0
+		if part.kind=="water_sensor":
+			if terrain_mode==4 and is_instance_valid(valley):
+				var sample: Dictionary = valley.river_sample(part.global_position)
+				if not sample.is_empty():
+					depth = maxf(0,float(sample.level)-part.global_position.y)
+			elif water_enabled:
+				depth = maxf(0,1.0-part.global_position.y)
+		part.sample_sensor(delta,depth)
+
+func suspension_demo() -> void:
+	clear_world()
+	set_terrain(1)
+	var chassis = spawn("block",Vector3(-4,1.25,0))
+	chassis.apply_dimensions(Vector3(3,0.5,1.5))
+	chassis.mass = 12
+	chassis.part_name = "Chassi suspenso"
+	var battery = spawn("battery",Vector3(-4,1.8,0))
+	battery.anchored = false
+	network.connect_parts(chassis,battery,"weld")
+	for side in [-1,1]:
+		var motor = spawn("motor",Vector3(-4,1.75,float(side)*0.60))
+		motor.anchored = false
+		motor.channel = 2 if side<0 else 4
+		motor.target_rpm = 65
+		motor.motor_torque = 18
+		network.connect_parts(chassis,motor,"weld")
+		network.connect_parts(battery,motor,"wire")
+		for front in [-1,1]:
+			var x := -4+float(front)*1.04
+			var z := float(side)*0.94
+			var strut = spawn("strut",Vector3(x,1.15,z))
+			strut.anchored = false
+			strut.spring_rate = 450
+			strut.damping = 32
+			strut.suspension_travel = 0.30
+			network.connect_parts(chassis,strut,"weld")
+			var hub = spawn("wheel_hub",Vector3(x,0.57,z))
+			hub.anchored = false
+			network.connect_parts(strut,hub,"suspension")
+			var wheel = spawn("wheel",Vector3(x,0.57,z+float(side)*0.26))
+			wheel.anchored = false
+			wheel.surface_friction = 1.0
+			wheel.apply_surface()
+			network.connect_parts(motor,wheel,"shaft")
+			network.connect_parts(hub,wheel,"hinge")
+			var pivot: Vector3 = hub.to_local(wheel.global_position)
+			network.links.back().joint = {"custom":true,"pivot":[pivot.x,pivot.y,pivot.z],"axis":2,"limited":false,"exclude_collision":true}
+	panel_config = ControlPanel.defaults()
+	panel_config[1].name = "Tração E"
+	panel_config[3].name = "Tração D"
+	for i in [1,3]:
+		panel_config[i].mode = 1
+	touch_panel_enabled = true
+	rebuild_panel()
+	target = Vector3(-4,1,0)
+	distance = 10
+	update_camera()
+	select_part(chassis)
+	message("Veículo com suspensão: controle os dois lados para atravessar os obstáculos.")
+
+func sensor_demo() -> void:
+	clear_world()
+	set_terrain(0)
+	var body = spawn("weight",Vector3(0,5,0))
+	body.anchored = false
+	for i in 3:
+		var kind: String = Catalog.EXTRA_SENSORS[i]
+		var sensor = spawn(kind,Vector3(-0.6+i*0.6,5.55,0))
+		sensor.anchored = false
+		network.connect_parts(body,sensor,"weld")
+		var display = spawn("display",Vector3(-1.8+i*1.8,1.2,3))
+		display.anchored = true
+		network.connect_parts(sensor,display,"signal")
+	target = Vector3(0,2.8,0)
+	distance = 12
+	update_camera()
+	select_part(body)
+	message("Inicie a simulação e acompanhe as leituras durante a queda.")

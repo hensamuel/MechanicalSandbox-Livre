@@ -32,7 +32,7 @@ static func inspect(parts: Dictionary,links: Array,running: bool) -> Dictionary:
 			guide_counts[edge.a] = int(guide_counts.get(edge.a,0))+1
 		elif edge.kind=="winch_cable":
 			cables[edge.a] = true
-		elif edge.kind in ["weld","pin","hinge","slider","servo_joint","fluid_actuator"]:
+		elif edge.kind in ["weld","pin","hinge","slider","servo_joint","fluid_actuator","suspension"]:
 			joints[edge.a] = true
 			joints[edge.b] = true
 	var node_ids := {}

@@ -79,9 +79,23 @@ const ITEMS = {
 	"winch": {"name":"Guincho mecânico", "size":Vector3(0.95,0.65,0.85), "mass":3.5, "color":Color("#8995a0")},
 	"hook": {"name":"Gancho de içamento", "size":Vector3(0.35,0.55,0.30), "mass":0.6, "color":Color("#c6ae76")},
 	"water_pump": {"name":"Bomba de água ambiental", "size":Vector3(0.8,0.7,0.7), "mass":3.0, "color":Color("#578b9d")},
-	"water_port": {"name":"Terminal de captação / descarga", "size":Vector3(0.35,0.3,0.35), "mass":0.5, "color":Color("#94b4c1")}
+	"water_port": {"name":"Terminal de captação / descarga", "size":Vector3(0.35,0.3,0.35), "mass":0.5, "color":Color("#94b4c1")},
+	"strut": {"name":"Suspensão telescópica", "size":Vector3(0.32,0.48,0.32), "mass":1.2, "color":Color("#bc995e")},
+	"wheel_hub": {"name":"Manga de eixo", "size":Vector3(0.24,0.32,0.28), "mass":0.8, "color":Color("#8594a4")},
+	"accel_sensor": {"name":"Sensor de aceleração", "size":Vector3(0.42,0.28,0.42), "mass":0.2, "color":Color("#5ebbc5")},
+	"gyro_sensor": {"name":"Sensor de rotação angular", "size":Vector3(0.42,0.28,0.42), "mass":0.2, "color":Color("#68a6c6")},
+	"altitude_sensor": {"name":"Sensor de altitude", "size":Vector3(0.42,0.28,0.42), "mass":0.2, "color":Color("#88b9ab")},
+	"water_sensor": {"name":"Sensor de profundidade de água", "size":Vector3(0.42,0.28,0.42), "mass":0.2, "color":Color("#5796b8")}
 
 }
+
+const EXTRA_SENSORS = ["accel_sensor","gyro_sensor","altitude_sensor","water_sensor"]
+
+static func sensor_unit(kind: String) -> String:
+	match kind:
+		"accel_sensor": return "m/s²"
+		"gyro_sensor": return "°/s"
+		_: return "m"
 
 static func rotor(kind: String) -> bool:
 	return kind in ["gear", "motor", "propeller", "pulley", "sprocket", "axle", "wheel", "generator", "servo", "brake", "clutch", "flywheel", "gearbox", "track", "differential", "planetary", "bevel", "worm", "rack", "crank", "drill", "conveyor", "winch", "water_pump"]
@@ -155,11 +169,11 @@ static func gear_mesh(parent: Node3D, teeth: int, pitch: float = 0.04, thickness
 
 const GROUPS = {
 	"Estrutura": ["block","beam","plate","tube","weight","rubble"],
-	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper","drill","gripper","bucket","conveyor","winch","hook"],
+	"Mecânica": ["gear","axle","pulley","sprocket","spring","piston","brake","clutch","flywheel","gearbox","differential","planetary","bevel","worm","rack","crank","damper","drill","gripper","bucket","conveyor","winch","hook","strut","wheel_hub"],
 	"Movimento": ["wheel","motor","servo","propeller","thruster","wing","float","track"],
 	"Eletricidade": ["battery","generator","switch","resistor","fuse","relay","lamp","led","meter","diode","circuit_node","ground","capacitor","transistor"],
 	"Controle": ["lever","button","pot","timer","logic","comparator","signal_math","pwm","counter","filter","controller"],
-	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","display","camera","voltmeter","torque_meter"],
+	"Instrumentos": ["sensor","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor","water_sensor","display","camera","voltmeter","torque_meter"],
 	"Fluidos": ["reservoir","air_tank","pump","compressor","valve","hydraulic","pneumatic","gauge","water_pump","water_port"]
 }
 
