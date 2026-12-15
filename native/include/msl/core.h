@@ -49,6 +49,8 @@ MSL_API int msl_terrain_batch(msl_context* ctx,
     msl_vertex* output, size_t output_capacity,
     uint32_t* counts, size_t counts_capacity);
 MSL_API double msl_height_at(double x, double z);
+MSL_API double msl_seeded_height_at(double x,double z,uint32_t seed);
+MSL_API int msl_seeded_terrain_batch(msl_context*,const msl_sector*,size_t,const msl_edit*,size_t,msl_vertex*,size_t,uint32_t*,size_t,uint32_t seed);
 
 /* Surface water v1. Cell and edge order must match the existing terrain graph.
    Fixed heads are reservoirs. Edges in each connected component remain ordered.

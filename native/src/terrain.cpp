@@ -46,11 +46,23 @@ double height(double x,double z) noexcept {
     if(l<1.3) return std::lerp(-3.,hills+hill,smooth(.62,1.3,l));
     return hills+hill;
 }
-uint32_t sector(msl_sector key,const Heights& edits,msl_vertex* out) noexcept {
+namespace {
+uint32_t hash_grid(int x,int z,uint32_t seed) noexcept {uint32_t h=seed^uint32_t(x)*0x9e3779b9u^uint32_t(z)*0x85ebca6bu;h^=h>>16;h*=0x7feb352du;h^=h>>15;h*=0x846ca68bu;return h^(h>>16);}
+double noise(double x,double z,uint32_t seed) noexcept {int a=int(std::floor(x)),b=int(std::floor(z));double u=x-a,v=z-b;u=u*u*(3-2*u);v=v*v*(3-2*v);auto sample=[&](int i,int j){return double(hash_grid(i,j,seed))/2147483648.-1;};return std::lerp(std::lerp(sample(a,b),sample(a+1,b),u),std::lerp(sample(a,b+1),sample(a+1,b+1),u),v);}
+}
+double seeded_height(double x,double z,uint32_t seed) noexcept {
+    double base=height(x,z);
+    // Preserve legacy mine access, water beds and spawn; blend smoothly outside.
+    double mine=std::max(smooth(24,34,std::abs(x-36)),smooth(12,22,std::abs(z-36)));
+    double tunnel=std::max(smooth(24,34,std::abs(x-40)),smooth(9,19,std::abs(z)));
+    double mask=mine*tunnel*smooth(12,30,std::hypot(x,z))*smooth(8,16,std::abs(x-river(z)))*smooth(1.1,1.8,lake(x,z));
+    return base+mask*(9*noise(x/70,z/70,seed)+3*noise(x/24,z/24,seed^0xa5a5a5a5u)+noise(x/8,z/8,seed^0x31415926u));
+}
+uint32_t sector(msl_sector key,const Heights& edits,msl_vertex* out,bool procedural,uint32_t seed) noexcept {
     std::array<V,169> grid{}; std::array<C,169> colors{};
     for(int i=0;i<13;++i) for(int j=0;j<13;++j) {
         int x=key.x+i*2,z=key.z+j*2,k=i*13+j;
-        float y=float(height(x,z)+edits[(x-world_min)/2*side+(z-world_min)/2]);
+        float y=float((procedural?seeded_height(x,z,seed):height(x,z))+edits[(x-world_min)/2*side+(z-world_min)/2]);
         grid[k]={float(x),y,float(z)}; colors[k]=color(x,z,y);
     }
     uint32_t n=0;

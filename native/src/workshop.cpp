@@ -219,7 +219,7 @@ std::vector<TerrainMesh> generate_terrain(msl_context* ctx,const TerrainState& s
     for(auto k:keys)sectors.push_back({k[0],k[1]});
     for(auto [k,value]:state.edits)edits.push_back({k[0],k[1],float(value)});
     std::vector<msl_vertex> vertices(keys.size()*MSL_SECTOR_VERTICES);std::vector<uint32_t> counts(keys.size());
-    if(msl_terrain_batch(ctx,sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size())!=MSL_OK)return {};
+    int result_code=state.generator==1?msl_seeded_terrain_batch(ctx,sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size(),uint32_t(state.seed)):msl_terrain_batch(ctx,sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size());if(result_code!=MSL_OK)return {};
     std::vector<TerrainMesh> result;result.reserve(keys.size());
     for(size_t i=0;i<keys.size();++i){auto begin=vertices.begin()+i*MSL_SECTOR_VERTICES;result.push_back({keys[i],{begin,begin+counts[i]}});}
     return result;

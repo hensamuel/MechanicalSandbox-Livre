@@ -7,7 +7,7 @@ namespace msl::app {
 namespace {
 bool protected_vertex(int x,int z){return (x>=16&&x<=64&&std::abs(z)<9)||(x>=24&&x<=48&&z>=24&&z<=48);}
 bool inside(VoxelKey p){return p[0]>=0&&p[0]<12&&p[1]>=0&&p[1]<7&&p[2]>=0&&p[2]<12;}
-double vertex_height(const TerrainState& s,int x,int z){auto it=s.edits.find({x,z});return msl_height_at(x,z)+(it==s.edits.end()?0:it->second);}
+double vertex_height(const TerrainState& s,int x,int z){auto it=s.edits.find({x,z});return (s.generator==1?msl_seeded_height_at(x,z,uint32_t(s.seed)):msl_height_at(x,z))+(it==s.edits.end()?0:it->second);}
 double river_x(double z){return -27+std::sin(z*.055)*8;}
 double lake_ratio(double x,double z){return std::hypot((x-62)/16,(z+42)/12);}
 using F3=std::array<float,3>;
@@ -20,7 +20,14 @@ void quad(std::vector<msl_vertex>& out,F3 a,F3 b,F3 c,F3 d,F3 n,F3 col,float alp
     for(auto p:{a,b,c,a,c,d})emit(out,p,n,col,alpha);
 }
 }
+int seed_from_text(std::string_view value){
+    uint32_t numeric=0;bool digits=!value.empty();for(unsigned char c:value){if(c<'0'||c>'9'){digits=false;break;}if(numeric>(2147483647u-(c-'0'))/10){digits=false;break;}numeric=numeric*10+c-'0';}
+    if(digits)return int(numeric);
+    uint32_t hash=2166136261u;for(unsigned char c:value){hash^=c;hash*=16777619u;}return int(hash&0x7fffffffu);
+}
+int random_world_seed(){std::random_device entropy;return int(uint32_t(entropy())&0x7fffffffu);}
 std::string validate_terrain(const TerrainState& s){
+    if(s.generator<0||s.generator>1||s.seed<0)return "Gerador ou semente inválidos.";
     int extent=s.wide?192:96;if(s.mode<0||s.mode>4||s.edits.size()>(s.wide?37249:9409)||s.removed.size()>1008||s.scenery_damage.size()>1024)return "Terreno inválido.";
     for(auto [k,v]:s.edits)if(k[0]<-extent||k[0]>extent||k[1]<-extent||k[1]>extent||k[0]%2||k[1]%2||protected_vertex(k[0],k[1])||!std::isfinite(v)||v< -12||v>6)return "Edição de terreno inválida.";
     for(auto k:s.removed)if(k[1]<=0||!initial_solid(k))return "Escavação inválida.";

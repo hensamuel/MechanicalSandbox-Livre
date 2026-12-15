@@ -5,6 +5,7 @@
 #include <set>
 #include <vector>
 #include <string>
+#include <string_view>
 
 namespace msl::app {
 using SectorKey=std::array<int,2>;
@@ -22,6 +23,7 @@ struct TerrainState {
     int mode=0;
     bool wide=false;
     int seed=12345;
+    int generator=0; // 0 = vale legado, 1 = relevo por semente
     std::map<std::string,double> scenery_damage;
     std::map<std::array<int,2>,double> edits;
     std::set<std::array<int,3>> removed;
@@ -43,6 +45,8 @@ constexpr int sector_size=24;
 constexpr int voxel_chunk=4;
 std::string validate_terrain(const TerrainState&);
 double surface_height(const TerrainState&,double x,double z);
+int seed_from_text(std::string_view);
+int random_world_seed();
 std::vector<SectorKey> all_sectors(bool wide=false);
 std::vector<SectorKey> region_sectors(double x,double z,int radius,bool wide);
 std::vector<TerrainMesh> generate_terrain(msl_context*,const TerrainState&,const std::vector<SectorKey>&);

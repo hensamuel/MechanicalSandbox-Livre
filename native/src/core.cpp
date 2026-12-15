@@ -55,8 +55,9 @@ uint32_t msl_workers(const msl_context* ctx){return ctx?uint32_t(ctx->pool.size(
 uint32_t msl_last_participants(const msl_context* ctx){return ctx?uint32_t(std::popcount(ctx->pool.participation())):0;}
 uint64_t msl_topology_rebuilds(const msl_context* ctx){return ctx?ctx->rebuilds.load():0;}
 double msl_height_at(double x,double z){return msl::height(x,z);}
-int msl_terrain_batch(msl_context* ctx,const msl_sector* keys,size_t n,
-    const msl_edit* edits,size_t ne,msl_vertex* out,size_t cap,uint32_t* counts,size_t nc){
+double msl_seeded_height_at(double x,double z,uint32_t seed){return msl::seeded_height(x,z,seed);}
+static int terrain_batch_impl(msl_context* ctx,const msl_sector* keys,size_t n,
+    const msl_edit* edits,size_t ne,msl_vertex* out,size_t cap,uint32_t* counts,size_t nc,bool procedural,uint32_t seed){
     if(!ctx || n>MSL_MAX_SECTORS || ne>MSL_MAX_EDITS || (ne&&!edits) ||
        (n&&(!keys||!out||!counts)) || cap<n*MSL_SECTOR_VERTICES || nc<n) return MSL_INVALID;
     try {
@@ -75,11 +76,14 @@ int msl_terrain_batch(msl_context* ctx,const msl_sector* keys,size_t n,
             if(keys[i].x < -192 || keys[i].x>168 || keys[i].z < -192 || keys[i].z>168 ||
                keys[i].x%24 || keys[i].z%24) return MSL_INVALID;
         ctx->pool.run(n,[&](size_t i){
-            counts[i]=msl::sector(keys[i],*heights,out+i*MSL_SECTOR_VERTICES);
+            counts[i]=msl::sector(keys[i],*heights,out+i*MSL_SECTOR_VERTICES,procedural,seed);
         });
         return MSL_OK;
     } catch(...) {return MSL_ERROR;}
 }
+
+int msl_terrain_batch(msl_context* ctx,const msl_sector* keys,size_t n,const msl_edit* edits,size_t ne,msl_vertex* out,size_t cap,uint32_t* counts,size_t nc){return terrain_batch_impl(ctx,keys,n,edits,ne,out,cap,counts,nc,false,0);}
+int msl_seeded_terrain_batch(msl_context* ctx,const msl_sector* keys,size_t n,const msl_edit* edits,size_t ne,msl_vertex* out,size_t cap,uint32_t* counts,size_t nc,uint32_t seed){return terrain_batch_impl(ctx,keys,n,edits,ne,out,cap,counts,nc,true,seed);}
 
 int msl_surface_step(msl_context* ctx,const msl_water_cell* cells,size_t n,
     const msl_water_edge* edges,size_t ne,double delta,msl_water_result* out,size_t cap){
