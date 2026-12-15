@@ -106,7 +106,9 @@ const std::vector<PartSpec>& catalog(){
         {"tensioner","Tensionador de mola",{.35,.85,.35},.7,0xb6d1d9,false},
         {"rotor","Rotor de sustentação",{2,.25,2},1.8,0xc3d4df,true},
         {"control_surface","Superfície de controle",{1.2,.1,.55},.45,0xd0d8df,false},
-        {"custom_block","Peça estrutural paramétrica",{1,1,1},2,0x8299ac,false}
+        {"custom_block","Peça estrutural paramétrica",{1,1,1},2,0x8299ac,false},
+        {"directional_valve","Válvula proporcional",{.65,.4,.5},.6,0xceb68b,false},
+        {"double_cylinder","Cilindro de retorno explícito",{.4,1.3,.4},1.8,0x95adb9,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){static const auto index=[](){std::unordered_map<std::string_view,const PartSpec*> out;out.reserve(catalog().size());for(const auto& s:catalog())out.emplace(s.kind,&s);return out;}();auto it=index.find(kind);return it==index.end()?nullptr:it->second;}

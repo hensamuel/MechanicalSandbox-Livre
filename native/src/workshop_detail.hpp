@@ -10,6 +10,7 @@ inline bool load(std::string_view s){return one(s,{"motor","stepper_motor","brus
 inline bool component(std::string_view s){return source(s)||load(s)||s=="capacitor"||s=="transistor"||s=="inductor";}
 inline int fluid_kind(std::string_view s){
     const std::array<std::string_view,8> k={"reservoir","pump","compressor","air_tank","valve","hydraulic","pneumatic","gauge"};
+    if(s=="directional_valve")return 4;if(s=="double_cylinder")return 5;
     auto it=std::find(k.begin(),k.end(),s);return it==k.end()?-1:int(it-k.begin());
 }
 inline bool vec_ok(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<=10000;}

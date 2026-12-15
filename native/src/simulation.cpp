@@ -12,7 +12,7 @@ bool Workshop::refresh_topology(){
     if(same)return true;
     t.valid=false;if(!validate(state_).empty())return false;
     size_t n=p.size();t.parts.clear();t.links.clear();t.ix.clear();t.ix.reserve(n);t.wires.assign(n,{});t.inputs.assign(n,{});t.drives.assign(n,{});
-    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);
+    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);t.return_port.assign(n,-1);
     for(size_t i=0;i<n;++i){t.parts.emplace_back(p[i].id,p[i].kind);t.ix.emplace(p[i].id,i);}
     for(auto& l:links){t.links.emplace_back(l.a,l.b,l.kind);auto a=t.ix.at(l.a),b=t.ix.at(l.b);
         if(l.kind=="wire")t.wires[b].push_back(a);
@@ -21,6 +21,7 @@ bool Workshop::refresh_topology(){
         if(l.kind=="terminal_n")t.neg[a]=int(b);
         if(l.kind=="hose")t.hose[b]=int(a);
         if(l.kind=="fluid_actuator")t.actuator[a]=int(b);
+        if(l.kind=="fluid_return")t.return_port[a]=int(b);
         if(drive(l.kind))t.drives[a].push_back(b);
     }
     // Cache deterministic topological orders. Input order remains link insertion order.
@@ -95,7 +96,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(k=="capacitor")value=q.cap_voltage/12;
         else if(k=="inductor")value=q.inductor_current/std::max(q.current_limit,.1);
         else if(k=="transistor")value=q.enabled&&first>=q.threshold?1:0;
-        else if(one(k,{"gauge","hydraulic","pneumatic"}))value=q.pressure/q.pressure_limit;
+        else if(one(k,{"gauge","hydraulic","double_cylinder","pneumatic"}))value=q.pressure/q.pressure_limit;
         else if(k=="tilt_sensor")value=q.sensor_value;
         else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor","altitude_sensor","sensor","water_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
         else if(spec(k)->rotor)value=q.rpm/600;
@@ -109,7 +110,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(q.kind=="logic_memory"){auto& in=inputs[i];bool high=in.size()==2&&logic(in[1])>.5;if(q.enabled&&high&&!q.memory_clock)q.memory_value=logic(in[0]);q.memory_clock=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // The directional wire path is re-evaluated after every fuse/charge change.
     std::function<bool(size_t,std::vector<size_t>&,std::vector<uint8_t>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<uint8_t>& seen){
@@ -198,7 +199,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i)if(fluid_kind(p[i].kind)>=0){fids[i]=int(fp.size());fp.push_back(i);}
     for(auto i:fp){
         auto& q=p[i];int flags=q.enabled?1:0;
-        if(actuator[i]>=0){flags|=2;auto d=p[actuator[i]].position;double dx=d.x-q.position.x,dy=d.y-q.position.y,dz=d.z-q.position.z;if(dx*dx+dy*dy+dz*dz>=1e-6)flags|=4;}
+        if(q.kind=="double_cylinder"){int root=hose[i];for(size_t hop=0;root>=0&&hop<n&&p[root].kind!="reservoir";++hop)root=hose[root];if(root<0||root!=topology_.return_port[i])flags=0;}
+        if(actuator[i]>=0&&(flags&1)){flags|=2;auto d=p[actuator[i]].position;double dx=d.x-q.position.x,dy=d.y-q.position.y,dz=d.z-q.position.z;if(dx*dx+dy*dy+dz*dz>=1e-6)flags|=4;}
         fi.insert(fi.end(),{hose[i]<0?-1:fids[hose[i]],fluid_kind(q.kind),flags});
         fv.insert(fv.end(),{q.fluid_volume,q.fluid_capacity,q.pressure,q.pressure_limit,q.flow_limit,q.power,command(q),q.extension,q.stroke,q.area});
     }

@@ -8,7 +8,7 @@ void account_fluid(const std::vector<Part>& p,const std::vector<int>& hose,const
         open=true;int j=hose[i];
         for(size_t hop=0;j>=0&&hop<n;++hop){
             auto& q=p[size_t(j)];if(q.air!=air){open=false;return -1;}
-            if(q.kind=="valve"&&(!q.enabled||std::abs(q.live_input)<.001))open=false;
+            if(one(q.kind,{"valve","directional_valve"})&&(!q.enabled||std::abs(q.live_input)<.001))open=false;
             if(!air&&q.kind=="reservoir")return j;
             if(air&&(q.kind=="air_tank"||q.kind=="compressor"))return j;
             j=hose[size_t(j)];
@@ -32,11 +32,11 @@ void account_fluid(const std::vector<Part>& p,const std::vector<int>& hose,const
             bool open;int src=upstream(i,true,open);
             if(src>=0&&open&&q.enabled&&p[size_t(src)].enabled&&hose[i]>=0&&at(size_t(hose[i]),0)>q.pressure+.001){
                 double flow=std::min(q.flow_limit,p[size_t(src)].flow_limit);
-                for(int j=hose[i];j>=0&&j!=src;j=hose[size_t(j)])if(p[size_t(j)].kind=="valve")flow=std::min(flow,p[size_t(j)].flow_limit)*std::clamp(std::abs(p[size_t(j)].live_input),0.,1.);
+                for(int j=hose[i];j>=0&&j!=src;j=hose[size_t(j)])if(one(p[size_t(j)].kind,{"valve","directional_valve"}))flow=std::min(flow,p[size_t(j)].flow_limit)*std::clamp(std::abs(p[size_t(j)].live_input),0.,1.);
                 double request=std::max(0.,std::min(q.fluid_capacity-q.fluid_volume,flow*dt));
                 if(request>0){air.push_back({size_t(src),i,request,true});air_demand[size_t(src)]+=request;}
             }
-        }else if(q.kind=="hydraulic"||q.kind=="pneumatic"){
+        }else if(one(q.kind,{"hydraulic","double_cylinder","pneumatic"})){
             bool open;int src=upstream(i,q.air,open);double movement=at(i,2)-q.extension;
             if(!q.enabled||!open||src<0||!p[size_t(src)].enabled){movement=0;at(i,0)=0;}
             if(movement>0&&at(i,0)<=.001)movement=0;
@@ -67,8 +67,8 @@ void account_fluid(const std::vector<Part>& p,const std::vector<int>& hose,const
     for(auto i:fp)if(p[i].kind=="air_tank"){at(i,1)=std::clamp(volume[i],0.,p[i].fluid_capacity);at(i,0)=p[i].pressure_limit*at(i,1)/std::max(.001,p[i].fluid_capacity);}
     for(auto i:fp){
         auto& q=p[i];
-        if(q.kind=="hydraulic"||q.kind=="pneumatic")at(i,2)=std::clamp(q.extension+delta[i],0.,q.stroke);
-        if(q.air&&(q.kind=="valve"||q.kind=="pneumatic"||q.kind=="gauge")){
+        if(one(q.kind,{"hydraulic","double_cylinder","pneumatic"}))at(i,2)=std::clamp(q.extension+delta[i],0.,q.stroke);
+        if(q.air&&(one(q.kind,{"valve","directional_valve"})||q.kind=="pneumatic"||q.kind=="gauge")){
             bool open;int src=upstream(i,true,open);if(!open||src<0||!p[size_t(src)].enabled)at(i,0)=0;
             else if(p[size_t(src)].kind=="air_tank")at(i,0)=std::min(at(i,0),at(size_t(src),0));
         }

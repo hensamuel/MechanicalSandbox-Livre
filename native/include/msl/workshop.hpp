@@ -107,7 +107,7 @@ class Workshop {
         std::vector<std::tuple<int,int,std::string>> links;
         std::unordered_map<int,size_t> ix;
         std::vector<std::vector<size_t>> wires,inputs,drives;
-        std::vector<int> pos,neg,hose,actuator;
+        std::vector<int> pos,neg,hose,actuator,return_port;
         std::vector<size_t> signal_order,drive_order;
     } topology_;
     uint64_t topology_rebuilds_=0;
