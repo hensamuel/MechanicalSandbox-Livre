@@ -70,6 +70,9 @@ int Workshop::add(std::string_view kind,Vec3 position){
     if(kind=="altitude_sensor")p.gain=50;
     if(kind=="sensor")p.gain=10;
     if(kind=="water_sensor")p.gain=4;
+    if(kind=="current_sensor")p.gain=5;
+    if(kind=="voltage_sensor")p.gain=12;
+    if(kind=="bearing")p.efficiency=.99;
     if(kind=="rubble")p.anchored=false;
     if(kind=="gyro_sensor")p.gain=180;
     if(kind=="air_tank")p.fluid_volume=0;
@@ -108,7 +111,7 @@ std::string Workshop::validate(const State& s){
            !bounded(p.pump_rate,.001,10)||!bounded(p.pump_head,.1,100)||!bounded(p.grip_reach,.1,5)||!bounded(p.grip_force,1,5000)||!bounded(p.cargo_limit,.1,1000)||
            !bounded(p.drum_radius,.05,2)||!bounded(p.cable_min,.1,100)||!bounded(p.cable_max,p.cable_min,100)||!bounded(p.cable_strength,1,10000)||
            !bounded(p.linear_travel,.05,5)||!bounded(p.crank_radius,.01,2)||!bounded(p.servo_range,1,180)||!bounded(p.servo_torque,1,1500)||
-           !bounded(p.friction,0,2)||!bounded(p.bounce,0,1)||!bounded(p.roughness,-1,1)||!bounded(p.metallic,-1,1)||p.worm_starts<1||p.worm_starts>8||p.name.size()>256||p.finish_color.size()>16||p.extra_json.size()>65536||
+           !bounded(p.friction,0,2)||!bounded(p.bounce,0,1)||!bounded(p.roughness,-1,1)||!bounded(p.metallic,-1,1)||!bounded(p.helix_angle,-45,45)||!bounded(p.memory_value,-1,1)||p.stepper_steps<4||p.stepper_steps>6400||p.worm_starts<1||p.worm_starts>8||p.name.size()>256||p.finish_color.size()>16||p.extra_json.size()>65536||
            !bounded(p.pulley_friction,0,1)||!bounded(p.motor_inertia,.001,100)||!bounded(p.motor_drag,0,100)||!bounded(p.control,-1,1)||p.logic_mode<0||p.logic_mode>3||p.count_limit<1||p.count_limit>1000||p.program.size()>4096)return "Peça ou propriedade inválida.";
     }
     std::unordered_set<std::string> unique,ports;
@@ -123,12 +126,12 @@ std::string Workshop::validate(const State& s){
         auto port=[&](int id,std::string_view name){return ports.insert(std::to_string(id)+":"+std::string(name)).second;};
         if(!unique.insert(std::to_string(l.a)+":"+std::to_string(l.b)+":"+l.kind).second)return "Conexão duplicada.";
         if(drive(k)){
-            if(!spec(a->kind)->rotor||!spec(b->kind)->rotor||b->kind=="motor")return "Transmissão incompatível.";
+            if(!spec(a->kind)->rotor||!spec(b->kind)->rotor||one(b->kind,{"motor","stepper_motor"}))return "Transmissão incompatível.";
             if(k=="planet_ring"&&b->kind!="planetary")return "Coroa requer planetária.";
             if(one(k,{"diff_left","diff_right"})&&(a->kind!="differential"||!port(l.a,k)))return "Saída diferencial inválida.";
-            if(k=="gear"&&(!one(a->kind,{"gear","sprocket"})||!one(b->kind,{"gear","sprocket"})))return "Escolha duas engrenagens.";
+            if(k=="gear"&&(!one(a->kind,{"gear","sprocket","helical_gear"})||!one(b->kind,{"gear","sprocket","helical_gear"})))return "Escolha duas engrenagens.";
             if(k=="bevel_drive"&&(a->kind!="bevel"||b->kind!="bevel"))return "Escolha engrenagens cônicas.";
-            if(k=="worm_drive"&&(a->kind!="worm"||!one(b->kind,{"gear","sprocket"})))return "Sem-fim requer engrenagem.";
+            if(k=="worm_drive"&&(a->kind!="worm"||!one(b->kind,{"gear","sprocket","helical_gear"})))return "Sem-fim requer engrenagem.";
             if(!port(l.b,k=="planet_ring"?"ring":"drive"))return "Entrada mecânica ocupada.";
             graphs[0][l.a].push_back(l.b);
         }else if(k=="wire"){
@@ -145,10 +148,10 @@ std::string Workshop::validate(const State& s){
         }else if(k=="fluid_actuator"){
             if(!one(a->kind,{"hydraulic","pneumatic"})||!port(l.a,k))return "Haste incompatível.";
         }else if(k=="signal"){
-            bool from=spec(a->kind)->rotor||one(a->kind,{"battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor","sensor","water_sensor","servo","piston"});
-            bool to=one(b->kind,{"display","meter","voltmeter","torque_meter","logic","relay","motor","thruster","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","servo","piston","gripper","water_pump"});
-            if(!from||!to)return "Porta de sinal incompatível.";
-            int count=++signal_count[l.b];if((b->kind=="controller"&&count>4)||(!one(b->kind,{"logic","signal_math","controller"})&&count>1))return "Entradas de sinal ocupadas.";
+            bool from=spec(a->kind)->rotor||((b->kind=="current_sensor"||b->kind=="voltage_sensor")&&component(a->kind))||one(a->kind,{"battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor","sensor","water_sensor","servo","piston","logic_memory","multiplexer","current_sensor","voltage_sensor"});
+            bool to=one(b->kind,{"display","meter","voltmeter","torque_meter","logic","relay","motor","thruster","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","servo","piston","gripper","water_pump","stepper_motor","logic_memory","multiplexer","current_sensor","voltage_sensor"});
+            if(!from||!to||((b->kind=="current_sensor"||b->kind=="voltage_sensor")&&!component(a->kind)))return "Porta de sinal incompatível.";
+            int count=++signal_count[l.b];if((b->kind=="controller"&&count>4)||(b->kind=="logic_memory"&&count>2)||(b->kind=="multiplexer"&&count>3)||(!one(b->kind,{"logic","signal_math","controller","logic_memory","multiplexer"})&&count>1))return "Entradas de sinal ocupadas.";
             graphs[3][l.a].push_back(l.b);
         }else if(physical_joint(k)){
             auto& j=l.joint;double range=k=="slider"?10:179;

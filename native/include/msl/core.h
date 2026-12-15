@@ -65,7 +65,7 @@ MSL_API int msl_surface_step(msl_context* ctx, const msl_water_cell* cells, size
    Ratio contains the link/target transmission factors. Differential feedback
    is sampled on the caller thread; planetary and flywheel retain their rules.
    Output is committed only on success. Cycles or invalid values are rejected. */
-enum { MSL_MECH_MOTOR=1, MSL_MECH_PLANETARY=2, MSL_MECH_FLYWHEEL=4,
+enum { MSL_MECH_MOTOR=1, MSL_MECH_PLANETARY=2, MSL_MECH_FLYWHEEL=4, MSL_MECH_RATCHET_FORWARD=8, MSL_MECH_RATCHET_REVERSE=16,
        MSL_MAX_MECH_NODES=2147483646 };
 typedef struct {
     int32_t parent, ring, diff_sign;

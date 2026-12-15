@@ -1,0 +1,16 @@
+# Fase V — expansão unificada (revisão 1 experimental)
+
+Base: native-core, 1d7b9f2. Distribuição e versão estável continuam adiadas.
+
+## Implementado nesta revisão
+- 3.1: engrenagem helicoidal com ângulo e sentido configuráveis, engrenamento cinemático; catraca ideal bloqueia transmissão no sentido oposto no mesmo passo do solver; rolamento ideal com carcaça vazada e transmissão de eixo. Não simula contato dente a dente, carga axial ou atrito de rolamentos sob carga.
+- 3.2: motor de passo alimentado por circuito, curva simplificada de torque/velocidade e passo visual configurável; RPM médio contínuo (não simulação eletromagnética nem pulsos físicos). Sensores de corrente e tensão conectados por sinal a um componente elétrico; saída normalizada pelo ganho, com atraso de um tick.
+- 3.5: memória analógica com captura na borda de subida (conectar primeiro dados, depois relógio), multiplexador 2:1 (conectar dados A, B e seletor nessa ordem; acima de 0,5 seleciona B). O grafo permanece acíclico. Valor e estado do relógio persistidos.
+- 3.7: leme passivo, força lateral proporcional à velocidade transversal ao quadrado, e hélice aquática com empuxo somente submersa, limitado pela potência mecânica disponível. Aproximações para sandbox; não CFD.
+- Catálogo nativo passa de 85 para 95 IDs. Teste do catálogo nativo usa tamanho dinâmico na ponte; fixture GDScript antiga permanece 85. Novas propriedades são opcionais na leitura .msl e validadas. Não alterado o limite de peças.
+- Novas regressões de transmissão, catraca, automação, sensor e geometria. Compilação e testes da ponte dependem da CI; Android físico ainda não verificado.
+
+## Restante do escopo original (não concluído)
+3.1 juntas universais reais, tensionadores e rolamento físico; 3.2 conversores e fontes; 3.3 direção, pneus, transmissão veicular; 3.4 polias/correntes/cabos com contato e içamento avançado; 3.5 gráficos e circuitos complexos; 3.6 retorno hidráulico explícito e pneumática; 3.7 rotores e dinâmica aquática/aerodinâmica avançada; 3.8 expansão espacial/cavernas/mineração volumétrica; 3.9 editor paramétrico extensível; 4.0 revisão de escala, máquinas e arquitetura.
+
+Não marcar a Fase V como concluída; esta revisão é o primeiro incremento integrado.

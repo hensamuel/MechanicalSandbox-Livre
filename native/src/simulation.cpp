@@ -67,6 +67,9 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(k=="pwm")value=std::fmod(q.elapsed,q.period)<q.period*(in.empty()?q.duty:std::clamp(first,0.,1.))?1:0;
         else if(k=="counter")value=double(q.pulse_count)/q.count_limit;
         else if(k=="filter")value=q.filter;
+        else if(k=="logic_memory")value=q.memory_value;
+        else if(k=="multiplexer")value=in.size()==3?in[in[2]>.5?1:0]:0;
+        else if(one(k,{"current_sensor","voltage_sensor"}))value=q.sensor_value/std::max(q.gain,.1);
         else if(k=="controller"){auto r=evaluate(q.program,in,q.elapsed);q.program_error=r.error;value=q.enabled?r.value:0;}
         else if(k=="logic"){int on=int(std::count_if(in.begin(),in.end(),[](double x){return x>.5;}));value=q.logic_mode==0?(!in.empty()&&on==int(in.size())):q.logic_mode==1?on>0:q.logic_mode==2?on==0:on%2;}
         else if(one(k,{"circuit_node","ground"}))value=q.node_voltage/12;
@@ -83,9 +86,10 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     }
     for(size_t i=0;i<n;++i){auto& q=p[i];
         if(q.kind=="counter"){bool high=q.signal_in>.5;if(high&&!q.last_high)q.pulse_count=(q.pulse_count+1)%(q.count_limit+1);q.last_high=high;}
+        else if(q.kind=="logic_memory"){auto& in=inputs[i];bool high=in.size()==2&&logic(in[1])>.5;if(q.enabled&&high&&!q.memory_clock)q.memory_value=logic(in[0]);q.memory_clock=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // The directional wire path is re-evaluated after every fuse/charge change.
     std::function<bool(size_t,std::vector<size_t>&,std::vector<uint8_t>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<uint8_t>& seen){
@@ -186,10 +190,12 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         auto& q=p[i];auto& m=mechanical_[i];m.parent=m.ring=-1;m.branches=0;m.ratio=1;m.previous_rpm=q.rpm;m.efficiency=q.efficiency;
         m.sun_teeth=q.sun_teeth;m.ring_teeth=q.ring_teeth;m.diff_bias=q.diff_bias;
         if(q.kind=="differential"&&q.load_feedback){double left=0,right=0;for(auto& l:state_.links)if(l.a==q.id){if(l.kind=="diff_left")left=p[ix.at(l.b)].actual_rpm;else if(l.kind=="diff_right")right=p[ix.at(l.b)].actual_rpm;}m.wheel_delta=left-right;}
-        if(q.kind=="motor"){m.flags|=MSL_MECH_MOTOR;double target=q.enabled?q.target_rpm*command(q)*q.power:0.;m.motor_torque=q.enabled?q.torque_limit*std::clamp(q.power,0.,4.)*std::abs(command(q)):0.;
+        if(one(q.kind,{"motor","stepper_motor"})){m.flags|=MSL_MECH_MOTOR;double target=q.enabled?q.target_rpm*command(q)*q.power:0.;m.motor_torque=q.enabled?q.torque_limit*std::clamp(q.power,0.,4.)*std::abs(command(q)):0.;
+            if(q.kind=="stepper_motor")m.motor_torque*=std::clamp(1.-.75*std::abs(target)/600.,.25,1.);
             if(q.motor_dynamics)m.base_rpm=motor_speed(q.rpm,target,m.motor_torque,q.motor_inertia,q.motor_drag,q.load_fraction,dt);
             else m.base_rpm=target*(q.load_feedback?std::clamp(1.-q.load_fraction*.6,.15,1.):1.);
         }
+        if(q.kind=="ratchet")m.flags|=q.gear_ratio<0?MSL_MECH_RATCHET_REVERSE:MSL_MECH_RATCHET_FORWARD;
         if(q.kind=="planetary")m.flags|=MSL_MECH_PLANETARY;
         if(q.kind=="flywheel")m.flags|=MSL_MECH_FLYWHEEL;
     }
@@ -199,12 +205,13 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         m.parent=int(a);
         if(l.kind=="diff_left")m.diff_sign=1;
         if(l.kind=="diff_right")m.diff_sign=-1;
-        if(one(l.kind,{"gear","belt","cross_belt","chain"})&&one(src.kind,{"gear","sprocket","pulley"})&&one(q.kind,{"gear","sprocket","pulley"}))
+        if(one(l.kind,{"gear","belt","cross_belt","chain"})&&one(src.kind,{"gear","sprocket","pulley","helical_gear"})&&one(q.kind,{"gear","sprocket","pulley","helical_gear"}))
             m.ratio=double(src.teeth)*src.scale/(double(q.teeth)*q.scale);
         if(one(l.kind,{"gear","cross_belt","bevel_drive"}))m.ratio*=-1;
         if(l.kind=="bevel_drive")m.ratio*=double(src.teeth)*src.scale/std::max(1.,double(q.teeth)*q.scale);
         if(l.kind=="worm_drive")m.ratio*=double(src.worm_starts)/std::max(1,q.teeth);
         if(q.kind=="gearbox")m.ratio*=q.gear_ratio;
+        if(q.kind=="ratchet"&&!q.enabled)m.ratio=0;
         if(q.kind=="brake")m.ratio*=1-std::clamp(std::abs(command(q)),0.,1.);
         if(q.kind=="clutch"&&(!q.enabled||std::abs(command(q))<.1))m.ratio=0;
     }
@@ -219,6 +226,9 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(dest.kind=="voltmeter")dest.sensor_value=source.kind=="battery"?source.voltage:source.measured_voltage;
         else if(dest.kind=="torque_meter")dest.sensor_value=source.torque;
         else dest.sensor_value=spec(source.kind)->rotor?source.rpm:source.signal;
+    }
+    for(size_t i=0;i<n;++i)if(one(p[i].kind,{"current_sensor","voltage_sensor"})){
+        auto& q=p[i];q.sensor_value=0;if(q.enabled&&!inputs[i].empty()){auto& src=p[inputs[i][0]];q.sensor_value=q.kind=="current_sensor"?src.amps:(src.kind=="battery"?src.voltage:src.measured_voltage);}
     }
     return true;
 }

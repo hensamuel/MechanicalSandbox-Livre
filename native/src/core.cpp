@@ -150,7 +150,7 @@ int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
         std::lock_guard lock(ctx->api);
         for(uint32_t i=0;i<n;++i){
             const auto& v=nodes[i];
-            if(v.flags>7||v.diff_sign < -1||v.diff_sign>1||!v.branches||
+            if(v.flags>31||((v.flags&24u)==24u)||v.diff_sign < -1||v.diff_sign>1||!v.branches||
                 !std::isfinite(v.base_rpm)||!std::isfinite(v.ratio)||!std::isfinite(v.previous_rpm)||
                 !std::isfinite(v.sun_teeth)||!std::isfinite(v.ring_teeth)||
                 !std::isfinite(v.diff_bias)||!std::isfinite(v.wheel_delta)||
@@ -205,6 +205,8 @@ int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
                     r.sun_rpm=speed;r.ring_rpm=v.ring>=0?result[v.ring].rpm:0.;
                     speed=(r.sun_rpm*v.sun_teeth+r.ring_rpm*v.ring_teeth)/(v.sun_teeth+v.ring_teeth);
                 }
+                if((v.flags&MSL_MECH_RATCHET_FORWARD)&&speed<0) speed=0;
+                if((v.flags&MSL_MECH_RATCHET_REVERSE)&&speed>0) speed=0;
                 if(v.flags&MSL_MECH_FLYWHEEL)
                     speed=v.previous_rpm+std::clamp(speed-v.previous_rpm,-1.67,1.67);
                 r.rpm=speed;

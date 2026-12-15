@@ -86,7 +86,17 @@ const std::vector<PartSpec>& catalog(){
         {"hook","Gancho de içamento",{0.35,0.55,0.30},0.6,0xc6ae76,false},
         {"water_pump","Bomba de água ambiental",{0.8,0.7,0.7},3.0,0x578b9d,true},
         {"water_port","Terminal de captação / descarga",{0.35,0.3,0.35},0.5,0x94b4c1,false},
-        {"water_sensor","Sensor de profundidade de água",{0.42,0.28,0.42},0.2,0x5796b8,false}
+        {"water_sensor","Sensor de profundidade de água",{0.42,0.28,0.42},0.2,0x5796b8,false},
+        {"helical_gear","Engrenagem helicoidal",{1,.35,1},1.1,0xd9b376,true},
+        {"ratchet","Catraca unidirecional",{.8,.32,.8},.8,0xc6a477,true},
+        {"bearing","Rolamento ideal",{.7,.3,.7},.7,0xa8b6c2,true},
+        {"stepper_motor","Motor de passo",{.75,.65,.75},2,0x789be7,true},
+        {"logic_memory","Memória de sinal",{.55,.3,.45},.2,0x9c8ee1,false},
+        {"multiplexer","Multiplexador 2:1",{.65,.3,.45},.2,0x8f84ac,false},
+        {"current_sensor","Sensor de corrente",{.42,.28,.42},.2,0x5ebbc5,false},
+        {"voltage_sensor","Sensor de tensão",{.42,.28,.42},.2,0x5ebbc5,false},
+        {"rudder","Leme",{.13,.8,.65},.6,0xd0d8df,false},
+        {"marine_propeller","Hélice aquática",{1.1,.3,1.1},1.2,0x719fb5,true}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){for(const auto& s:catalog())if(kind==s.kind)return &s;return nullptr;}

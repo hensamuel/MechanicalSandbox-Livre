@@ -38,7 +38,9 @@ struct Part {
     double drill_radius=2.4,drill_rate=.6,pump_rate=.3,pump_head=8,grip_reach=.9,grip_force=180,cargo_limit=12;
     double drum_radius=.22,cable_min=.5,cable_max=20,cable_strength=250,linear_travel=.8,crank_radius=.25,servo_range=90,servo_torque=30;
     double friction=.8,bounce=0,roughness=-1,metallic=-1,load_fraction=0,mechanism_position=0,measured_force=0;
-    int worm_starts=1;
+    int worm_starts=1,stepper_steps=200;
+    double helix_angle=25,memory_value=0;
+    bool memory_clock=false;
     bool control_return=false,cable_brake=true,load_feedback=false,motor_dynamics=false;
     double motor_inertia=.12,motor_drag=.04,measured_load=0,actual_rpm=0;
     double pulley_friction=0;
