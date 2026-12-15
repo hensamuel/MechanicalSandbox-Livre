@@ -408,7 +408,7 @@ class MSLWorkshop : public Node3D {
         if(placing_||terrain_tool_){pending_point_=point;pending_tap_=true;return;}
         int id=pick(point);
         if(linking_&&id){simulation_dirty_=true;if(!origin_){origin_=id;select(id);message("Escolha a peça de destino.");return;}auto* a=visuals_.at(origin_).body;auto* b=visuals_.at(id).body;auto kind=std::string(kinds_[std::max(0,links_->get_selected())]);auto delta=b->get_position()-a->get_position();double len=kind=="linear_drive"?delta.dot(a->get_basis().get_column(2).normalized()):kind=="suspension"?delta.dot(-a->get_basis().get_column(1).normalized()):delta.length();checkpoint();auto err=model_->connect(origin_,id,kind,len);message(err.empty()?String("Conexão criada."):gs(err));origin_=0;draw_links();}
-        select(id);
+        if(multi_&&id&&!linking_){auto it=std::find(group_.begin(),group_.end(),id);if(it==group_.end())group_.push_back(id);else group_.erase(it);select(group_.empty()?0:group_.back());}else select(id);
     }
     void demo(){
         model_->clear();int b=model_->add("battery",{-3,.25,0}),m=model_->add("motor",{-1.8,.25,0}),a=model_->add("gear",{-.5,.14,0}),g=model_->add("gear",{.75,.14,0});
@@ -788,6 +788,7 @@ public:
         if(model_->state().terrain.mode==4&&model_->state().terrain.water.enabled){water_clock_+=dt;if(water_clock_>=.1){double elapsed=std::min(water_clock_,1.);water_clock_=0;if(!model_->water_step(elapsed)){toggle();message("Falha no passo de água; simulação pausada.");return;}refresh_water_mesh();}}
     }
     void _process(double dt) override{if(camera_part_&&visuals_.contains(camera_part_)){auto* p=model_->find(camera_part_);auto* b=visuals_.at(camera_part_).body;auto axis=-b->get_global_basis().get_column(2).normalized();camera_->set_fov(p->camera_fov);auto point=b->get_global_position()+axis*p->dimensions.z*.6;camera_->set_global_position(point);camera_->look_at(point+axis.rotated(b->get_global_basis().get_column(0).normalized(),p->camera_tilt*.01745329252),b->get_global_basis().get_column(1).normalized());}if(!running_){recovery_clock_+=dt;if(recovery_clock_>=25){recovery_clock_=0;recovery_write();}}if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
+    void _notification(int what){if(what==NOTIFICATION_APPLICATION_FOCUS_OUT||what==NOTIFICATION_APPLICATION_PAUSED){touch_=-1;drag_=false;pending_tap_=false;recovery_write();}}
     void _unhandled_input(const Ref<InputEvent>& event) override{
         if(!model_||(library_&&library_->is_visible())||(property_dialog_&&property_dialog_->is_visible()))return;
         Ref<InputEventScreenTouch> t=event;if(t.is_valid()){
