@@ -68,6 +68,8 @@
     "StyleBoxFlat",
     "TextServer",
     "Control",
-    "Font"
+    "Font",
+    "MultiMesh",
+    "MultiMeshInstance3D"
   ]
 }

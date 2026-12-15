@@ -64,3 +64,5 @@ Fase II — revisão 7: manipulação direta do gizmo (mouse ou dedo), prévia d
 Fase II — revisão 8: HUD multitouch nativo em C++, dois joysticks independentes (canais 1–4) e quatro controles (5–8), modos de botão/interruptor e retorno, edição de posição/tamanho, zona morta, opacidade, persistência .msl compatível com layout anterior; teste com dois dedos e liberação independente. Requer validação de toque físico e sobreposição de UI em Galaxy.
 
 Fase II — revisão 9: busca vazia corrigida; biblioteca pesquisável de oficinas e montagens com validação por arquivo, contagem de peças/conexões e miniatura esquemática em vista superior desenhada sem instanciar a cena. A miniatura é 2D, não captura da renderização 3D. Testes de busca e limpeza de filtros.
+
+Fase II — revisão 10: esteiras com 24 instâncias em MultiMesh e trajetória fechada em torno dos roletes (uma chamada de desenho por esteira), velocidade acumulada e sem salto de fase; sem colisões individuais de cada sapata. Sem-fim com hélice visual e múltiplas entradas, componentes elétricos com famílias de formatos mais específicas. Teste de instanciamento e cache.
