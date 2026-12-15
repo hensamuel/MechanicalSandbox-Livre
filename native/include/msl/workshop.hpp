@@ -62,6 +62,8 @@ double reel_length(double length,double actual,double rpm,double torque,double d
 double motor_speed(double rpm,double target,double torque,double inertia,double drag,double load,double dt);
 struct ChannelConfig {std::string name;int mode=0;double value=0,low=-1,high=1,rest=0;bool invert=false;};
 double channel_output(const ChannelConfig&,double raw);
+struct TouchControl {double x=.5,y=.5,size=.22;};
+double touch_axis(const ChannelConfig&,double axis);
 struct State {
     std::vector<Part> parts;
     std::vector<Link> links;
@@ -73,6 +75,8 @@ struct State {
     std::string extra_json;
     double snap_step=.25;
     std::array<ChannelConfig,8> panel{};
+    std::array<TouchControl,6> touch_layout{{{.13,.76,.40},{.87,.76,.40},{.08,.20,.22},{.26,.20,.22},{.74,.20,.22},{.92,.20,.22}}};
+    bool touch_enabled=false;double touch_deadzone=.08,touch_opacity=.85,touch_size=1;
     Vec3 view_target{0,1,0},view_free{0,2,12};
     double view_fov=65,view_speed=6,view_sensitivity=1,view_yaw=.65,view_pitch=.65,view_distance=15;
     bool view_ortho=false;

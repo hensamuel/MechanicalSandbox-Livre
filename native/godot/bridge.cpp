@@ -152,7 +152,7 @@ public:
     }
 };
 static void initialize(ModuleInitializationLevel level){
-    if(level==MODULE_INITIALIZATION_LEVEL_SCENE){GDREGISTER_CLASS(MSLTerrain);GDREGISTER_CLASS(MSLImpactBody);GDREGISTER_CLASS(MSLWorkshop);}
+    if(level==MODULE_INITIALIZATION_LEVEL_SCENE){GDREGISTER_CLASS(MSLTerrain);GDREGISTER_CLASS(MSLImpactBody);GDREGISTER_CLASS(MSLTouchOverlay);GDREGISTER_CLASS(MSLWorkshop);}
 }
 static void terminate(ModuleInitializationLevel){}
 extern "C" {

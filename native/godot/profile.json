@@ -66,6 +66,8 @@
     "PanelContainer",
     "Theme",
     "StyleBoxFlat",
-    "TextServer"
+    "TextServer",
+    "Control",
+    "Font"
   ]
 }
