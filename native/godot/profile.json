@@ -72,6 +72,10 @@
     "MultiMesh",
     "MultiMeshInstance3D",
     "OccluderInstance3D",
-    "BoxOccluder3D"
+    "BoxOccluder3D",
+    "Image",
+    "ImageTexture",
+    "Shader",
+    "ShaderMaterial"
   ]
 }
