@@ -24,7 +24,7 @@ struct Part {
     double current_limit=5,thrust=30,pressure_limit=600,flow_limit=.12,fluid_volume=2,fluid_capacity=2,stroke=.7,area=.001,extension=0;
     double rpm=0,torque=0,power=0,amps=0,measured_voltage=0,node_voltage=0,pressure=0,phase=0,live_input=1;
     int teeth=12,sun_teeth=12,ring_teeth=24,channel=0;
-    double diff_bias=0;
+    double diff_bias=0,spring_rate=100,damping=6,suspension_travel=.25,suspension_force=250;
     double signal=0,signal_in=0,elapsed=0,period=2,duty=.5,threshold=.5,gain=1,bias=0,filter=0;
     double control=0,control_min=-1,control_max=1,control_rest=0,sensor_value=0;
     int logic_mode=0,count_limit=10,pulse_count=0;
@@ -32,7 +32,15 @@ struct Part {
     std::string program="a",program_error;
     bool enabled=true,anchored=true,air=false;
 };
-struct Link { int a=0,b=0; std::string kind; double length=1; };
+struct JointSettings {
+    bool custom=false,limited=false,exclude_collision=true,breakable=false;
+    int axis=2;
+    Vec3 pivot;
+    double lower=-90,upper=90,break_distance=.4,break_impulse=80;
+};
+struct Link { int a=0,b=0; std::string kind; double length=1; JointSettings joint; };
+bool physical_joint(std::string_view kind);
+double spring_force(double length,double rest,double speed,double stiffness,double damping,double limit,bool tension_only=false);
 struct State {
     std::vector<Part> parts;
     std::vector<Link> links;

@@ -72,7 +72,9 @@ const std::vector<PartSpec>& catalog(){
         {"thruster","Propulsor",{.55,.9,.55},1.5,0xda886f,false},
         {"bevel","Engrenagem cônica",{1,.45,1},1,0xd9b376,true},
         {"worm","Sem-fim",{.55,1,.55},.8,0xa9b7c2,true},
-        {"damper","Amortecedor",{.35,.9,.35},1.2,0x7d9bad,false}
+        {"damper","Amortecedor",{.35,.9,.35},1.2,0x7d9bad,false},
+        {"strut","Suspensão telescópica",{.32,.48,.32},1.2,0xbc995e,false},
+        {"wheel_hub","Manga de eixo",{.24,.32,.28},.8,0x8594a4,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){for(const auto& s:catalog())if(kind==s.kind)return &s;return nullptr;}
@@ -88,6 +90,11 @@ int fluid_kind(std::string_view s){
 }
 bool vec_ok(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<=10000;}
 bool bounded(double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;}
+}
+bool physical_joint(std::string_view kind){return one(kind,{"weld","hinge","pin","slider","suspension"});}
+double spring_force(double length,double rest,double speed,double stiffness,double damping,double limit,bool tension_only){
+    if(!std::isfinite(length)||!std::isfinite(rest)||!std::isfinite(speed)||!std::isfinite(stiffness)||!std::isfinite(damping)||!std::isfinite(limit)||limit<0)return 0;
+    return -std::clamp((length-rest)*stiffness+speed*damping,tension_only?0.:-limit,limit);
 }
 ProgramResult evaluate(std::string_view program,const std::vector<double>& inputs,double time){
     if(program.size()>4096||!std::isfinite(time))return {0,"Programa inválido."};
@@ -149,6 +156,7 @@ std::string Workshop::validate(const State& s){
            p.teeth<4||p.teeth>128||p.sun_teeth<1||p.ring_teeth<1||p.channel<0||p.channel>8||
            !bounded(p.period,.05,60)||!bounded(p.duty,0,1)||!bounded(p.threshold,-1,1)||!bounded(p.gain,-1000,1000)||!bounded(p.bias,-1,1)||
            !bounded(p.control_min,-1,1)||!bounded(p.control_max,p.control_min,1)||!bounded(p.control_rest,p.control_min,p.control_max)||
+           !bounded(p.spring_rate,1,10000)||!bounded(p.damping,0,1000)||!bounded(p.suspension_travel,.05,2)||!bounded(p.suspension_force,1,5000)||
            !bounded(p.control,-1,1)||p.logic_mode<0||p.logic_mode>3||p.count_limit<1||p.count_limit>1000||p.program.size()>4096)return "Peça ou propriedade inválida.";
     }
     std::unordered_set<std::string> unique,ports;
@@ -189,6 +197,11 @@ std::string Workshop::validate(const State& s){
             if(!from||!to)return "Porta de sinal incompatível.";
             int count=++signal_count[l.b];if((b->kind=="controller"&&count>4)||(!one(b->kind,{"logic","signal_math","controller"})&&count>1))return "Entradas de sinal ocupadas.";
             graphs[3][l.a].push_back(l.b);
+        }else if(physical_joint(k)){
+            auto& j=l.joint;double range=k=="slider"?10:179;
+            if(j.axis<0||j.axis>2||!vec_ok(j.pivot)||std::max({std::abs(j.pivot.x),std::abs(j.pivot.y),std::abs(j.pivot.z)})>10||!bounded(j.lower,-range,range)||!bounded(j.upper,j.lower,range)||!bounded(j.break_distance,.05,2)||!bounded(j.break_impulse,5,2000))return "Parâmetros de junta inválidos.";
+            if(k=="suspension"&&(a->kind!="strut"||b->kind!="wheel_hub"||!port(l.a,"strut")||!port(l.b,"hub")||l.length<.12||l.length>2.5))return "Suspensão incompatível.";
+            auto first=std::min(l.a,l.b),second=std::max(l.a,l.b);if(!port(first,"joint:"+std::to_string(second)))return "Já existe junta física entre estas peças.";
         }else if(!one(k,{"rope","spring","damper"}))return "Conexão ainda não suportada na oficina C++.";
     }
     for(auto id:terminal)if(wired.contains(id))return "Não misture cabos e terminais.";
@@ -206,7 +219,7 @@ std::string Workshop::replace(State next){
     state_=std::move(next);next_id_=n;return {};
 }
 std::string Workshop::connect(int a,int b,std::string_view kind,double length){
-    state_.links.push_back({a,b,std::string(kind),length});
+    Link link{a,b,std::string(kind),length};if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));
     auto e=validate(state_);if(!e.empty())state_.links.pop_back();return e;
 }
 std::vector<TerrainMesh> Workshop::terrain_batch(const std::vector<SectorKey>& keys){

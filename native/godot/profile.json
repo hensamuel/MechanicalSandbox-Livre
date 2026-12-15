@@ -40,6 +40,11 @@
     "PhysicsMaterial",
     "World3D",
     "PhysicsDirectSpaceState3D",
-    "PhysicsRayQueryParameters3D"
+    "PhysicsRayQueryParameters3D",
+    "Joint3D",
+    "Generic6DOFJoint3D",
+    "HingeJoint3D",
+    "PinJoint3D",
+    "SliderJoint3D"
   ]
 }

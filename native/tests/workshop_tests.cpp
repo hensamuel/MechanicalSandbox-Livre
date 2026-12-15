@@ -35,5 +35,10 @@ int main(){
     CHECK(!mine_mesh(terrain,{0,0,4}).empty());CHECK(mine_chunks().size()==18);
     CHECK(base_water(terrain,-27,0).present&&!base_water(terrain,0,0).present);
     auto world=w.state();world.terrain.removed.insert({0,0,0});CHECK(!w.replace(world).empty());
+    w.clear();int frame=w.add("block",{}),wheel=w.add("wheel",{1,0,0}),strut=w.add("strut",{0,1,0}),hub=w.add("wheel_hub",{0,.5,0});
+    CHECK(w.connect(frame,wheel,"hinge").empty());CHECK(!w.connect(wheel,frame,"weld").empty());CHECK(w.connect(strut,hub,"suspension",.5).empty());
+    CHECK(!w.connect(frame,hub,"suspension",.5).empty());CHECK(std::abs(spring_force(.3,.5,.1,100,6,250)-19.4)<1e-9);
+    CHECK(spring_force(.3,.5,0,100,6,250,true)==0);
+    auto invalid_joint=w.state();invalid_joint.links[0].joint.axis=4;CHECK(!w.replace(invalid_joint).empty());
     std::cout<<"WORKSHOP CORE PASS\n";
 }

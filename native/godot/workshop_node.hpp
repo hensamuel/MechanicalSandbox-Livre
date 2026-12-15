@@ -11,6 +11,11 @@
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/concave_polygon_shape3d.hpp>
 #include <godot_cpp/classes/physics_material.hpp>
+#include <godot_cpp/classes/joint3d.hpp>
+#include <godot_cpp/classes/generic6dof_joint3d.hpp>
+#include <godot_cpp/classes/hinge_joint3d.hpp>
+#include <godot_cpp/classes/pin_joint3d.hpp>
+#include <godot_cpp/classes/slider_joint3d.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
@@ -61,6 +66,9 @@ class MSLWorkshop : public Node3D {
     std::unique_ptr<Model> model_;
     std::unordered_map<int,Visual> visuals_;
     State before_;
+    bool has_before_=false;
+    struct JointRuntime { Joint3D* node=nullptr;int a=0,b=0;std::string kind;Vector3 anchor_a,anchor_b,axis_a;int ticks=0; };
+    std::vector<JointRuntime> joints_;
     Camera3D* camera_=nullptr;
     Node3D* terrain_root_=nullptr;
     std::map<msl::app::SectorKey,StaticBody3D*> terrain_tiles_;
@@ -90,8 +98,8 @@ class MSLWorkshop : public Node3D {
     Vector2 pointer_;
     double yaw_=.65,pitch_=.65,distance_=15.,refresh_=0.;
     Vector3 focus_{0,1,0};
-    static constexpr const char* kinds_[]={"wire","shaft","gear","belt","cross_belt","chain","terminal_p","terminal_n","hose","fluid_actuator","planet_ring","diff_left","diff_right","rope","spring","signal","bevel_drive","worm_drive","damper"};
-    static constexpr const char* link_labels_[]={"Cabo elétrico","Eixo","Engrenamento","Correia","Correia cruzada","Corrente","Terminal +","Terminal −","Mangueira","Haste","Coroa planetária","Diferencial E","Diferencial D","Corda","Mola","Sinal","Cônica","Sem-fim","Amortecedor"};
+    static constexpr const char* kinds_[]={"wire","shaft","gear","belt","cross_belt","chain","terminal_p","terminal_n","hose","fluid_actuator","planet_ring","diff_left","diff_right","rope","spring","signal","bevel_drive","worm_drive","damper","weld","hinge","pin","slider","suspension"};
+    static constexpr const char* link_labels_[]={"Cabo elétrico","Eixo","Engrenamento","Correia","Correia cruzada","Corrente","Terminal +","Terminal −","Mangueira","Haste","Coroa planetária","Diferencial E","Diferencial D","Corda","Mola","Sinal","Cônica","Sem-fim","Amortecedor","Solda","Dobradiça","Pino","Deslizante","Suspensão"};
     static Vector3 v(Vec a){return Vector3(a.x,a.y,a.z);}
     static Vec plain(Vector3 a){return {a.x,a.y,a.z};}
     static Array arr(Vec p){Array a;a.append(p.x);a.append(p.y);a.append(p.z);return a;}
@@ -156,7 +164,7 @@ class MSLWorkshop : public Node3D {
         terrain_select_=memnew(OptionButton);terrain_controls_->add_child(terrain_select_);
         for(auto* name:{"Oficina plana","Obstáculos","Rampa","Baixa aderência","Vale aberto"})terrain_select_->add_item(name);
         terrain_select_->connect("item_selected",Callable(this,"select_terrain"));
-        button(terrain_controls_,"Escavar",27);button(terrain_controls_,"Elevar",28);button(terrain_controls_,"Minerar",29);button(terrain_controls_,"Orbitar / mover",30);
+        button(terrain_controls_,"Escavar",27);button(terrain_controls_,"Elevar",28);button(terrain_controls_,"Minerar",29);button(terrain_controls_,"Orbitar / mover",30);button(terrain_controls_,"Junta: eixo",31);button(terrain_controls_,"Limite",32);button(terrain_controls_,"Ruptura",33);button(terrain_controls_,"Desconectar",34);
         terrain_controls_->hide();
     }
     void floor_scene(){
@@ -263,7 +271,9 @@ class MSLWorkshop : public Node3D {
         }
         visuals_.emplace(p.id,x);
     }
+    void clear_joints(){for(auto& j:joints_){remove_child(j.node);j.node->queue_free();}joints_.clear();}
     void remove_visuals(){
+        clear_joints();
         for(auto& [id,x]:visuals_){remove_child(x.body);x.body->queue_free();}visuals_.clear();
     }
     void rebuild(){remove_visuals();rebuild_terrain();for(auto& p:model_->state().parts)build_part(p);selected_=origin_=terrain_tool_=0;placing_=linking_=false;pending_tap_=false;draw_links();inspect();}
@@ -312,10 +322,10 @@ class MSLWorkshop : public Node3D {
             d["mass"]=p.mass;d["scale"]=p.scale;d["anchored"]=p.anchored;d["enabled"]=p.enabled;d["rpm"]=p.target_rpm;d["motor_torque"]=p.torque_limit;d["efficiency"]=p.efficiency;d["gear_ratio"]=p.gear_ratio;
             d["voltage"]=p.voltage;d["charge"]=p.charge;d["capacity"]=p.capacity;d["resistance"]=p.resistance;d["internal_resistance"]=p.internal_resistance;d["capacitance"]=p.capacitance;d["cap_voltage"]=p.cap_voltage;d["current_limit"]=p.current_limit;
             d["thrust"]=p.thrust;d["pressure_limit"]=p.pressure_limit;d["flow_limit"]=p.flow_limit;d["fluid_volume"]=p.fluid_volume;d["fluid_capacity"]=p.fluid_capacity;d["stroke"]=p.stroke;d["piston_area"]=p.area;d["extension"]=p.extension;d["fluid_medium"]=p.air?"air":"oil";
-            d["teeth"]=p.teeth;d["sun_teeth"]=p.sun_teeth;d["ring_teeth"]=p.ring_teeth;d["diff_bias"]=p.diff_bias;d["channel"]=p.channel;
+            d["teeth"]=p.teeth;d["sun_teeth"]=p.sun_teeth;d["ring_teeth"]=p.ring_teeth;d["diff_bias"]=p.diff_bias;d["spring_rate"]=p.spring_rate;d["damping"]=p.damping;d["suspension_travel"]=p.suspension_travel;d["suspension_force"]=p.suspension_force;d["channel"]=p.channel;
             d["period"]=p.period;d["duty"]=p.duty;d["threshold"]=p.threshold;d["gain"]=p.gain;d["bias"]=p.bias;d["logic"]=p.logic_mode;d["count_limit"]=p.count_limit;d["program"]=gs(p.program);d["control_value"]=p.control;d["control_min"]=p.control_min;d["control_max"]=p.control_max;d["control_rest"]=p.control_rest;d["control_invert"]=p.control_invert;parts.append(d);
         }
-        for(auto& l:model_->state().links){Dictionary d;d["a"]=l.a;d["b"]=l.b;d["kind"]=gs(l.kind);d["length"]=l.length;links.append(d);}
+        for(auto& l:model_->state().links){Dictionary d;d["a"]=l.a;d["b"]=l.b;d["kind"]=gs(l.kind);d["length"]=l.length;if(msl::app::physical_joint(l.kind)){auto& j=l.joint;Dictionary row;row["custom"]=j.custom;row["axis"]=j.axis;row["pivot"]=arr(j.pivot);row["limited"]=j.limited;row["lower"]=j.lower;row["upper"]=j.upper;row["exclude_collision"]=j.exclude_collision;row["breakable"]=j.breakable;row["break_distance"]=j.break_distance;row["break_impulse"]=j.break_impulse;d["joint"]=row;}links.append(d);}
         root["parts"]=parts;root["links"]=links;return root;
     }
     String package(){String payload=JSON::stringify(encode_state());Dictionary e;e["format"]="MechanicalSandbox-Livre";e["schema"]=1;e["kind"]="world";e["payload"]=payload;e["sha256"]=payload.sha256_text();return JSON::stringify(e);}
@@ -349,7 +359,7 @@ class MSLWorkshop : public Node3D {
             if(!vector(row.get("p",Variant()),p.position)||!vector(row.get("r",Variant()),p.rotation))return "Posição inválida.";
             if(row.has("dimensions")&&!vector(row["dimensions"],p.dimensions))return "Dimensões inválidas.";
             auto read=[&](const char* key,double& out){Variant x=row.get(key,out);if(!number(x))return false;out=double(x);return true;};
-            for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"mass",&p.mass},{"scale",&p.scale},{"rpm",&p.target_rpm},{"motor_torque",&p.torque_limit},{"efficiency",&p.efficiency},{"gear_ratio",&p.gear_ratio},{"voltage",&p.voltage},{"charge",&p.charge},{"capacity",&p.capacity},{"resistance",&p.resistance},{"internal_resistance",&p.internal_resistance},{"capacitance",&p.capacitance},{"cap_voltage",&p.cap_voltage},{"current_limit",&p.current_limit},{"thrust",&p.thrust},{"pressure_limit",&p.pressure_limit},{"flow_limit",&p.flow_limit},{"fluid_volume",&p.fluid_volume},{"fluid_capacity",&p.fluid_capacity},{"stroke",&p.stroke},{"piston_area",&p.area},{"extension",&p.extension},{"diff_bias",&p.diff_bias},{"period",&p.period},{"duty",&p.duty},{"threshold",&p.threshold},{"gain",&p.gain},{"bias",&p.bias},{"control_value",&p.control},{"control_min",&p.control_min},{"control_max",&p.control_max},{"control_rest",&p.control_rest}})if(!read(pair.first,*pair.second))return "Propriedade inválida.";
+            for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"mass",&p.mass},{"scale",&p.scale},{"rpm",&p.target_rpm},{"motor_torque",&p.torque_limit},{"efficiency",&p.efficiency},{"gear_ratio",&p.gear_ratio},{"voltage",&p.voltage},{"charge",&p.charge},{"capacity",&p.capacity},{"resistance",&p.resistance},{"internal_resistance",&p.internal_resistance},{"capacitance",&p.capacitance},{"cap_voltage",&p.cap_voltage},{"current_limit",&p.current_limit},{"thrust",&p.thrust},{"pressure_limit",&p.pressure_limit},{"flow_limit",&p.flow_limit},{"fluid_volume",&p.fluid_volume},{"fluid_capacity",&p.fluid_capacity},{"stroke",&p.stroke},{"piston_area",&p.area},{"extension",&p.extension},{"diff_bias",&p.diff_bias},{"spring_rate",&p.spring_rate},{"damping",&p.damping},{"suspension_travel",&p.suspension_travel},{"suspension_force",&p.suspension_force},{"period",&p.period},{"duty",&p.duty},{"threshold",&p.threshold},{"gain",&p.gain},{"bias",&p.bias},{"control_value",&p.control},{"control_min",&p.control_min},{"control_max",&p.control_max},{"control_rest",&p.control_rest}})if(!read(pair.first,*pair.second))return "Propriedade inválida.";
             for(auto pair:std::initializer_list<std::pair<const char*,int*>>{{"teeth",&p.teeth},{"sun_teeth",&p.sun_teeth},{"ring_teeth",&p.ring_teeth},{"channel",&p.channel},{"logic",&p.logic_mode},{"count_limit",&p.count_limit}}){Variant x=row.get(pair.first,*pair.second);if(!integer(x))return "Inteiro inválido.";*pair.second=int(x);}
             for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"anchored",&p.anchored},{"enabled",&p.enabled},{"control_invert",&p.control_invert}}){Variant x=row.get(pair.first,*pair.second);if(x.get_type()!=Variant::BOOL)return "Estado inválido.";*pair.second=bool(x);}
             Variant program=row.get("program","a");if(program.get_type()!=Variant::STRING)return "Programa inválido.";p.program=str(String(program));
@@ -357,7 +367,16 @@ class MSLWorkshop : public Node3D {
             if(p.kind=="air_tank")p.pressure=p.pressure_limit*p.fluid_volume/std::max(.001,p.fluid_capacity);
             next.parts.push_back(std::move(p));
         }
-        for(int i=0;i<ls.size();++i){if(ls[i].get_type()!=Variant::DICTIONARY)return "Conexão inválida.";Dictionary row=ls[i];Variant a=row.get("a",Variant()),b=row.get("b",Variant()),k=row.get("kind",Variant()),len=row.get("length",1);if(!integer(a)||!integer(b)||k.get_type()!=Variant::STRING||!number(len))return "Conexão inválida.";next.links.push_back({int(a),int(b),str(String(k)),double(len)});}
+        for(int i=0;i<ls.size();++i){if(ls[i].get_type()!=Variant::DICTIONARY)return "Conexão inválida.";Dictionary row=ls[i];Variant a=row.get("a",Variant()),b=row.get("b",Variant()),k=row.get("kind",Variant()),len=row.get("length",1);if(!integer(a)||!integer(b)||k.get_type()!=Variant::STRING||!number(len))return "Conexão inválida.";msl::app::Link link{int(a),int(b),str(String(k)),double(len)};
+            if(link.kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}
+            if(row.has("joint")){
+                if(!msl::app::physical_joint(link.kind)||row["joint"].get_type()!=Variant::DICTIONARY)return "Junta inválida.";Dictionary jd=row["joint"];auto& j=link.joint;
+                if(jd.has("pivot")&&!vector(jd["pivot"],j.pivot))return "Pivô inválido.";
+                Variant axis=jd.get("axis",j.axis);if(!integer(axis))return "Eixo inválido.";j.axis=int(axis);
+                for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"lower",&j.lower},{"upper",&j.upper},{"break_distance",&j.break_distance},{"break_impulse",&j.break_impulse}}){Variant val=jd.get(pair.first,*pair.second);if(!number(val))return "Limite inválido.";*pair.second=double(val);}
+                for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"custom",&j.custom},{"limited",&j.limited},{"exclude_collision",&j.exclude_collision},{"breakable",&j.breakable}}){Variant val=jd.get(pair.first,*pair.second);if(val.get_type()!=Variant::BOOL)return "Estado de junta inválido.";*pair.second=bool(val);}
+            }
+            next.links.push_back(std::move(link));}
         return gs(Model::validate(next));
     }
     void save(){
@@ -376,17 +395,69 @@ class MSLWorkshop : public Node3D {
         State next;String err=decode(file->get_as_text(),next);if(!err.is_empty()){message(err);return;}
         err=gs(model_->replace(std::move(next)));if(!err.is_empty()){message(err);return;}rebuild();message("Oficina restaurada.");
     }
+    void build_joints(){
+        clear_joints();
+        for(auto& l:model_->state().links){
+            if(!msl::app::physical_joint(l.kind))continue;
+            auto* a=visuals_.at(l.a).body;auto* b=visuals_.at(l.b).body;
+            auto& cfg=l.joint;Joint3D* j=nullptr;
+            if(l.kind=="weld")j=memnew(Generic6DOFJoint3D);
+            else if(l.kind=="hinge")j=memnew(HingeJoint3D);
+            else if(l.kind=="pin")j=memnew(PinJoint3D);
+            else j=memnew(SliderJoint3D);
+            add_child(j);Vector3 position=(a->get_global_position()+b->get_global_position())*.5;Basis basis;
+            if(cfg.custom||l.kind=="suspension"){
+                Vector3 direction=l.kind=="suspension"?-a->get_global_basis().get_column(1).normalized():a->get_global_basis().get_column(cfg.axis).normalized();
+                Vector3 helper=std::abs(direction.dot(Vector3(0,1,0)))<.95?Vector3(0,1,0):Vector3(0,0,1);
+                position=l.kind=="suspension"?b->get_global_position():a->to_global(v(cfg.pivot));
+                if(l.kind=="slider"||l.kind=="suspension"){auto z=direction.cross(helper).normalized();basis=Basis(direction,z.cross(direction).normalized(),z);}
+                else{auto x=helper.cross(direction).normalized();basis=Basis(x,direction.cross(x).normalized(),direction);}
+            }
+            j->set_global_transform(Transform3D(basis,position));j->set_node_a(j->get_path_to(a));j->set_node_b(j->get_path_to(b));j->set_exclude_nodes_from_collision(cfg.exclude_collision);
+            if(auto* weld=Object::cast_to<Generic6DOFJoint3D>(j)){
+                for(auto param:{Generic6DOFJoint3D::PARAM_LINEAR_LOWER_LIMIT,Generic6DOFJoint3D::PARAM_LINEAR_UPPER_LIMIT,Generic6DOFJoint3D::PARAM_ANGULAR_LOWER_LIMIT,Generic6DOFJoint3D::PARAM_ANGULAR_UPPER_LIMIT}){weld->set_param_x(param,0);weld->set_param_y(param,0);weld->set_param_z(param,0);}
+                for(auto flag:{Generic6DOFJoint3D::FLAG_ENABLE_LINEAR_LIMIT,Generic6DOFJoint3D::FLAG_ENABLE_ANGULAR_LIMIT}){weld->set_flag_x(flag,true);weld->set_flag_y(flag,true);weld->set_flag_z(flag,true);}
+            }else if(auto* hinge=Object::cast_to<HingeJoint3D>(j)){
+                hinge->set_flag(HingeJoint3D::FLAG_USE_LIMIT,cfg.limited);hinge->set_param(HingeJoint3D::PARAM_LIMIT_LOWER,cfg.lower*.017453292519943);hinge->set_param(HingeJoint3D::PARAM_LIMIT_UPPER,cfg.upper*.017453292519943);
+            }else if(auto* slider=Object::cast_to<SliderJoint3D>(j)){
+                if(l.kind=="suspension"){
+                    auto* part=model_->find(l.a);double current=(b->get_global_position()-a->get_global_position()).dot(basis.get_column(0));
+                    slider->set_param(SliderJoint3D::PARAM_LINEAR_LIMIT_LOWER,std::max(.12,l.length-part->suspension_travel)-current);
+                    slider->set_param(SliderJoint3D::PARAM_LINEAR_LIMIT_UPPER,l.length+part->suspension_travel-current);
+                    slider->set_param(SliderJoint3D::PARAM_ANGULAR_LIMIT_LOWER,0);slider->set_param(SliderJoint3D::PARAM_ANGULAR_LIMIT_UPPER,0);
+                }else{
+                    slider->set_param(SliderJoint3D::PARAM_LINEAR_LIMIT_LOWER,cfg.limited?cfg.lower:1);
+                    slider->set_param(SliderJoint3D::PARAM_LINEAR_LIMIT_UPPER,cfg.limited?cfg.upper:-1);
+                }
+            }
+            joints_.push_back({j,l.a,l.b,l.kind,a->to_local(position),b->to_local(position),a->get_global_basis().inverse()*basis.get_column(0),0});
+        }
+    }
+    void check_joint_strain(){
+        auto& links=model_->runtime().links;
+        for(size_t i=joints_.size();i>0;--i){
+            auto& j=joints_[i-1];auto it=std::find_if(links.begin(),links.end(),[&](const auto& l){return l.a==j.a&&l.b==j.b&&l.kind==j.kind;});
+            if(it==links.end()||!it->joint.breakable)continue;
+            auto* a=visuals_.at(j.a).body;auto* b=visuals_.at(j.b).body;
+            Vector3 sep=b->to_global(j.anchor_b)-a->to_global(j.anchor_a);
+            if(j.kind=="slider"||j.kind=="suspension"){auto axis=(a->get_global_basis()*j.axis_a).normalized();sep-=axis*sep.dot(axis);}
+            j.ticks=sep.length()>it->joint.break_distance?j.ticks+1:0;
+            if(j.ticks>=3){remove_child(j.node);j.node->queue_free();links.erase(it);joints_.erase(joints_.begin()+i-1);message("Junta rompida por separação.");}
+        }
+    }
     void toggle(){
-        if(!running_){before_=model_->state();running_=true;placing_=linking_=false;for(auto& p:model_->state().parts)visuals_.at(p.id).body->set_freeze_enabled(p.anchored);play_->set_text("Pausar");message("Simulação em C++; Reset retorna ao estado inicial.");}
-        else{running_=false;for(auto& [id,x]:visuals_)x.body->set_freeze_enabled(true);play_->set_text("Simular");message("Pausado.");}
+        if(!running_){if(!has_before_){before_=model_->state();has_before_=true;}running_=true;placing_=linking_=false;terrain_tool_=0;pending_tap_=false;build_joints();for(auto& p:model_->state().parts)visuals_.at(p.id).body->set_freeze_enabled(p.anchored);play_->set_text("Pausar");message("Simulação em C++; Reset retorna ao estado inicial.");}
+        else{running_=false;clear_joints();for(auto& [id,x]:visuals_)x.body->set_freeze_enabled(true);play_->set_text("Simular");message("Pausado.");}
     }
     void force_link(const msl::app::Link& l){
-        if(l.kind!="fluid_actuator"&&l.kind!="spring"&&l.kind!="rope"&&l.kind!="damper")return;
+        if(l.kind!="fluid_actuator"&&l.kind!="spring"&&l.kind!="rope"&&l.kind!="damper"&&l.kind!="suspension")return;
         auto& a=visuals_.at(l.a);auto& b=visuals_.at(l.b);auto* p=model_->find(l.a);auto d=b.body->get_position()-a.body->get_position();double len=d.length();if(len<.001)return;auto axis=d/len;
+        if(l.kind=="suspension"){axis=-a.body->get_global_basis().get_column(1).normalized();len=d.dot(axis);}
         double relative=(b.body->get_linear_velocity()-a.body->get_linear_velocity()).dot(axis);
         double force=0;
         if(l.kind=="fluid_actuator"){double lim=p->pressure>.01?std::min(p->thrust,p->pressure*1000*p->area):std::min(p->thrust,20.);force=std::clamp((l.length+p->extension-len)*(p->kind=="hydraulic"?350.:120.)-relative*8,-lim,lim);}
-        else force=-std::clamp((len-l.length)*100+relative*6,l.kind=="rope"?0.:-250.,250.);
+        else if(l.kind=="suspension")force=p->enabled?msl::app::spring_force(len,l.length,relative,p->spring_rate,p->damping,p->suspension_force):0;
+        else force=msl::app::spring_force(len,l.length,relative,l.kind=="damper"?p->spring_rate:100,l.kind=="damper"?p->damping:6,250,l.kind=="rope");
         if(!a.body->is_freeze_enabled())a.body->apply_central_force(-axis*force);
         if(!b.body->is_freeze_enabled())b.body->apply_central_force(axis*force);
     }
@@ -397,6 +468,7 @@ class MSLWorkshop : public Node3D {
         ok=ok&&visuals_.size()==4&&camera_&&catalog_&&inspection_;
         model_->runtime().terrain.mode=4;auto edited=msl::app::sculpt(model_->runtime().terrain,0,0,4,-1);msl::app::carve(model_->runtime().terrain,{3,3,5});rebuild_terrain();
         State terrain;ok=ok&&terrain_tiles_.size()==64&&mine_tiles_.size()==18&&!edited.empty()&&decode(package(),terrain).is_empty()&&terrain.terrain.edits.size()>0&&terrain.terrain.removed.size()==1;
+        int frame=model_->add("block",{0,4,0}),wheel=model_->add("wheel",{1,4,0});build_part(*model_->find(frame));build_part(*model_->find(wheel));ok=ok&&model_->connect(frame,wheel,"hinge").empty();build_joints();ok=ok&&joints_.size()==1;clear_joints();
         UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
     }
 protected:
@@ -417,13 +489,14 @@ public:
     void set_program(const String& text){if(running_)return;auto* p=model_->find(selected_);if(p&&p->kind=="controller"){auto program=str(text);if(program.size()>4096){message("Programa muito longo.");return;}p->program=program;auto r=msl::app::evaluate(program,{},0);p->program_error=r.error;inspect();}}
     void action(int id){
         if(!model_)return;
-        if(id==4){toggle();return;}if(id==5){if(running_)toggle();if(!before_.parts.empty()){model_->replace(before_);rebuild();}message("Estado inicial restaurado.");return;}
+        if(id==4){toggle();return;}if(id==5){if(running_)toggle();if(has_before_){model_->replace(before_);has_before_=false;rebuild();}message("Estado inicial restaurado.");return;}
         if(id==26){terrain_controls_->set_visible(!terrain_controls_->is_visible());return;}if(id==30){pan_=!pan_;message(pan_?"Arraste para mover a câmera.":"Arraste para orbitar.");return;}
         if(id==14||id==15){distance_=std::clamp(distance_*(id==14?.82:1.22),3.,70.);camera_update();return;}
         if(running_){message("Pause para editar.");return;}
         if(id>=27&&id<=29){if(model_->state().terrain.mode!=4){message("Selecione o vale aberto.");return;}terrain_tool_=id-26;placing_=linking_=false;pending_tap_=false;message(id==29?"Toque na rocha da mina.":"Toque no terreno para editar.");return;}
         if(id==1||id==2||id==3){terrain_tool_=0;pending_tap_=false;placing_=id==1;linking_=id==3;origin_=linking_?selected_:0;message(placing_?"Toque no chão para criar.":linking_?"Escolha origem e destino.":"Toque em uma peça.");return;}
-        if(id==16){demo();return;}if(id==17){model_->clear();before_=State{};rebuild();message("Oficina limpa.");return;}if(id==18){save();return;}if(id==19){load();return;}
+        if(id==16){has_before_=false;demo();return;}if(id==17){has_before_=false;model_->clear();before_=State{};rebuild();message("Oficina limpa.");return;}if(id==18){save();return;}if(id==19){load();has_before_=false;return;}
+        if(id>=31&&id<=34){auto& links=model_->runtime().links;auto it=std::find_if(links.rbegin(),links.rend(),[&](auto& l){return (l.a==selected_||l.b==selected_)&&(id==34||msl::app::physical_joint(l.kind));});if(it==links.rend()){message("Selecione uma peça conectada.");return;}if(id==34){links.erase(std::next(it).base());draw_links();message("Última conexão da peça removida.");}else if(id==31){it->joint.custom=true;it->joint.axis=(it->joint.axis+1)%3;message("Eixo local: "+String::num_int64(it->joint.axis));}else if(id==32){it->joint.limited=!it->joint.limited;message(it->joint.limited?"Limite ativado.":"Limite desativado.");}else{it->joint.breakable=!it->joint.breakable;message(it->joint.breakable?"Ruptura por separação ativada.":"Ruptura desativada.");}return;}
         auto* p=model_->find(selected_);if(!p)return;auto& x=visuals_.at(selected_);
         switch(id){
             case 6:p->position.x-=.25;break;case 7:p->position.x+=.25;break;case 8:p->position.y+=.25;break;case 9:p->position.y=std::max(.05,p->position.y-.25);break;
@@ -458,6 +531,7 @@ public:
             if(p.kind=="lamp"||p.kind=="led"){x.material->set_feature(BaseMaterial3D::FEATURE_EMISSION,p.power>.01);x.material->set_emission(Color(1,.83,.35));}
         }
         for(auto& l:model_->state().links)force_link(l);
+        check_joint_strain();
     }
     void _process(double dt) override{if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
     void _unhandled_input(const Ref<InputEvent>& event) override{
