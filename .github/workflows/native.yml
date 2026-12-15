@@ -20,11 +20,21 @@ jobs:
       - run: ctest --test-dir build-native -C Release --output-on-failure
       - if: runner.os == 'Linux'
         run: ./build-native/msl_bench | tee benchmark.csv
+      - name: Comparar com GDScript real
+        if: runner.os == 'Linux'
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          /tmp/godot/Godot_v4.8-stable_linux.x86_64 --headless --path . --script native/tests/godot_reference.gd
+          python3 native/tests/compare_godot.py build-native/libmsl_core.so native-reference.json
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: benchmark-linux
-          path: benchmark.csv
+          path: |
+            benchmark.csv
+            native-reference.json
   android:
     runs-on: ubuntu-24.04
     steps:

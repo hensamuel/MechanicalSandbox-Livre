@@ -3,6 +3,7 @@
 #include "terrain.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -26,6 +27,7 @@ msl_context* msl_create(uint32_t workers){
 }
 void msl_destroy(msl_context* ctx){delete ctx;}
 uint32_t msl_workers(const msl_context* ctx){return ctx?uint32_t(ctx->pool.size()):0;}
+uint32_t msl_last_participants(const msl_context* ctx){return ctx?uint32_t(std::popcount(ctx->pool.participation())):0;}
 double msl_height_at(double x,double z){return msl::height(x,z);}
 int msl_terrain_batch(msl_context* ctx,const msl_sector* keys,size_t n,
     const msl_edit* edits,size_t ne,msl_vertex* out,size_t cap,uint32_t* counts,size_t nc){

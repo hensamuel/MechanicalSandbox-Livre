@@ -3,6 +3,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <mutex>
@@ -18,14 +19,16 @@ class Pool {
     std::vector<std::thread> threads_;
     std::function<void(size_t)> task_;
     std::atomic_size_t next_{0};
+    std::atomic_uint32_t participation_{0};
     size_t count_=0, generation_=0, remaining_=0;
     bool stop_=false;
     std::exception_ptr failure_;
-    void consume() noexcept {
+    void consume(unsigned id) noexcept {
         try {
             for (;;) {
                 const auto i=next_.fetch_add(1,std::memory_order_relaxed);
                 if (i>=count_) break;
+                participation_.fetch_or(uint32_t(1)<<id,std::memory_order_relaxed);
                 task_(i);
             }
         } catch (...) {
@@ -34,7 +37,7 @@ class Pool {
             if (!failure_) failure_=std::current_exception();
         }
     }
-    void worker() {
+    void worker(unsigned id) {
         size_t seen=0;
         for (;;) {
             {
@@ -43,7 +46,7 @@ class Pool {
                 if (stop_) return;
                 seen=generation_;
             }
-            consume();
+            consume(id);
             {
                 std::lock_guard lock(mutex_);
                 if (--remaining_==0) done_.notify_one();
@@ -58,17 +61,20 @@ class Pool {
 public:
     explicit Pool(size_t workers) {
         try {
-            for(size_t i=1;i<workers;++i) threads_.emplace_back([this]{worker();});
+            for(size_t i=1;i<workers;++i) threads_.emplace_back([this,i]{worker(unsigned(i));});
         } catch (...) { shutdown(); throw; }
     }
     ~Pool(){ shutdown(); }
     Pool(const Pool&)=delete;
     Pool& operator=(const Pool&)=delete;
     size_t size() const noexcept {return threads_.size()+1;}
+    uint32_t participation() const noexcept {return participation_.load();}
     void run(size_t count,std::function<void(size_t)> task) {
         std::lock_guard gate(gate_);
+        participation_.store(0);
         if (!count) return;
         if (threads_.empty() || count<4) {
+            participation_.store(1);
             for(size_t i=0;i<count;++i) task(i);
             return;
         }
@@ -78,7 +84,7 @@ public:
             failure_=nullptr; remaining_=threads_.size(); ++generation_;
         }
         wake_.notify_all();
-        consume();
+        consume(0);
         std::unique_lock lock(mutex_);
         done_.wait(lock,[&]{return remaining_==0;});
         task_={};
