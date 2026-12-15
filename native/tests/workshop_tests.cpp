@@ -1,6 +1,7 @@
 #include "msl/workshop.hpp"
 #include <algorithm>
 #include "msl/performance.hpp"
+#include "msl/render_opt.hpp"
 #include "msl/part_geometry.hpp"
 #include "msl/cable_geometry.hpp"
 #include <cmath>
@@ -114,5 +115,6 @@ int main(){
     {Workshop large(2);for(int i=0;i<4200;++i)CHECK(large.add("block",{double(i%100),2,double(i/100)})>0);std::array<double,8> ch{};CHECK(large.step(1./60,ch));CHECK(Workshop::validate(large.state()).empty());CHECK(large.state().parts.size()==4200);}
     {using namespace msl::app;Life l;l.survival=true;initialize_life(l);TerrainState env;env.mode=4;env.wide=true;generate_life_sector(l,env,{0,24});CHECK(l.generated.size()==1&&!l.entities.empty());auto before=l.entities.size();generate_life_sector(l,env,{0,24});CHECK(l.entities.size()==before);CHECK(!craft(l,0).empty());grant(l,Item::wood,10);grant(l,Item::stone,10);CHECK(craft(l,0).empty()&&l.items[int(Item::pickaxe)]==1);CHECK(craft(l,2).empty());l.px=5;l.pz=5;CHECK(plant(l,env,5,5).empty());int crop=l.next_id-1;for(int i=0;i<90;++i)life_tick(l,env,1,12,false,false,0);CHECK(l.entities.at(crop).growth>=.999);l.entities.at(crop).growth=1;CHECK(interact(l,crop,true).empty()&&l.items[int(Item::wheat)]==3);l.entities.emplace(99999,WorldEntity{99999,EntityKind::villager,5,5,1,0,false,12});CHECK(trade(l,99999,Item::wheat,3,false).empty());CHECK(l.items[int(Item::coin)]==3);CHECK(trade(l,99999,Item::berry,1,true).empty());CHECK(eat(l,Item::berry).empty());auto inv=l.items;l.rules.keep_inventory=true;respawn(l);CHECK(l.items==inv&&l.deaths==1);l.rules.keep_inventory=false;respawn(l);CHECK(l.items==Inventory{}&&l.deaths==2);CHECK(validate_life(l).empty());l.px=l.pz=0;grant(l,Item::wheat,2);l.entities.emplace(99997,WorldEntity{99997,EntityKind::cow,0,0,3,0,false,0});l.entities.emplace(99998,WorldEntity{99998,EntityKind::cow,1,0,3,0,false,0});auto n=l.entities.size();CHECK(feed_animal(l,99997).empty()&&feed_animal(l,99998).empty()&&l.entities.size()==n+1);for(auto& p:catalog()){auto price=part_cost(p.kind);CHECK(std::any_of(price.begin(),price.end(),[](int n){return n>0;}));}}
     for(int i=0;i<int(example_names().size());++i){State example;auto error=make_example(i,example);if(!error.empty())std::cerr<<i<<": "<<error<<"\n";CHECK(error.empty()&&!example.parts.empty()&&!example.links.empty());Workshop demo(1);CHECK(demo.replace(std::move(example)).empty());std::array<double,8> ch{};ch.fill(.5);for(int tick=0;tick<120;++tick)CHECK(demo.step(1./60,ch));}
+    {auto clear=bake_ambient({{{0,0,0},{1,1,1}}});auto roof=bake_ambient({{{0,0,0},{1,1,1}},{{0,2,0},{6,.3,6}}});CHECK(clear.size()==1&&clear[0]==1&&roof[0]<.8&&roof[1]==1);}
     std::cout<<"WORKSHOP CORE PASS\n";
 }

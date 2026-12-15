@@ -168,10 +168,7 @@ std::string Workshop::validate(const State& s){
     int segmented=0;for(auto& l:s.links)if(l.kind=="winch_cable"&&l.segmented){if(++segmented>2||guides[l.a]>0)return "Cabo segmentado não suporta guia ou mais de dois cabos.";}
     for(auto id:terminal)if(wired.contains(id))return "Não misture cabos e terminais.";
     for(const auto& g:graphs){
-        std::unordered_map<int,int> marks;
-        std::function<bool(int)> dfs=[&](int i){if(marks[i]==1)return false;if(marks[i]==2)return true;marks[i]=1;
-            auto it=g.find(i);if(it!=g.end())for(int j:it->second)if(!dfs(j))return false;marks[i]=2;return true;};
-        for(auto& p:s.parts)if(!dfs(p.id))return "Ciclo não suportado.";
+        std::unordered_map<int,size_t> indegree;indegree.reserve(s.parts.size());for(auto& p:s.parts)indegree.emplace(p.id,0);for(auto& [id,children]:g)for(int child:children)++indegree[child];std::vector<int> ready;ready.reserve(indegree.size());for(auto [id,degree]:indegree)if(!degree)ready.push_back(id);for(size_t i=0;i<ready.size();++i){auto it=g.find(ready[i]);if(it!=g.end())for(int child:it->second)if(--indegree[child]==0)ready.push_back(child);}if(ready.size()!=indegree.size())return "Ciclo não suportado.";
     }
     return {};
 }
