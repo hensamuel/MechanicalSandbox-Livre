@@ -40,6 +40,9 @@ struct Part {
     double friction=.8,bounce=0,roughness=-1,metallic=-1,load_fraction=0,mechanism_position=0,measured_force=0;
     int worm_starts=1,stepper_steps=200;
     double helix_angle=25,memory_value=0;
+    double inductance=.2,inductor_current=0,pid_ki=.1,pid_kd=.02,pid_integral=0,pid_previous=0;
+    bool pid_initialized=false;
+    double ratio_min=.25,ratio_max=3,bore=0;
     bool memory_clock=false;
     bool control_return=false,cable_brake=true,load_feedback=false,motor_dynamics=false;
     double motor_inertia=.12,motor_drag=.04,measured_load=0,actual_rpm=0;

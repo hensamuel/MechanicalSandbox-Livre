@@ -96,7 +96,17 @@ const std::vector<PartSpec>& catalog(){
         {"current_sensor","Sensor de corrente",{.42,.28,.42},.2,0x5ebbc5,false},
         {"voltage_sensor","Sensor de tensão",{.42,.28,.42},.2,0x5ebbc5,false},
         {"rudder","Leme",{.13,.8,.65},.6,0xd0d8df,false},
-        {"marine_propeller","Hélice aquática",{1.1,.3,1.1},1.2,0x719fb5,true}
+        {"marine_propeller","Hélice aquática",{1.1,.3,1.1},1.2,0x719fb5,true},
+        {"brushless_motor","Motor brushless CC",{.75,.5,.75},1.8,0x789be7,true},
+        {"regulated_supply","Fonte CC regulável (reserva finita)",{.8,.5,.6},2,0x69c6a4,false},
+        {"inductor","Indutor",{.55,.35,.45},.4,0xc5a36d,false},
+        {"pid_controller","Controlador PID",{.65,.3,.55},.4,0x8f84ac,false},
+        {"variable_gearbox","Transmissão variável",{.8,.5,.8},2.2,0x8994b1,true},
+        {"progressive_clutch","Embreagem progressiva",{.7,.3,.7},1.2,0xb9a0a2,true},
+        {"tensioner","Tensionador de mola",{.35,.85,.35},.7,0xb6d1d9,false},
+        {"rotor","Rotor de sustentação",{2,.25,2},1.8,0xc3d4df,true},
+        {"control_surface","Superfície de controle",{1.2,.1,.55},.45,0xd0d8df,false},
+        {"custom_block","Peça estrutural paramétrica",{1,1,1},2,0x8299ac,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){static const auto index=[](){std::unordered_map<std::string_view,const PartSpec*> out;out.reserve(catalog().size());for(const auto& s:catalog())out.emplace(s.kind,&s);return out;}();auto it=index.find(kind);return it==index.end()?nullptr:it->second;}

@@ -19,3 +19,8 @@ Não marcar a Fase V como concluída; esta revisão é o primeiro incremento int
 - Busca no catálogo por índice imutável, em vez de percorrer as 95 entradas a cada consulta.
 - Ordens topológicas de sinais e propagação de carga mecânica cacheadas, com avaliação iterativa (sem recursão nesses dois caminhos). A ordem das portas continua sendo a ordem de inserção das conexões.
 - Regressões com duas cadeias de 12.000 peças, sem limite artificial novo. São testes de núcleo, não previsão de FPS nem de capacidade gráfica. Busca de caminhos de alimentação e demais solvers ainda precisam de revisão de escala.
+
+## Revisão 3 — expansão de sistemas
+- Corrigido teste de prévia que esperava 85 peças. Catálogo: 105 peças. Motor brushless CC simplificado, fonte com reserva finita, indutor RL nodal, PID (duas entradas ordenadas: referência e medição; grafo ainda acíclico), transmissão variável, embreagem progressiva, tensionador com mola, rotor, superfície de controle e peça estrutural paramétrica com abertura e colisões compostas. Junta universal com dois graus de liberdade angulares. Rotor e superfície reutilizam modelos aerodinâmicos aproximados. Fonte não cria energia infinita.
+- Circuitos: orçamento global 65.536 nós, 262.144 elementos, limite de 128 nós por ilha densa; ilhas independentes podem superar 32 nós globais. Regressão de 40 circuitos independentes. Não é solver esparso.
+- Testes adicionados, execução de CI ainda necessária. Ainda pendem modelos físicos completos, editor de geometria arbitrária, mundo infinito e demais itens da lista original.

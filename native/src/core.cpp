@@ -247,7 +247,7 @@ bool finite_values(const double* p,size_t n){for(size_t i=0;i<n;++i)if(!std::isf
 }
 int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
     const int32_t* ep,const double* models,size_t m,double* out,size_t cap){
-    if(!ctx||n>32||m>4096||cap<n+2*m||(n&&!initial)||(m&&(!ep||!models))||((n||m)&&!out))return MSL_INVALID;
+    if(!ctx||n>65536||m>262144||cap<n+2*m||(n&&!initial)||(m&&(!ep||!models))||((n||m)&&!out))return MSL_INVALID;
     try{
         std::lock_guard lock(ctx->api);
         if(!finite_values(initial,n)||!finite_values(models,m*5))return MSL_INVALID;
@@ -262,6 +262,7 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
             ctx->circuit.store(n,m,key,graph.groups());++ctx->rebuilds;
         }
         const auto& groups=ctx->circuit.groups;
+        for(auto& group:groups)if(group.size()>128)return MSL_INVALID;
         std::vector<std::vector<size_t>> edges(groups.size());
         std::vector<int> group(n,-1),local(n,-1);
         for(size_t k=0;k<groups.size();++k)

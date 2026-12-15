@@ -53,7 +53,7 @@ int main(){
     CHECK(std::abs(water_volume(flood)-volume)<1e-7);CHECK(!dynamic_water_mesh(flood).empty());
     flood.water.rain=true;CHECK(w.water_step(.1));CHECK(water_volume(flood)>volume);
     auto invalid_water=w.state();invalid_water.terrain.water.cave[{0,0}]=15;CHECK(!w.replace(invalid_water).empty());
-    CHECK(catalog().size()==95);w.clear();for(auto& s:catalog())CHECK(w.add(s.kind,{})>0);CHECK(Workshop::validate(w.state()).empty());
+    CHECK(catalog().size()==105);w.clear();for(auto& s:catalog())CHECK(w.add(s.kind,{})>0);CHECK(Workshop::validate(w.state()).empty());
     w.clear();int servo=w.add("servo",{}),arm=w.add("beam",{}),rack=w.add("rack",{}),piston=w.add("piston",{}),winch=w.add("winch",{}),hook=w.add("hook",{}),guide=w.add("pulley",{}),water_pump=w.add("water_pump",{}),intake=w.add("water_port",{}),outlet=w.add("water_port",{});
     CHECK(w.connect(servo,arm,"servo_joint").empty());CHECK(w.connect(rack,arm,"linear_drive").empty());CHECK(w.connect(piston,arm,"actuator").empty());
     CHECK(w.connect(winch,hook,"winch_cable",3).empty());CHECK(w.connect(winch,guide,"winch_guide").empty());CHECK(w.connect(arm,hook,"physical_rope",2).empty());
@@ -133,5 +133,10 @@ int main(){
     {Workshop phase(2);State state;constexpr int count=12000;state.parts.reserve(count);state.links.reserve(count-1);
      for(int i=1;i<=count;++i){Part p;p.id=i;p.kind="axle";if(i==count)p.measured_load=.8;state.parts.push_back(p);if(i>1)state.links.push_back({i-1,i,"shaft"});}
      CHECK(phase.replace(std::move(state)).empty());phase.report_loads();CHECK(std::abs(phase.find(1)->load_fraction-.8)<1e-8);}
+    {Workshop phase(2);std::array<double,8> ch{};int source=phase.add("regulated_supply",{}),motor=phase.add("brushless_motor",{}),gear=phase.add("variable_gearbox",{}),clutch=phase.add("progressive_clutch",{}),out=phase.add("axle",{});CHECK(phase.connect(source,motor,"wire").empty());CHECK(phase.connect(motor,gear,"shaft").empty()&&phase.connect(gear,clutch,"shaft").empty()&&phase.connect(clutch,out,"shaft").empty());phase.find(gear)->channel=1;phase.find(clutch)->channel=2;ch[0]=1;ch[1]=1;for(int i=0;i<60;++i)CHECK(phase.step(.016,ch));CHECK(phase.find(source)->charge<24000&&phase.find(out)->rpm>0);ch[1]=0;CHECK(phase.step(.016,ch)&&phase.find(out)->rpm==0);}
+    {Workshop phase(1);int a=phase.add("lever",{}),b=phase.add("lever",{}),pid=phase.add("pid_controller",{});phase.find(a)->control=.7;phase.find(b)->control=.2;CHECK(phase.connect(a,pid,"signal").empty()&&phase.connect(b,pid,"signal").empty());std::array<double,8> ch{};CHECK(phase.step(.1,ch));CHECK(phase.find(pid)->signal>.49&&phase.find(pid)->signal<.6);phase.find(b)->control=.7;CHECK(phase.step(.1,ch));CHECK(std::isfinite(phase.find(pid)->signal));}
+    {Workshop phase(1);int b=phase.add("battery",{}),ind=phase.add("inductor",{}),pos=phase.add("circuit_node",{}),neg=phase.add("ground",{});for(int id:{b,ind}){CHECK(phase.connect(id,pos,"terminal_p").empty()&&phase.connect(id,neg,"terminal_n").empty());}std::array<double,8> ch{};CHECK(phase.step(.01,ch));double i=phase.find(ind)->inductor_current;CHECK(i>0);CHECK(phase.step(.01,ch)&&phase.find(ind)->inductor_current>i);}
+    {Workshop phase(1);State state;for(int i=0;i<40;++i){Part a;a.id=i*4+1;a.kind="battery";Part b=a;b.id++;b.kind="lamp";Part p=a;p.id+=2;p.kind="circuit_node";Part g=a;g.id+=3;g.kind="ground";state.parts.insert(state.parts.end(),{a,b,p,g});for(int id:{a.id,b.id}){state.links.push_back({id,p.id,"terminal_p"});state.links.push_back({id,g.id,"terminal_n"});}}CHECK(phase.replace(std::move(state)).empty());std::array<double,8> ch{};CHECK(phase.step(.016,ch));CHECK(phase.find(158)->amps>0);}
+    {Part p;p.kind="custom_block";p.bore=.6;CHECK(part_geometry(p).colliders.size()==4);Workshop phase(1);int a=phase.add("block",{}),b=phase.add("block",{});CHECK(phase.connect(a,b,"universal").empty());}
     std::cout<<"WORKSHOP CORE PASS\n";
 }

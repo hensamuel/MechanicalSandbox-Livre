@@ -68,7 +68,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         auto& q=p[i];auto k=std::string_view(q.kind);double value=q.signal;
         auto& in=scratch.signal_values[i];in.clear();in.reserve(inputs[i].size());for(auto j:inputs[i])in.push_back(logic(j));
         double first=in.empty()?0:in[0];
-        if(k=="battery")value=q.charge/q.capacity;
+        if(one(k,{"battery","regulated_supply"}))value=q.charge/q.capacity;
         else if(k=="switch")value=q.enabled?1:0;
         else if(one(k,{"lever","button","pot"}))value=q.enabled?q.control*(q.control_invert?-1:1):0;
         else if(k=="comparator")value=!in.empty()&&first>=q.threshold?1:0;
@@ -78,12 +78,22 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(k=="counter")value=double(q.pulse_count)/q.count_limit;
         else if(k=="filter")value=q.filter;
         else if(k=="logic_memory")value=q.memory_value;
+        else if(k=="pid_controller"){
+            if(!q.enabled||in.size()!=2){q.pid_integral=0;q.pid_initialized=false;value=0;}
+            else {double error=in[0]-in[1],derivative=q.pid_initialized&&dt>1e-6?(error-q.pid_previous)/dt:0;
+                double candidate=std::clamp(q.pid_integral+error*dt,-100.,100.);
+                double raw=q.gain*error+q.pid_ki*candidate+q.pid_kd*derivative;
+                if(std::abs(raw)<=1||(raw>1&&error<0)||(raw< -1&&error>0))q.pid_integral=candidate;
+                value=std::clamp(q.gain*error+q.pid_ki*q.pid_integral+q.pid_kd*derivative,-1.,1.);
+                q.pid_previous=error;q.pid_initialized=true;}
+        }
         else if(k=="multiplexer")value=in.size()==3?in[in[2]>.5?1:0]:0;
         else if(one(k,{"current_sensor","voltage_sensor"}))value=q.sensor_value/std::max(q.gain,.1);
         else if(k=="controller"){auto r=evaluate(q.program,in,q.elapsed);q.program_error=r.error;value=q.enabled?r.value:0;}
         else if(k=="logic"){int on=int(std::count_if(in.begin(),in.end(),[](double x){return x>.5;}));value=q.logic_mode==0?(!in.empty()&&on==int(in.size())):q.logic_mode==1?on>0:q.logic_mode==2?on==0:on%2;}
         else if(one(k,{"circuit_node","ground"}))value=q.node_voltage/12;
         else if(k=="capacitor")value=q.cap_voltage/12;
+        else if(k=="inductor")value=q.inductor_current/std::max(q.current_limit,.1);
         else if(k=="transistor")value=q.enabled&&first>=q.threshold?1:0;
         else if(one(k,{"gauge","hydraulic","pneumatic"}))value=q.pressure/q.pressure_limit;
         else if(k=="tilt_sensor")value=q.sensor_value;
@@ -99,13 +109,13 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(q.kind=="logic_memory"){auto& in=inputs[i];bool high=in.size()==2&&logic(in[1])>.5;if(q.enabled&&high&&!q.memory_clock)q.memory_value=logic(in[0]);q.memory_clock=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // The directional wire path is re-evaluated after every fuse/charge change.
     std::function<bool(size_t,std::vector<size_t>&,std::vector<uint8_t>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<uint8_t>& seen){
         auto& q=p[i];if(seen[i])return false;seen[i]=true;
         if(!q.enabled||(q.kind=="relay"&&q.signal_in<.5))return false;
-        if((q.kind=="battery"&&q.charge>0)||(q.kind=="generator"&&std::abs(q.rpm)>10)){route.push_back(i);return true;}
+        if((one(q.kind,{"battery","regulated_supply"})&&q.charge>0)||(q.kind=="generator"&&std::abs(q.rpm)>10)){route.push_back(i);return true;}
         for(auto j:wires[i])if(path(j,route,seen)){route.push_back(i);return true;}
         return false;
     };
@@ -114,7 +124,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     auto& loads=scratch.loads;size_t used=0;auto& branch_current=scratch.branch_current;branch_current.assign(n,0);auto& demand_joules=scratch.demand_joules;demand_joules.assign(n,0);
     for(size_t i=0;i<n;++i)if(load(p[i].kind)&&p[i].enabled&&!wires[i].empty()){
         auto& route=scratch.route;route.clear();auto& seen=scratch.seen;seen.assign(n,0);if(!path(i,route,seen))continue;
-        auto& q=p[i];auto& src=p[route.front()];double volts=src.kind=="battery"?src.voltage:std::clamp(std::abs(src.rpm)*src.voltage/120.,0.,48.);
+        auto& q=p[i];auto& src=p[route.front()];double volts=one(src.kind,{"battery","regulated_supply"})?src.voltage:std::clamp(std::abs(src.rpm)*src.voltage/120.,0.,48.);
         double source_voltage=volts;double r=0;for(auto j:route){if(p[j].kind=="resistor")r+=p[j].resistance;if(p[j].kind=="diode")volts=std::max(0.,volts-.7);}
         double amps=volts/(q.resistance+r)*(q.kind=="lamp"?1.:std::abs(command(q)));
         for(auto j:route)branch_current[j]+=amps;
@@ -124,13 +134,13 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     auto live=[&](const WireLoad& l){return std::all_of(l.route.begin(),l.route.end(),[&](size_t i){return p[i].enabled;});};
     for(size_t i=0;i<used;++i){auto& l=loads[i];if(live(l))demand_joules[l.source]+=l.volts*l.amps*dt;}
     auto& source_scale=scratch.source_scale;source_scale.assign(n,1.);
-    for(size_t i=0;i<n;++i)if(p[i].kind=="battery"&&demand_joules[i]>p[i].charge&&demand_joules[i]>0)source_scale[i]=std::sqrt(p[i].charge/demand_joules[i]);
+    for(size_t i=0;i<n;++i)if(one(p[i].kind,{"battery","regulated_supply"})&&demand_joules[i]>p[i].charge&&demand_joules[i]>0)source_scale[i]=std::sqrt(p[i].charge/demand_joules[i]);
     for(size_t index=0;index<used;++index){auto& l=loads[index];if(!live(l))continue;
         auto& q=p[l.dest];auto& src=p[l.source];double scale=source_scale[l.source],amps=l.amps*scale;
         for(auto j:l.route)p[j].amps+=amps;
         src.measured_voltage=l.volts*scale;q.measured_voltage=l.load_voltage*scale;q.power=std::clamp(q.measured_voltage/12.,0.,4.);
         if(q.kind=="led")q.power*=std::clamp(command(q),0.,1.);
-        if(src.kind=="battery")src.charge=std::max(0.,src.charge-l.volts*l.amps*dt*scale*scale);
+        if(one(src.kind,{"battery","regulated_supply"}))src.charge=std::max(0.,src.charge-l.volts*l.amps*dt*scale*scale);
     }
     auto& nodes=scratch.nodes;nodes.assign(n,-2);auto& ends=scratch.ends;ends.clear();auto& elements=scratch.elements;elements.clear();auto& non_ground=scratch.non_ground;non_ground.clear();auto& initial=scratch.initial;initial.clear();auto& models=scratch.models;models.clear();auto& out=scratch.out;
     for(size_t i=0;i<n;++i)if(pos[i]>=0&&neg[i]>=0){
@@ -140,9 +150,10 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         }
         auto& q=p[i];double g=1e-8,e=0,gon=1e-8,eon=0,threshold=0;
         if(q.enabled){
-            if(q.kind=="battery"&&q.charge>0){g=1/std::max(q.internal_resistance,.02);e=q.voltage;}
+            if(one(q.kind,{"battery","regulated_supply"})&&q.charge>0){g=1/std::max(q.internal_resistance,.02);e=q.voltage;}
             else if(q.kind=="generator"&&std::abs(q.rpm)>10){g=1/std::max(q.internal_resistance,.02);e=std::clamp(std::abs(q.rpm)*q.voltage/120.,0.,48.);}
             else if(q.kind=="capacitor"){g=q.capacitance/std::max(dt,.001);e=q.cap_voltage;}
+            else if(q.kind=="inductor"){g=1/(q.resistance+q.inductance/std::max(dt,1e-6));e=-q.inductor_current*q.inductance/std::max(dt,1e-6);}
             else if(one(q.kind,{"switch","fuse"}))g=50;
             else if(q.kind=="relay")g=q.signal_in>=.5?50:1e-8;
             else if(q.kind=="transistor")g=q.signal_in>=q.threshold?1/std::max(q.resistance,.02):1e-8;
@@ -155,7 +166,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         ends.insert(ends.end(),{nodes[pos[i]],nodes[neg[i]]});models.insert(models.end(),{g,e,gon,eon,threshold});elements.push_back(i);
     }
     if(!elements.empty()){
-        if(initial.size()>32)return false;
+        if(initial.size()>65536||elements.size()>262144)return false;
         out.resize(initial.size()+2*elements.size());
         for(size_t pass=0;pass<=elements.size()+13;++pass){
             if(msl_circuit_step(ctx_.get(),initial.data(),initial.size(),ends.data(),models.data(),elements.size(),out.data(),out.size())!=MSL_OK)return false;
@@ -165,7 +176,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             // Restrict source EMF when the remaining stored joules cannot supply
             // the proposed step. Re-solve the whole circuit after any restriction.
             bool limited=false;
-            for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(q.kind!="battery"||!q.enabled||models[i*5+1]<=0)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]),emf=out[initial.size()+2*i+1];
+            for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(!one(q.kind,{"battery","regulated_supply"})||!q.enabled||models[i*5+1]<=0)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]),emf=out[initial.size()+2*i+1];
                 double current=out[initial.size()+2*i]*(voltage-emf),needed=-current*emf*dt;
                 if(needed>q.charge+1e-9){double e=pass<12?models[i*5+1]*std::min(.99,std::sqrt(q.charge/needed)):0;
                     models[i*5+1]=models[i*5+3]=e;if(e<=1e-9)models[i*5]=models[i*5+2]=1e-8;limited=true;}
@@ -177,7 +188,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             auto& q=p[elements[i]];int a=ends[2*i],b=ends[2*i+1];double v=(a<0?0:out[a])-(b<0?0:out[b]);
             double current=out[initial.size()+2*i]*(v-out[initial.size()+2*i+1]);q.measured_voltage=v;q.amps=std::abs(current);
             if(q.kind=="capacitor"&&q.enabled)q.cap_voltage=std::clamp(v,-48.,48.);
-            else if(q.kind=="battery"&&q.enabled)q.charge=std::clamp(q.charge+current*out[initial.size()+2*i+1]*dt,0.,q.capacity);
+            else if(q.kind=="inductor"&&q.enabled)q.inductor_current=std::clamp(current,-10000.,10000.);
+            else if(one(q.kind,{"battery","regulated_supply"})&&q.enabled)q.charge=std::clamp(q.charge+current*out[initial.size()+2*i+1]*dt,0.,q.capacity);
             else if(q.kind=="fuse"&&q.amps>q.current_limit)q.enabled=false;
             else if(load(q.kind)&&q.enabled)q.power=q.kind=="led"?std::clamp(std::max(0.,current)*q.resistance/10.,0.,1.):(q.amps>1e-5?std::clamp(std::abs(v)/12.,0.,4.):0.);
         }
@@ -200,7 +212,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         auto& q=p[i];auto& m=mechanical_[i];m.parent=m.ring=-1;m.branches=0;m.ratio=1;m.previous_rpm=q.rpm;m.efficiency=q.efficiency;
         m.sun_teeth=q.sun_teeth;m.ring_teeth=q.ring_teeth;m.diff_bias=q.diff_bias;
         if(q.kind=="differential"&&q.load_feedback){double left=0,right=0;for(auto& l:state_.links)if(l.a==q.id){if(l.kind=="diff_left")left=p[ix.at(l.b)].actual_rpm;else if(l.kind=="diff_right")right=p[ix.at(l.b)].actual_rpm;}m.wheel_delta=left-right;}
-        if(one(q.kind,{"motor","stepper_motor"})){m.flags|=MSL_MECH_MOTOR;double target=q.enabled?q.target_rpm*command(q)*q.power:0.;m.motor_torque=q.enabled?q.torque_limit*std::clamp(q.power,0.,4.)*std::abs(command(q)):0.;
+        if(one(q.kind,{"motor","stepper_motor","brushless_motor"})){m.flags|=MSL_MECH_MOTOR;double target=q.enabled?q.target_rpm*command(q)*q.power:0.;m.motor_torque=q.enabled?q.torque_limit*std::clamp(q.power,0.,4.)*std::abs(command(q)):0.;
             if(q.kind=="stepper_motor")m.motor_torque*=std::clamp(1.-.75*std::abs(target)/600.,.25,1.);
             if(q.motor_dynamics)m.base_rpm=motor_speed(q.rpm,target,m.motor_torque,q.motor_inertia,q.motor_drag,q.load_fraction,dt);
             else m.base_rpm=target*(q.load_feedback?std::clamp(1.-q.load_fraction*.6,.15,1.):1.);
@@ -221,6 +233,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         if(l.kind=="bevel_drive")m.ratio*=double(src.teeth)*src.scale/std::max(1.,double(q.teeth)*q.scale);
         if(l.kind=="worm_drive")m.ratio*=double(src.worm_starts)/std::max(1,q.teeth);
         if(q.kind=="gearbox")m.ratio*=q.gear_ratio;
+        if(q.kind=="variable_gearbox")m.ratio*=q.enabled?std::lerp(q.ratio_min,q.ratio_max,(std::clamp(command(q),-1.,1.)+1)*.5):0;
+        if(q.kind=="progressive_clutch"){double engagement=q.enabled?std::clamp(std::abs(command(q)),0.,1.):0.;m.ratio*=engagement;m.efficiency*=engagement;}
         if(q.kind=="ratchet"&&!q.enabled)m.ratio=0;
         if(q.kind=="brake")m.ratio*=1-std::clamp(std::abs(command(q)),0.,1.);
         if(q.kind=="clutch"&&(!q.enabled||std::abs(command(q))<.1))m.ratio=0;
@@ -238,7 +252,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else dest.sensor_value=spec(source.kind)->rotor?source.rpm:source.signal;
     }
     for(size_t i=0;i<n;++i)if(one(p[i].kind,{"current_sensor","voltage_sensor"})){
-        auto& q=p[i];q.sensor_value=0;if(q.enabled&&!inputs[i].empty()){auto& src=p[inputs[i][0]];q.sensor_value=q.kind=="current_sensor"?src.amps:(src.kind=="battery"?src.voltage:src.measured_voltage);}
+        auto& q=p[i];q.sensor_value=0;if(q.enabled&&!inputs[i].empty()){auto& src=p[inputs[i][0]];q.sensor_value=q.kind=="current_sensor"?src.amps:(one(src.kind,{"battery","regulated_supply"})?src.voltage:src.measured_voltage);}
     }
     return true;
 }
