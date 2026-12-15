@@ -34,6 +34,12 @@
     "SceneTree",
     "Viewport",
     "LineEdit",
-    "Label3D"
+    "Label3D",
+    "ArrayMesh",
+    "ConcavePolygonShape3D",
+    "PhysicsMaterial",
+    "World3D",
+    "PhysicsDirectSpaceState3D",
+    "PhysicsRayQueryParameters3D"
   ]
 }

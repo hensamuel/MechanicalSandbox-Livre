@@ -8,6 +8,14 @@
 #include <godot_cpp/classes/collision_shape3d.hpp>
 #include <godot_cpp/classes/box_shape3d.hpp>
 #include <godot_cpp/classes/box_mesh.hpp>
+#include <godot_cpp/classes/array_mesh.hpp>
+#include <godot_cpp/classes/concave_polygon_shape3d.hpp>
+#include <godot_cpp/classes/physics_material.hpp>
+#include <godot_cpp/classes/world3d.hpp>
+#include <godot_cpp/classes/physics_direct_space_state3d.hpp>
+#include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/classes/cylinder_mesh.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
@@ -54,6 +62,15 @@ class MSLWorkshop : public Node3D {
     std::unordered_map<int,Visual> visuals_;
     State before_;
     Camera3D* camera_=nullptr;
+    Node3D* terrain_root_=nullptr;
+    std::map<msl::app::SectorKey,StaticBody3D*> terrain_tiles_;
+    std::map<msl::app::VoxelKey,StaticBody3D*> mine_tiles_;
+    Ref<StandardMaterial3D> terrain_material_,rock_material_,water_material_;
+    OptionButton* terrain_select_=nullptr;
+    HBoxContainer* terrain_controls_=nullptr;
+    int terrain_tool_=0;
+    bool pan_=false,pending_tap_=false;
+    Vector2 pending_point_;
     Label* status_=nullptr;
     Label* inspection_=nullptr;
     Button* play_=nullptr;
@@ -94,7 +111,12 @@ class MSLWorkshop : public Node3D {
         camera_->set_position(focus_+Vector3(std::sin(yaw_)*std::cos(pitch_),std::sin(pitch_),std::cos(yaw_)*std::cos(pitch_))*distance_);
         camera_->look_at(focus_);
     }
-    void orbit(Vector2 d){yaw_-=d.x*.007;pitch_=std::clamp(pitch_+d.y*.006,.15,1.45);camera_update();}
+    void orbit(Vector2 d){
+        if(pan_){auto right=camera_->get_basis().get_column(0);auto forward=Vector3(std::sin(yaw_),0,std::cos(yaw_));
+            focus_-=right*d.x*distance_*.0015;focus_+=forward*d.y*distance_*.0015;
+        }else{yaw_-=d.x*.007;pitch_=std::clamp(pitch_+d.y*.006,.15,1.45);}
+        camera_update();
+    }
     Button* button(HBoxContainer* row,const String& label,int id){
         auto* b=memnew(Button);b->set_text(label);b->set_custom_minimum_size(Vector2(0,44));row->add_child(b);
         b->connect("pressed",Callable(this,"action").bind(id));return b;
@@ -129,20 +151,103 @@ class MSLWorkshop : public Node3D {
         program_=memnew(LineEdit);program_->set_placeholder("Programa RPN do controlador");program_->set_custom_minimum_size(Vector2(240,44));controls->add_child(program_);
         program_->connect("text_submitted",Callable(this,"set_program"));program_->hide();
         button(controls,"Modo / fluido",23);button(controls,"Controle −",24);button(controls,"Controle +",25);
+        button(file,"Terreno",26);
+        terrain_controls_=memnew(HBoxContainer);bottom->add_child(terrain_controls_);
+        terrain_select_=memnew(OptionButton);terrain_controls_->add_child(terrain_select_);
+        for(auto* name:{"Oficina plana","Obstáculos","Rampa","Baixa aderência","Vale aberto"})terrain_select_->add_item(name);
+        terrain_select_->connect("item_selected",Callable(this,"select_terrain"));
+        button(terrain_controls_,"Escavar",27);button(terrain_controls_,"Elevar",28);button(terrain_controls_,"Minerar",29);button(terrain_controls_,"Orbitar / mover",30);
+        terrain_controls_->hide();
     }
     void floor_scene(){
-        auto* body=memnew(StaticBody3D);add_child(body);body->set_position(Vector3(0,-.25,0));
+        auto* body=memnew(StaticBody3D);terrain_root_->add_child(body);body->set_collision_layer(2);body->set_position(Vector3(0,-.25,0));
         auto* col=memnew(CollisionShape3D);Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(Vector3(100,.5,100));col->set_shape(shape);body->add_child(col);
         auto* mesh=memnew(MeshInstance3D);Ref<BoxMesh> box;box.instantiate();box->set_size(Vector3(100,.5,100));mesh->set_mesh(box);
         Ref<StandardMaterial3D> mat;mat.instantiate();mat->set_albedo(Color(.22,.27,.31));mesh->set_material_override(mat);body->add_child(mesh);
         auto* grid=memnew(MeshInstance3D);Ref<ImmediateMesh> im;im.instantiate();Ref<StandardMaterial3D> gm;gm.instantiate();gm->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);gm->set_albedo(Color(.35,.40,.45));
         im->surface_begin(Mesh::PRIMITIVE_LINES,gm);
-        for(int i=-25;i<=25;++i){im->surface_add_vertex(Vector3(i,.005,-25));im->surface_add_vertex(Vector3(i,.005,25));im->surface_add_vertex(Vector3(-25,.005,i));im->surface_add_vertex(Vector3(25,.005,i));}im->surface_end();grid->set_mesh(im);add_child(grid);
+        for(int i=-25;i<=25;++i){im->surface_add_vertex(Vector3(i,.005,-25));im->surface_add_vertex(Vector3(i,.005,25));im->surface_add_vertex(Vector3(-25,.005,i));im->surface_add_vertex(Vector3(25,.005,i));}im->surface_end();grid->set_mesh(im);terrain_root_->add_child(grid);
+    }
+    StaticBody3D* solid(Vector3 pos,Vector3 size,Color color,double rotation=0,double friction=.8){
+        auto* body=memnew(StaticBody3D);terrain_root_->add_child(body);body->set_position(pos);body->set_rotation(Vector3(0,0,rotation));body->set_collision_layer(2);
+        Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(size);auto* col=memnew(CollisionShape3D);col->set_shape(shape);body->add_child(col);
+        Ref<BoxMesh> mesh;mesh.instantiate();mesh->set_size(size);auto* visual=memnew(MeshInstance3D);visual->set_mesh(mesh);
+        Ref<StandardMaterial3D> mat;mat.instantiate();mat->set_albedo(color);visual->set_material_override(mat);body->add_child(visual);
+        Ref<PhysicsMaterial> pm;pm.instantiate();pm->set_friction(friction);body->set_physics_material_override(pm);return body;
+    }
+    Ref<ArrayMesh> make_mesh(const std::vector<msl_vertex>& vertices,const Ref<StandardMaterial3D>& mat){
+        Ref<ArrayMesh> mesh;if(vertices.empty())return mesh;
+        PackedVector3Array pos,norm;PackedColorArray cols;pos.resize(vertices.size());norm.resize(vertices.size());cols.resize(vertices.size());
+        for(size_t i=0;i<vertices.size();++i){const auto& x=vertices[i];pos.set(i,Vector3(x.x,x.y,x.z));norm.set(i,Vector3(x.nx,x.ny,x.nz));cols.set(i,Color(x.r,x.g,x.b,x.a));}
+        Array arrays;arrays.resize(Mesh::ARRAY_MAX);arrays[Mesh::ARRAY_VERTEX]=pos;arrays[Mesh::ARRAY_NORMAL]=norm;arrays[Mesh::ARRAY_COLOR]=cols;
+        mesh.instantiate();mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES,arrays);mesh->surface_set_material(0,mat);return mesh;
+    }
+    StaticBody3D* tile(const std::vector<msl_vertex>& verts,const Ref<StandardMaterial3D>& mat){
+        auto* body=memnew(StaticBody3D);terrain_root_->add_child(body);body->set_collision_layer(2);
+        auto mesh=make_mesh(verts,mat);if(mesh.is_null())return body;
+        auto* visual=memnew(MeshInstance3D);visual->set_mesh(mesh);body->add_child(visual);
+        auto shape=mesh->create_trimesh_shape();if(shape.is_valid()){shape->set_backface_collision_enabled(true);auto* col=memnew(CollisionShape3D);col->set_shape(shape);body->add_child(col);}
+        return body;
+    }
+    void install_tiles(const std::vector<msl::app::SectorKey>& keys){
+        for(auto& batch:model_->terrain_batch(keys)){
+            if(auto old=terrain_tiles_.find(batch.key);old!=terrain_tiles_.end()){terrain_root_->remove_child(old->second);old->second->queue_free();}
+            terrain_tiles_[batch.key]=tile(batch.vertices,terrain_material_);
+        }
+    }
+    void install_mine(msl::app::VoxelKey key){
+        if(auto old=mine_tiles_.find(key);old!=mine_tiles_.end()){terrain_root_->remove_child(old->second);old->second->queue_free();}
+        mine_tiles_[key]=tile(msl::app::mine_mesh(model_->state().terrain,key),rock_material_);
+    }
+    void rebuild_terrain(){
+        if(terrain_root_){remove_child(terrain_root_);terrain_root_->queue_free();}
+        terrain_root_=memnew(Node3D);add_child(terrain_root_);terrain_tiles_.clear();mine_tiles_.clear();
+        int mode=model_->state().terrain.mode;
+        if(terrain_select_)terrain_select_->select(mode);
+        if(mode!=4){
+            floor_scene();
+            if(mode==1){for(int i=0;i<4;++i)solid(Vector3(4+i*2.2,.07+.045*i,0),Vector3(.55,.14+.09*i,5),Color(.47,.53,.58));solid(Vector3(1,.65,8),Vector3(5,.3,4),Color(.46,.51,.56),.20944);}
+            if(mode==2){solid(Vector3(5.8,.79,0),Vector3(6,.28,5),Color(.41,.49,.55),.244346);solid(Vector3(10.2,1.38,0),Vector3(3,.3,5),Color(.41,.49,.55));solid(Vector3(14.6,.79,0),Vector3(6,.28,5),Color(.41,.49,.55),-.244346);}
+            if(mode==3)solid(Vector3(5,.015,0),Vector3(8,.03,8),Color(.45,.59,.64),0,.035);
+            return;
+        }
+        if(terrain_material_.is_null()){
+            terrain_material_.instantiate();terrain_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);terrain_material_->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
+            rock_material_.instantiate();rock_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);rock_material_->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
+            water_material_.instantiate();water_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);water_material_->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA);water_material_->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
+        }
+        install_tiles(msl::app::all_sectors());for(auto k:msl::app::mine_chunks())install_mine(k);
+        solid(Vector3(40,-.3,0),Vector3(44,.6,8),Color(.41,.42,.39));
+        for(int side:{-1,1})solid(Vector3(40,1.8,4.2*side),Vector3(33,3.6,.8),Color(.46,.46,.43));
+        solid(Vector3(40,3.9,0),Vector3(29,.6,8.8),Color(.46,.46,.43));
+        auto water=make_mesh(msl::app::base_water_mesh(),water_material_);if(water.is_valid()){auto* visual=memnew(MeshInstance3D);visual->set_mesh(water);terrain_root_->add_child(visual);}
+    }
+    void terrain_tap(Vector2 point){
+        auto o=camera_->project_ray_origin(point),dir=camera_->project_ray_normal(point);
+        auto world=get_world_3d();if(world.is_null())return;
+        auto query=PhysicsRayQueryParameters3D::create(o,o+dir*300,2);
+        Dictionary hit=world->get_direct_space_state()->intersect_ray(query);
+        if(hit.is_empty()){message("Nenhuma superfície encontrada.");return;}
+        Vector3 p=hit["position"],normal=hit["normal"];
+        auto& state=model_->runtime().terrain;
+        if(terrain_tool_==1||terrain_tool_==2){auto keys=msl::app::sculpt(state,p.x,p.z,4,terrain_tool_==1?-1.:1.);install_tiles(keys);message(keys.empty()?"Área protegida ou sem alteração.":"Terreno atualizado.");return;}
+        if(terrain_tool_==3){
+            auto c=p-normal*.08;msl::app::VoxelKey key={int(std::floor((c.x-24)/2)),int(std::floor((c.y+8)/2)),int(std::floor((c.z-24)/2))};
+            if(msl::app::carve(state,key)){
+                std::set<msl::app::VoxelKey> chunks;for(auto delta:std::array<msl::app::VoxelKey,7>{{{0,0,0},{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}}){
+                    auto q=key;for(int i=0;i<3;++i)q[i]+=delta[i];if(q[0]<0||q[0]>=12||q[1]<0||q[1]>=7||q[2]<0||q[2]>=12)continue;for(int& x:q)x=x/4*4;chunks.insert(q);
+                }for(auto k:chunks)install_mine(k);message("Rocha removida.");
+            }else message("Não é uma célula escavável.");return;
+        }
+        if(placing_){
+            auto& s=msl::app::catalog()[size_t(std::max(0,catalog_->get_selected()))];p.x=std::round(p.x*4)/4;p.z=std::round(p.z*4)/4;p.y+=s.size.y*.5;
+            int id=model_->add(s.kind,plain(p));if(!id){message("Limite de peças atingido.");return;}build_part(*model_->find(id));select(id);
+        }
     }
     void build_part(const Part& p){
         auto* s=msl::app::spec(p.kind);if(!s)return;
         Visual x;x.body=memnew(RigidBody3D);x.body->set_name(String("Peca_")+String::num_int64(p.id));
-        x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze_enabled(true);add_child(x.body);
+        x.body->set_collision_mask(3);x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze_enabled(true);add_child(x.body);
         x.body->set_position(v(p.position));x.body->set_rotation(v(p.rotation));
         Vector3 size=v(p.dimensions)*p.scale;
         auto* col=memnew(CollisionShape3D);Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(size);col->set_shape(shape);x.body->add_child(col);
@@ -161,7 +266,7 @@ class MSLWorkshop : public Node3D {
     void remove_visuals(){
         for(auto& [id,x]:visuals_){remove_child(x.body);x.body->queue_free();}visuals_.clear();
     }
-    void rebuild(){remove_visuals();for(auto& p:model_->state().parts)build_part(p);selected_=origin_=0;placing_=linking_=false;draw_links();inspect();}
+    void rebuild(){remove_visuals();rebuild_terrain();for(auto& p:model_->state().parts)build_part(p);selected_=origin_=terrain_tool_=0;placing_=linking_=false;pending_tap_=false;draw_links();inspect();}
     void select(int id){
         selected_=id;if(program_){auto* p=model_->find(id);program_->set_visible(p&&p->kind=="controller");if(p&&p->kind=="controller")program_->set_text(gs(p->program));}for(auto& [i,x]:visuals_){auto* p=model_->find(i);if(p)x.material->set_albedo(i==id?Color(.75,.60,1):color(msl::app::spec(p->kind)->color));}inspect();
     }
@@ -188,9 +293,7 @@ class MSLWorkshop : public Node3D {
     }
     void tap(Vector2 point){
         if(running_){select(pick(point));return;}
-        if(placing_){auto o=camera_->project_ray_origin(point),d=camera_->project_ray_normal(point);if(std::abs(d.y)<.0001)return;double t=-o.y/d.y;if(t<0)return;
-            auto p=o+d*t;auto& s=msl::app::catalog()[size_t(std::max(0,catalog_->get_selected()))];p.x=std::round(p.x*4)/4;p.z=std::round(p.z*4)/4;p.y=s.size.y*.5;
-            int id=model_->add(s.kind,plain(p));if(!id){message("Limite de peças atingido.");return;}build_part(*model_->find(id));select(id);return;}
+        if(placing_||terrain_tool_){pending_point_=point;pending_tap_=true;return;}
         int id=pick(point);
         if(linking_&&id){if(!origin_){origin_=id;select(id);message("Escolha a peça de destino.");return;}double len=visuals_.at(origin_).body->get_position().distance_to(visuals_.at(id).body->get_position());auto err=model_->connect(origin_,id,kinds_[std::max(0,links_->get_selected())],len);message(err.empty()?String("Conexão criada."):gs(err));origin_=0;draw_links();}
         select(id);
@@ -200,7 +303,10 @@ class MSLWorkshop : public Node3D {
         model_->find(g)->teeth=24;model_->connect(b,m,"wire");model_->connect(m,a,"shaft");model_->connect(a,g,"gear");rebuild();message("Exemplo: bateria, motor e engrenagens. Simule para observar RPM.");
     }
     Dictionary encode_state(){
-        Dictionary root;root["version"]=1;root["gravity"]=model_->state().gravity;root["terrain"]=0;Array parts,links;
+        Dictionary root;root["version"]=1;root["gravity"]=model_->state().gravity;root["terrain"]=model_->state().terrain.mode;Dictionary edits,voxels;
+        for(auto [k,value]:model_->state().terrain.edits)edits[String::num_int64(k[0])+":"+String::num_int64(k[1])]=value;
+        for(auto k:model_->state().terrain.removed)voxels[String::num_int64(k[0])+":"+String::num_int64(k[1])+":"+String::num_int64(k[2])]=true;
+        root["terrain_edits"]=edits;root["voxel_edits"]=voxels;Array parts,links;
         for(auto& p:model_->state().parts){
             Dictionary d;d["id"]=p.id;d["kind"]=gs(p.kind);d["p"]=arr(p.position);d["r"]=arr(p.rotation);d["dimensions"]=arr(p.dimensions);
             d["mass"]=p.mass;d["scale"]=p.scale;d["anchored"]=p.anchored;d["enabled"]=p.enabled;d["rpm"]=p.target_rpm;d["motor_torque"]=p.torque_limit;d["efficiency"]=p.efficiency;d["gear_ratio"]=p.gear_ratio;
@@ -219,9 +325,18 @@ class MSLWorkshop : public Node3D {
         if(e.get("format","")!=Variant("MechanicalSandbox-Livre")||e.get("schema",0)!=Variant(1)||e.get("kind","")!=Variant("world")||e.get("payload",Variant()).get_type()!=Variant::STRING)return "Cabeçalho inválido.";
         String payload=e["payload"];if(e.get("sha256","")!=Variant(payload.sha256_text()))return "SHA-256 inválido.";
         parsed=JSON::parse_string(payload);if(parsed.get_type()!=Variant::DICTIONARY)return "Mundo inválido.";Dictionary d=parsed;
-        if(d.get("version",0)!=Variant(1)||d.get("terrain",0)!=Variant(0)||d.get("parts",Variant()).get_type()!=Variant::ARRAY||d.get("links",Variant()).get_type()!=Variant::ARRAY)return "Somente oficinas planas compatíveis nesta prévia.";
+        if(d.get("version",0)!=Variant(1)||d.get("parts",Variant()).get_type()!=Variant::ARRAY||d.get("links",Variant()).get_type()!=Variant::ARRAY)return "Mundo inválido.";
+        Variant mode=d.get("terrain",0);if(!integer(mode))return "Terreno inválido.";next.terrain.mode=int(mode);
+        for(auto* key:{"wide_valley","dynamic_water","underground_water","rain_accumulation"})if(bool(d.get(key,false)))return "Recurso de ambiente ainda não migrado.";
+        for(auto* key:{"terrain_edits","voxel_edits"})if(d.has(key)){
+            Variant raw=d[key];if(raw.get_type()!=Variant::DICTIONARY)return "Edições inválidas.";Dictionary table=raw;if(table.size()>9409)return "Edições excedem limite.";
+            Array keys=table.keys();bool voxel=String(key)=="voxel_edits";for(int i=0;i<keys.size();++i){if(keys[i].get_type()!=Variant::STRING)return "Chave inválida.";String k=keys[i];auto fields=k.split(":");if(fields.size()!=(voxel?3:2))return "Chave inválida.";
+                std::array<int,3> parsed{};for(int j=0;j<fields.size();++j){if(!fields[j].is_valid_int()||std::abs(fields[j].to_int())>10000)return "Coordenada inválida.";parsed[j]=int(fields[j].to_int());}
+                Variant value=table[keys[i]];if(voxel){if(value.get_type()!=Variant::BOOL||!bool(value))return "Voxel inválido.";next.terrain.removed.insert(parsed);}else{if(!number(value))return "Altura inválida.";next.terrain.edits[{parsed[0],parsed[1]}]=double(value);}
+            }
+        }
         // Refuse nonempty advanced state rather than silently stripping it.
-        for(auto* k:{"terrain_edits","voxel_edits","flood_state","mine_water_state","cave_water_state","scenery_damage","panel","touch_layout"})if(d.has(k)){
+        for(auto* k:{"flood_state","mine_water_state","cave_water_state","scenery_damage","panel","touch_layout"})if(d.has(k)){
             Variant x=d[k];if(x.get_type()==Variant::DICTIONARY){Dictionary table=x;if(!table.is_empty())return "Mundo contém recursos ainda não migrados.";}
             else if(x.get_type()==Variant::ARRAY){Array a=x;if(!a.is_empty())return "Mundo contém controles ainda não migrados.";}else return "Estado inválido.";
         }
@@ -280,28 +395,33 @@ class MSLWorkshop : public Node3D {
         State next;String raw=package();ok=ok&&decode(raw,next).is_empty()&&next.parts.size()==4&&next.links.size()==3;
         ok=ok&&!decode(raw.replace("MechanicalSandbox-Livre","Invalido"),next).is_empty();
         ok=ok&&visuals_.size()==4&&camera_&&catalog_&&inspection_;
+        model_->runtime().terrain.mode=4;auto edited=msl::app::sculpt(model_->runtime().terrain,0,0,4,-1);msl::app::carve(model_->runtime().terrain,{3,3,5});rebuild_terrain();
+        State terrain;ok=ok&&terrain_tiles_.size()==64&&mine_tiles_.size()==18&&!edited.empty()&&decode(package(),terrain).is_empty()&&terrain.terrain.edits.size()>0&&terrain.terrain.removed.size()==1;
         UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
     }
 protected:
-    static void _bind_methods(){ClassDB::bind_method(D_METHOD("action","id"),&MSLWorkshop::action);ClassDB::bind_method(D_METHOD("channel","value"),&MSLWorkshop::channel);ClassDB::bind_method(D_METHOD("select_channel","index"),&MSLWorkshop::select_channel);ClassDB::bind_method(D_METHOD("set_program","program"),&MSLWorkshop::set_program);}
+    static void _bind_methods(){ClassDB::bind_method(D_METHOD("action","id"),&MSLWorkshop::action);ClassDB::bind_method(D_METHOD("channel","value"),&MSLWorkshop::channel);ClassDB::bind_method(D_METHOD("select_channel","index"),&MSLWorkshop::select_channel);ClassDB::bind_method(D_METHOD("set_program","program"),&MSLWorkshop::set_program);ClassDB::bind_method(D_METHOD("select_terrain","mode"),&MSLWorkshop::select_terrain);}
 public:
     void _ready() override{
         auto* os=OS::get_singleton();bool mobile=os->has_feature("mobile");model_=std::make_unique<Model>(msl_recommended_workers(os->get_processor_count(),mobile,0));Engine::get_singleton()->set_max_fps(60);
         camera_=memnew(Camera3D);add_child(camera_);camera_->set_current(true);camera_update();
         auto* light=memnew(DirectionalLight3D);add_child(light);light->set_rotation_degrees(Vector3(-55,-30,0));light->set_shadow(false);
         auto* env=memnew(WorldEnvironment);Ref<Environment> e;e.instantiate();e->set_background(Environment::BG_COLOR);e->set_bg_color(Color(.10,.13,.18));e->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);e->set_ambient_light_color(Color(.72,.77,.88));e->set_ambient_light_energy(.8);env->set_environment(e);add_child(env);
-        floor_scene();lines_=memnew(MeshInstance3D);line_mesh_.instantiate();line_material_.instantiate();line_material_->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);line_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);lines_->set_mesh(line_mesh_);add_child(lines_);
+        lines_=memnew(MeshInstance3D);line_mesh_.instantiate();line_material_.instantiate();line_material_->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);line_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);lines_->set_mesh(line_mesh_);add_child(lines_);
         ui();demo();if(os->get_cmdline_user_args().has("--self-test"))self_test();
     }
     void channel(double value){channels_[size_t(active_channel_)]=std::clamp(value,-1.,1.);}
+    void select_terrain(int mode){if(running_){terrain_select_->select(model_->state().terrain.mode);message("Pause antes de alterar o terreno.");return;}model_->runtime().terrain.mode=std::clamp(mode,0,4);terrain_tool_=0;pending_tap_=false;rebuild_terrain();camera_->set_far(mode==4?300:120);message("Terreno aplicado.");}
     void select_channel(int index){active_channel_=std::clamp(index,0,7);slider_->set_value(channels_[size_t(active_channel_)]);}
     void set_program(const String& text){if(running_)return;auto* p=model_->find(selected_);if(p&&p->kind=="controller"){auto program=str(text);if(program.size()>4096){message("Programa muito longo.");return;}p->program=program;auto r=msl::app::evaluate(program,{},0);p->program_error=r.error;inspect();}}
     void action(int id){
         if(!model_)return;
         if(id==4){toggle();return;}if(id==5){if(running_)toggle();if(!before_.parts.empty()){model_->replace(before_);rebuild();}message("Estado inicial restaurado.");return;}
+        if(id==26){terrain_controls_->set_visible(!terrain_controls_->is_visible());return;}if(id==30){pan_=!pan_;message(pan_?"Arraste para mover a câmera.":"Arraste para orbitar.");return;}
         if(id==14||id==15){distance_=std::clamp(distance_*(id==14?.82:1.22),3.,70.);camera_update();return;}
         if(running_){message("Pause para editar.");return;}
-        if(id==1||id==2||id==3){placing_=id==1;linking_=id==3;origin_=linking_?selected_:0;message(placing_?"Toque no chão para criar.":linking_?"Escolha origem e destino.":"Toque em uma peça.");return;}
+        if(id>=27&&id<=29){if(model_->state().terrain.mode!=4){message("Selecione o vale aberto.");return;}terrain_tool_=id-26;placing_=linking_=false;pending_tap_=false;message(id==29?"Toque na rocha da mina.":"Toque no terreno para editar.");return;}
+        if(id==1||id==2||id==3){terrain_tool_=0;pending_tap_=false;placing_=id==1;linking_=id==3;origin_=linking_?selected_:0;message(placing_?"Toque no chão para criar.":linking_?"Escolha origem e destino.":"Toque em uma peça.");return;}
         if(id==16){demo();return;}if(id==17){model_->clear();before_=State{};rebuild();message("Oficina limpa.");return;}if(id==18){save();return;}if(id==19){load();return;}
         auto* p=model_->find(selected_);if(!p)return;auto& x=visuals_.at(selected_);
         switch(id){
@@ -315,7 +435,9 @@ public:
         x.body->set_position(v(p->position));x.body->set_rotation(v(p->rotation));draw_links();inspect();
     }
     void _physics_process(double dt) override{
-        if(!running_||!model_)return;
+        if(!model_)return;
+        if(!running_&&pending_tap_){pending_tap_=false;terrain_tap(pending_point_);}
+        if(!running_)return;
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);p.position=plain(x.body->get_position());p.rotation=plain(x.body->get_rotation());
             auto vel=x.body->get_linear_velocity();
             if(p.kind=="speed_sensor")p.sensor_value=vel.length();
@@ -329,6 +451,7 @@ public:
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
             if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);}
             if(!p.anchored&&p.kind=="propeller")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*std::clamp(p.rpm/120.,-5.,5.)*p.thrust);
+            if(!p.anchored&&model_->state().terrain.mode==4){auto water=msl::app::base_water(model_->state().terrain,p.position.x,p.position.z);if(water.present){double h=p.dimensions.y*p.scale;double submerged=std::clamp((water.height-p.position.y+h*.5)/std::max(.01,h),0.,1.);if(submerged>0){auto vel=x.body->get_linear_velocity();x.body->apply_central_force(Vector3((water.vx-vel.x)*p.mass*.8,p.mass*model_->state().gravity*submerged*1.35-vel.y*p.mass*submerged,(water.vz-vel.z)*p.mass*.8));}}}
             if(!p.anchored&&p.kind=="thruster")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*p.power*p.thrust*p.live_input);
             if(x.display)x.display->set_text(String::num(p.kind=="gauge"?p.pressure:p.sensor_value,2));
             if(p.kind=="lamp"||p.kind=="led"){x.material->set_feature(BaseMaterial3D::FEATURE_EMISSION,p.power>.01);x.material->set_emission(Color(1,.83,.35));}
