@@ -12,7 +12,7 @@
 #include <godot_cpp/classes/concave_polygon_shape3d.hpp>
 #include <godot_cpp/classes/physics_material.hpp>
 #include <godot_cpp/classes/joint3d.hpp>
-#include <godot_cpp/classes/generic6dof_joint3d.hpp>
+#include <godot_cpp/classes/generic6_dof_joint3d.hpp>
 #include <godot_cpp/classes/hinge_joint3d.hpp>
 #include <godot_cpp/classes/pin_joint3d.hpp>
 #include <godot_cpp/classes/slider_joint3d.hpp>
@@ -72,6 +72,9 @@ class MSLWorkshop : public Node3D {
     std::vector<JointRuntime> joints_;
     Camera3D* camera_=nullptr;
     Node3D* terrain_root_=nullptr;
+    MeshInstance3D* dynamic_water_=nullptr;
+    std::vector<msl_vertex> last_water_mesh_;
+    double water_clock_=0;
     std::map<msl::app::SectorKey,StaticBody3D*> terrain_tiles_;
     std::map<msl::app::VoxelKey,StaticBody3D*> mine_tiles_;
     Ref<StandardMaterial3D> terrain_material_,rock_material_,water_material_;
@@ -166,6 +169,8 @@ class MSLWorkshop : public Node3D {
         for(auto* name:{"Oficina plana","Obstáculos","Rampa","Baixa aderência","Vale aberto"})terrain_select_->add_item(name);
         terrain_select_->connect("item_selected",Callable(this,"select_terrain"));
         button(terrain_controls_,"Escavar",27);button(terrain_controls_,"Elevar",28);button(terrain_controls_,"Minerar",29);button(terrain_controls_,"Orbitar / mover",30);button(terrain_controls_,"Junta: eixo",31);button(terrain_controls_,"Limite",32);button(terrain_controls_,"Ruptura",33);button(terrain_controls_,"Desconectar",34);
+        auto* water_row=memnew(HBoxContainer);terrain_controls_->add_child(water_row);
+        button(water_row,"Água",35);button(water_row,"Subsolo",36);button(water_row,"Chuva",37);button(water_row,"Adicionar água",38);
         terrain_controls_->hide();
     }
     void floor_scene(){
@@ -208,7 +213,15 @@ class MSLWorkshop : public Node3D {
         if(auto old=mine_tiles_.find(key);old!=mine_tiles_.end()){terrain_root_->remove_child(old->second);old->second->queue_free();}
         mine_tiles_[key]=tile(msl::app::mine_mesh(model_->state().terrain,key),rock_material_);
     }
+    void refresh_water_mesh(){
+        if(!dynamic_water_)return;
+        auto next=msl::app::dynamic_water_mesh(model_->state().terrain);
+        bool changed=next.size()!=last_water_mesh_.size();
+        if(!changed)for(size_t i=0;i<next.size();++i){auto& a=next[i];auto& b=last_water_mesh_[i];if(a.x!=b.x||a.z!=b.z||std::abs(a.y-b.y)>=.005){changed=true;break;}}
+        if(changed){dynamic_water_->set_mesh(make_mesh(next,water_material_));last_water_mesh_=std::move(next);}
+    }
     void rebuild_terrain(){
+        dynamic_water_=nullptr;last_water_mesh_.clear();water_clock_=0;
         if(terrain_root_){remove_child(terrain_root_);terrain_root_->queue_free();}
         terrain_root_=memnew(Node3D);add_child(terrain_root_);terrain_tiles_.clear();mine_tiles_.clear();
         int mode=model_->state().terrain.mode;
@@ -230,6 +243,7 @@ class MSLWorkshop : public Node3D {
         for(int side:{-1,1})solid(Vector3(40,1.8,4.2*side),Vector3(33,3.6,.8),Color(.46,.46,.43));
         solid(Vector3(40,3.9,0),Vector3(29,.6,8.8),Color(.46,.46,.43));
         auto water=make_mesh(msl::app::base_water_mesh(),water_material_);if(water.is_valid()){auto* visual=memnew(MeshInstance3D);visual->set_mesh(water);terrain_root_->add_child(visual);}
+        dynamic_water_=memnew(MeshInstance3D);terrain_root_->add_child(dynamic_water_);refresh_water_mesh();
     }
     void terrain_tap(Vector2 point){
         auto o=camera_->project_ray_origin(point),dir=camera_->project_ray_normal(point);
@@ -239,6 +253,7 @@ class MSLWorkshop : public Node3D {
         if(hit.is_empty()){message("Nenhuma superfície encontrada.");return;}
         Vector3 p=hit["position"],normal=hit["normal"];
         auto& state=model_->runtime().terrain;
+        if(terrain_tool_==4){double moved=msl::app::add_water(state,p.x+normal.x*.05,p.y+normal.y*.05,p.z+normal.z*.05,4);refresh_water_mesh();message(moved>0?"Água adicionada: "+String::num(moved,2)+" m³":"Local não aceita água.");return;}
         if(terrain_tool_==1||terrain_tool_==2){auto keys=msl::app::sculpt(state,p.x,p.z,4,terrain_tool_==1?-1.:1.);install_tiles(keys);message(keys.empty()?"Área protegida ou sem alteração.":"Terreno atualizado.");return;}
         if(terrain_tool_==3){
             auto c=p-normal*.08;msl::app::VoxelKey key={int(std::floor((c.x-24)/2)),int(std::floor((c.y+8)/2)),int(std::floor((c.z-24)/2))};
@@ -317,7 +332,12 @@ class MSLWorkshop : public Node3D {
         Dictionary root;root["version"]=1;root["gravity"]=model_->state().gravity;root["terrain"]=model_->state().terrain.mode;Dictionary edits,voxels;
         for(auto [k,value]:model_->state().terrain.edits)edits[String::num_int64(k[0])+":"+String::num_int64(k[1])]=value;
         for(auto k:model_->state().terrain.removed)voxels[String::num_int64(k[0])+":"+String::num_int64(k[1])+":"+String::num_int64(k[2])]=true;
-        root["terrain_edits"]=edits;root["voxel_edits"]=voxels;Array parts,links;
+        root["terrain_edits"]=edits;root["voxel_edits"]=voxels;
+        auto& water=model_->state().terrain.water;root["dynamic_water"]=water.enabled;root["underground_water"]=water.underground;root["rain_accumulation"]=water.rain;root["rainfall_mm_min"]=water.rainfall_mm_min;
+        Dictionary flood,cave,mine;for(auto [k,v]:water.surface)flood[String::num_int64(k[0])+":"+String::num_int64(k[1])]=v;
+        for(auto [k,v]:water.cave)cave[String::num_int64(k[0])+":"+String::num_int64(k[1])]=v;
+        for(auto [k,v]:water.mine)mine[String::num_int64(k[0])+":"+String::num_int64(k[1])+":"+String::num_int64(k[2])]=v;
+        root["flood_state"]=flood;root["cave_water_state"]=cave;root["mine_water_state"]=mine;Array parts,links;
         for(auto& p:model_->state().parts){
             Dictionary d;d["id"]=p.id;d["kind"]=gs(p.kind);d["p"]=arr(p.position);d["r"]=arr(p.rotation);d["dimensions"]=arr(p.dimensions);
             d["mass"]=p.mass;d["scale"]=p.scale;d["anchored"]=p.anchored;d["enabled"]=p.enabled;d["rpm"]=p.target_rpm;d["motor_torque"]=p.torque_limit;d["efficiency"]=p.efficiency;d["gear_ratio"]=p.gear_ratio;
@@ -340,7 +360,18 @@ class MSLWorkshop : public Node3D {
         parsed=JSON::parse_string(payload);if(parsed.get_type()!=Variant::DICTIONARY)return "Mundo inválido.";Dictionary d=parsed;
         Variant version=d.get("version",Variant());if(!integer(version)||int(version)!=1||d.get("parts",Variant()).get_type()!=Variant::ARRAY||d.get("links",Variant()).get_type()!=Variant::ARRAY)return "Mundo inválido.";
         Variant mode=d.get("terrain",0);if(!integer(mode))return "Terreno inválido.";next.terrain.mode=int(mode);
-        for(auto* key:{"wide_valley","dynamic_water","underground_water","rain_accumulation"})if(bool(d.get(key,false)))return "Recurso de ambiente ainda não migrado.";
+        if(bool(d.get("wide_valley",false)))return "Vale ampliado ainda não migrado.";
+        auto& water=next.terrain.water;
+        for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"dynamic_water",&water.enabled},{"underground_water",&water.underground},{"rain_accumulation",&water.rain}}){Variant x=d.get(pair.first,*pair.second);if(x.get_type()!=Variant::BOOL)return "Estado de água inválido.";*pair.second=bool(x);}
+        Variant rainfall=d.get("rainfall_mm_min",15.);if(!number(rainfall))return "Chuva inválida.";water.rainfall_mm_min=double(rainfall);
+        for(auto* key:{"flood_state","cave_water_state","mine_water_state"})if(d.has(key)){
+            Variant raw=d[key];if(raw.get_type()!=Variant::DICTIONARY)return "Água inválida.";Dictionary table=raw;if(table.size()>2048)return "Água excede limite.";
+            Array keys=table.keys();bool mine=String(key)=="mine_water_state";for(int i=0;i<keys.size();++i){if(keys[i].get_type()!=Variant::STRING)return "Chave de água inválida.";String k=keys[i];auto fields=k.split(":");if(fields.size()!=(mine?3:2))return "Chave de água inválida.";
+                std::array<int,3> pos{};for(int j=0;j<fields.size();++j){if(!fields[j].is_valid_int()||fields[j].to_int() < -10000||fields[j].to_int()>10000)return "Célula inválida.";pos[j]=int(fields[j].to_int());}
+                Variant value=table[keys[i]];if(!number(value))return "Volume inválido.";
+                if(mine){water.mine[pos]=double(value);if(double(value)>0)water.mine_order.push_back(pos);}else if(String(key)=="cave_water_state")water.cave[{pos[0],pos[1]}]=double(value);else water.surface[{pos[0],pos[1]}]=double(value);
+            }
+        }
         for(auto* key:{"terrain_edits","voxel_edits"})if(d.has(key)){
             Variant raw=d[key];if(raw.get_type()!=Variant::DICTIONARY)return "Edições inválidas.";Dictionary table=raw;if(table.size()>9409)return "Edições excedem limite.";
             Array keys=table.keys();bool voxel=String(key)=="voxel_edits";for(int i=0;i<keys.size();++i){if(keys[i].get_type()!=Variant::STRING)return "Chave inválida.";String k=keys[i];auto fields=k.split(":");if(fields.size()!=(voxel?3:2))return "Chave inválida.";
@@ -349,7 +380,7 @@ class MSLWorkshop : public Node3D {
             }
         }
         // Refuse nonempty advanced state rather than silently stripping it.
-        for(auto* k:{"flood_state","mine_water_state","cave_water_state","scenery_damage","panel","touch_layout"})if(d.has(k)){
+        for(auto* k:{"scenery_damage","panel","touch_layout"})if(d.has(k)){
             Variant x=d[k];if(x.get_type()==Variant::DICTIONARY){Dictionary table=x;if(!table.is_empty())return "Mundo contém recursos ainda não migrados.";}
             else if(x.get_type()==Variant::ARRAY){Array a=x;if(!a.is_empty())return "Mundo contém controles ainda não migrados.";}else return "Estado inválido.";
         }
@@ -480,6 +511,9 @@ class MSLWorkshop : public Node3D {
         int frame=model_->add("block",{0,4,0}),wheel=model_->add("wheel",{1,4,0});build_part(*model_->find(frame));build_part(*model_->find(wheel));auto joint_err=model_->connect(frame,wheel,"hinge");build_joints();
         State joints;err=decode(package(),joints);UtilityFunctions::print("NATIVE APP JOINT DETAIL: ",err);
         check("JOINT",joint_err.empty()&&joints_.size()==1&&err.is_empty()&&joints.links.back().kind=="hinge");clear_joints();
+        auto& water=model_->runtime().terrain;water.water.enabled=true;water.water.underground=true;
+        double added=msl::app::add_water(water,1,0,1,4);bool water_ok=model_->water_step(.1);refresh_water_mesh();State wet;err=decode(package(),wet);UtilityFunctions::print("NATIVE APP WATER DETAIL: ",err);
+        check("WATER",added==4&&water_ok&&err.is_empty()&&std::abs(msl::app::water_volume(wet.terrain)-4)<1e-7&&dynamic_water_&&!last_water_mesh_.empty());
         UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
     }
 protected:
@@ -507,6 +541,11 @@ public:
         if(id>=27&&id<=29){if(model_->state().terrain.mode!=4){message("Selecione o vale aberto.");return;}terrain_tool_=id-26;placing_=linking_=false;pending_tap_=false;message(id==29?"Toque na rocha da mina.":"Toque no terreno para editar.");return;}
         if(id==1||id==2||id==3){terrain_tool_=0;pending_tap_=false;placing_=id==1;linking_=id==3;origin_=linking_?selected_:0;message(placing_?"Toque no chão para criar.":linking_?"Escolha origem e destino.":"Toque em uma peça.");return;}
         if(id==16){has_before_=false;demo();return;}if(id==17){has_before_=false;model_->clear();before_=State{};rebuild();message("Oficina limpa.");return;}if(id==18){save();return;}if(id==19){load();has_before_=false;return;}
+        if(id>=35&&id<=38){auto& s=model_->runtime().terrain;if(s.mode!=4){message("Selecione o vale aberto.");return;}
+            if(id==35){s.water.enabled=!s.water.enabled;terrain_tool_=0;refresh_water_mesh();message(s.water.enabled?"Água dinâmica ativada.":"Água dinâmica desativada (volumes preservados).");}
+            else if(id==36){s.water.underground=!s.water.underground;refresh_water_mesh();message(s.water.underground?"Água subterrânea ativada.":"Água subterrânea desativada.");}
+            else if(id==37){s.water.rain=!s.water.rain;message(s.water.rain?"Acúmulo de chuva ativado (15 mm/min por padrão).":"Acúmulo de chuva desativado.");}
+            else {s.water.enabled=true;terrain_tool_=4;placing_=linking_=false;message("Toque no terreno, caverna ou mina para adicionar 4 m³.");}return;}
         if(id>=31&&id<=34){auto& links=model_->runtime().links;auto it=std::find_if(links.rbegin(),links.rend(),[&](auto& l){return (l.a==selected_||l.b==selected_)&&(id==34||msl::app::physical_joint(l.kind));});if(it==links.rend()){message("Selecione uma peça conectada.");return;}if(id==34){links.erase(std::next(it).base());draw_links();message("Última conexão da peça removida.");}else if(id==31){it->joint.custom=true;it->joint.axis=(it->joint.axis+1)%3;message("Eixo local: "+String::num_int64(it->joint.axis));}else if(id==32){it->joint.limited=!it->joint.limited;message(it->joint.limited?"Limite ativado.":"Limite desativado.");}else{it->joint.breakable=!it->joint.breakable;message(it->joint.breakable?"Ruptura por separação ativada.":"Ruptura desativada.");}return;}
         auto* p=model_->find(selected_);if(!p)return;auto& x=visuals_.at(selected_);
         switch(id){
@@ -536,13 +575,14 @@ public:
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
             if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);}
             if(!p.anchored&&p.kind=="propeller")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*std::clamp(p.rpm/120.,-5.,5.)*p.thrust);
-            if(!p.anchored&&model_->state().terrain.mode==4){auto water=msl::app::base_water(model_->state().terrain,p.position.x,p.position.z);if(water.present){double h=p.dimensions.y*p.scale;double submerged=std::clamp((water.height-p.position.y+h*.5)/std::max(.01,h),0.,1.);if(submerged>0){auto vel=x.body->get_linear_velocity();x.body->apply_central_force(Vector3((water.vx-vel.x)*p.mass*.8,p.mass*model_->state().gravity*submerged*1.35-vel.y*p.mass*submerged,(water.vz-vel.z)*p.mass*.8));}}}
+            if(!p.anchored&&model_->state().terrain.mode==4){auto water=msl::app::sample_water(model_->state().terrain,p.position.x,p.position.y,p.position.z);if(water.present){double h=p.dimensions.y*p.scale;double submerged=std::clamp((water.height-p.position.y+h*.5)/std::max(.01,h),0.,1.);if(submerged>0){auto vel=x.body->get_linear_velocity();x.body->apply_central_force(Vector3((water.vx-vel.x)*p.mass*.8,p.mass*model_->state().gravity*submerged*1.35-vel.y*p.mass*submerged,(water.vz-vel.z)*p.mass*.8));}}}
             if(!p.anchored&&p.kind=="thruster")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*p.power*p.thrust*p.live_input);
             if(x.display)x.display->set_text(String::num(p.kind=="gauge"?p.pressure:p.sensor_value,2));
             if(p.kind=="lamp"||p.kind=="led"){x.material->set_feature(BaseMaterial3D::FEATURE_EMISSION,p.power>.01);x.material->set_emission(Color(1,.83,.35));}
         }
         for(auto& l:model_->state().links)force_link(l);
         check_joint_strain();
+        if(model_->state().terrain.mode==4&&model_->state().terrain.water.enabled){water_clock_+=dt;if(water_clock_>=.1){double elapsed=std::min(water_clock_,1.);water_clock_=0;if(!model_->water_step(elapsed)){toggle();message("Falha no passo de água; simulação pausada.");return;}refresh_water_mesh();}}
     }
     void _process(double dt) override{if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
     void _unhandled_input(const Ref<InputEvent>& event) override{
