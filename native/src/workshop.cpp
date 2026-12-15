@@ -1,4 +1,5 @@
 #include "msl/workshop.hpp"
+#include "msl/part_geometry.hpp"
 #include "workshop_detail.hpp"
 #include <algorithm>
 #include <cmath>
