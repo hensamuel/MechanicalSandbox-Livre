@@ -59,8 +59,8 @@ ProgramResult evaluate(std::string_view program,const std::vector<double>& input
     return {std::clamp(stack[0],-1.,1.),{}};
 }
 Workshop::Workshop(unsigned workers):ctx_(msl_create(workers),msl_destroy){}
-Part* Workshop::find(int id){for(auto& p:state_.parts)if(p.id==id)return &p;return nullptr;}
-const Part* Workshop::find(int id)const{for(auto& p:state_.parts)if(p.id==id)return &p;return nullptr;}
+Part* Workshop::find(int id){return const_cast<Part*>(static_cast<const Workshop*>(this)->find(id));}
+const Part* Workshop::find(int id)const{if(topology_.valid){auto it=topology_.ix.find(id);if(it!=topology_.ix.end()&&it->second<state_.parts.size()&&state_.parts[it->second].id==id)return &state_.parts[it->second];}for(auto& p:state_.parts)if(p.id==id)return &p;return nullptr;}
 int Workshop::add(std::string_view kind,Vec3 position){
     auto s=spec(kind);if(!s||!vec_ok(position)||state_.parts.size()>=max_parts||next_id_>1000000)return 0;
     Part p;p.id=next_id_++;p.kind=kind;p.position=position;p.dimensions=s->size;p.mass=s->mass;

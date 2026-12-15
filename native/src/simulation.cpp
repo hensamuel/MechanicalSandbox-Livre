@@ -27,7 +27,7 @@ bool Workshop::refresh_topology(){
 }
 void Workshop::report_loads(){
     if(!refresh_topology())return;auto& p=state_.parts;
-    std::vector<double> memo(p.size(),-1);
+    auto& memo=scratch_.load_memo;memo.assign(p.size(),-1);
     auto visit=[&](auto&& self,size_t i)->double{
         if(memo[i]>=0)return memo[i];auto& q=p[i];double load=std::clamp(q.measured_load,0.,1.);
         auto& children=topology_.drives[i];double sum=0;for(auto j:children)sum+=self(self,j);
@@ -39,7 +39,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     if(!ctx_||!bounded(dt,0,1))return false;
     for(auto x:channels)if(!bounded(x,-1,1))return false;
     std::array<double,8> effective;for(size_t i=0;i<effective.size();++i)effective[i]=channel_output(state_.panel[i],channels[i]);
-    auto& p=state_.parts;size_t n=p.size();
+    auto& p=state_.parts;size_t n=p.size();step_participants_=0;auto& scratch=scratch_;
     if(!refresh_topology())return false;
     auto& ix=topology_.ix;auto& wires=topology_.wires;auto& inputs=topology_.inputs;
     auto& pos=topology_.pos;auto& neg=topology_.neg;auto& hose=topology_.hose;auto& actuator=topology_.actuator;
@@ -52,11 +52,11 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             q.control=q.kind=="button"?(a>.5?q.control_max:q.control_rest):q.control_return?(a>=0?std::lerp(q.control_rest,q.control_max,a):std::lerp(q.control_rest,q.control_min,-a)):q.control_min+(q.control_max-q.control_min)*(a+1)*.5;
         }
     }
-    std::vector<double> memo(n);std::vector<uint8_t> mark(n,0);
+    auto& memo=scratch.memo;memo.resize(n);auto& mark=scratch.mark;mark.assign(n,0);scratch.signal_values.resize(n);
     std::function<double(size_t)> logic=[&](size_t i)->double{
         if(mark[i]==2)return memo[i];if(mark[i]==1)return 0;mark[i]=1;
         auto& q=p[i];auto k=std::string_view(q.kind);double value=q.signal;
-        std::vector<double> in;in.reserve(inputs[i].size());for(auto j:inputs[i])in.push_back(logic(j));
+        auto& in=scratch.signal_values[i];in.clear();in.reserve(inputs[i].size());for(auto j:inputs[i])in.push_back(logic(j));
         double first=in.empty()?0:in[0];
         if(k=="battery")value=q.charge/q.capacity;
         else if(k=="switch")value=q.enabled?1:0;
@@ -88,7 +88,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // The directional wire path is re-evaluated after every fuse/charge change.
-    std::function<bool(size_t,std::vector<size_t>&,std::vector<bool>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<bool>& seen){
+    std::function<bool(size_t,std::vector<size_t>&,std::vector<uint8_t>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<uint8_t>& seen){
         auto& q=p[i];if(seen[i])return false;seen[i]=true;
         if(!q.enabled||(q.kind=="relay"&&q.signal_in<.5))return false;
         if((q.kind=="battery"&&q.charge>0)||(q.kind=="generator"&&std::abs(q.rpm)>10)){route.push_back(i);return true;}
@@ -97,31 +97,28 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     };
     // Resolve all branches before changing a fuse or a source. A fuse that
     // trips invalidates every downstream load in the same tick, independent of order.
-    struct WireLoad {size_t dest,source;std::vector<size_t> route;double volts,amps,load_voltage;};
-    std::vector<WireLoad> loads;
-    std::vector<double> branch_current(n),demand_joules(n);
+    auto& loads=scratch.loads;size_t used=0;auto& branch_current=scratch.branch_current;branch_current.assign(n,0);auto& demand_joules=scratch.demand_joules;demand_joules.assign(n,0);
     for(size_t i=0;i<n;++i)if(load(p[i].kind)&&p[i].enabled&&!wires[i].empty()){
-        std::vector<size_t> route;std::vector<bool> seen(n,false);if(!path(i,route,seen))continue;
+        auto& route=scratch.route;route.clear();auto& seen=scratch.seen;seen.assign(n,0);if(!path(i,route,seen))continue;
         auto& q=p[i];auto& src=p[route.front()];double volts=src.kind=="battery"?src.voltage:std::clamp(std::abs(src.rpm)*src.voltage/120.,0.,48.);
         double source_voltage=volts;double r=0;for(auto j:route){if(p[j].kind=="resistor")r+=p[j].resistance;if(p[j].kind=="diode")volts=std::max(0.,volts-.7);}
         double amps=volts/(q.resistance+r)*(q.kind=="lamp"?1.:std::abs(command(q)));
         for(auto j:route)branch_current[j]+=amps;
-        loads.push_back({i,route.front(),std::move(route),source_voltage,amps,volts*q.resistance/(q.resistance+r)});
+        if(used==loads.size())loads.emplace_back();auto& item=loads[used++];item.dest=i;item.source=route.front();item.route.assign(route.begin(),route.end());item.volts=source_voltage;item.amps=amps;item.load_voltage=volts*q.resistance/(q.resistance+r);
     }
     for(size_t i=0;i<n;++i)if(p[i].kind=="fuse"&&branch_current[i]>p[i].current_limit)p[i].enabled=false;
     auto live=[&](const WireLoad& l){return std::all_of(l.route.begin(),l.route.end(),[&](size_t i){return p[i].enabled;});};
-    for(auto& l:loads)if(live(l))demand_joules[l.source]+=l.volts*l.amps*dt;
-    std::vector<double> source_scale(n,1.);
+    for(size_t i=0;i<used;++i){auto& l=loads[i];if(live(l))demand_joules[l.source]+=l.volts*l.amps*dt;}
+    auto& source_scale=scratch.source_scale;source_scale.assign(n,1.);
     for(size_t i=0;i<n;++i)if(p[i].kind=="battery"&&demand_joules[i]>p[i].charge&&demand_joules[i]>0)source_scale[i]=std::sqrt(p[i].charge/demand_joules[i]);
-    for(auto& l:loads)if(live(l)){
+    for(size_t index=0;index<used;++index){auto& l=loads[index];if(!live(l))continue;
         auto& q=p[l.dest];auto& src=p[l.source];double scale=source_scale[l.source],amps=l.amps*scale;
         for(auto j:l.route)p[j].amps+=amps;
         src.measured_voltage=l.volts*scale;q.measured_voltage=l.load_voltage*scale;q.power=std::clamp(q.measured_voltage/12.,0.,4.);
         if(q.kind=="led")q.power*=std::clamp(command(q),0.,1.);
         if(src.kind=="battery")src.charge=std::max(0.,src.charge-l.volts*l.amps*dt*scale*scale);
     }
-    std::vector<int> nodes(n,-2),ends;std::vector<size_t> elements,non_ground;
-    std::vector<double> initial,models,out;
+    auto& nodes=scratch.nodes;nodes.assign(n,-2);auto& ends=scratch.ends;ends.clear();auto& elements=scratch.elements;elements.clear();auto& non_ground=scratch.non_ground;non_ground.clear();auto& initial=scratch.initial;initial.clear();auto& models=scratch.models;models.clear();auto& out=scratch.out;
     for(size_t i=0;i<n;++i)if(pos[i]>=0&&neg[i]>=0){
         for(int j:{pos[i],neg[i]})if(nodes[j]==-2){
             if(p[j].kind=="ground")nodes[j]=-1;
@@ -148,7 +145,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         out.resize(initial.size()+2*elements.size());
         for(size_t pass=0;pass<=elements.size()+13;++pass){
             if(msl_circuit_step(ctx_.get(),initial.data(),initial.size(),ends.data(),models.data(),elements.size(),out.data(),out.size())!=MSL_OK)return false;
-            bool tripped=false;
+            step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));bool tripped=false;
             for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(q.kind!="fuse"||!q.enabled)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]);
                 double amps=std::abs(out[initial.size()+2*i]*(voltage-out[initial.size()+2*i+1]));if(amps>q.current_limit){q.enabled=false;models[i*5]=models[i*5+2]=1e-8;tripped=true;}}
             // Restrict source EMF when the remaining stored joules cannot supply
@@ -171,7 +168,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             else if(load(q.kind)&&q.enabled)q.power=q.kind=="led"?std::clamp(std::max(0.,current)*q.resistance/10.,0.,1.):(q.amps>1e-5?std::clamp(std::abs(v)/12.,0.,4.):0.);
         }
     }
-    std::vector<int> fids(n,-1),fi;std::vector<size_t> fp;std::vector<double> fv,fo;
+    auto& fids=scratch.fids;fids.assign(n,-1);auto& fi=scratch.fi;fi.clear();auto& fp=scratch.fp;fp.clear();auto& fv=scratch.fv;fv.clear();auto& fo=scratch.fo;
     for(size_t i=0;i<n;++i)if(fluid_kind(p[i].kind)>=0){fids[i]=int(fp.size());fp.push_back(i);}
     for(auto i:fp){
         auto& q=p[i];int flags=q.enabled?1:0;
@@ -181,7 +178,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     }
     if(!fp.empty()){
         fo.resize(fp.size()*3);if(msl_fluid_step(ctx_.get(),fi.data(),fv.data(),fp.size(),dt,fo.data(),fo.size())!=MSL_OK)return false;
-        if(state_.conserve_fluid)account_fluid(p,hose,fp,fids,fo,dt);
+        step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));if(state_.conserve_fluid)account_fluid(p,hose,fp,fids,fo,dt);
         for(size_t i=0;i<fp.size();++i){auto& q=p[fp[i]];q.pressure=fo[i*3];q.fluid_volume=fo[i*3+1];q.extension=fo[i*3+2];}
     }
     mechanical_.assign(n,msl_mech_node{});mechanical_out_.resize(n);
@@ -213,7 +210,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     }
     for(auto& m:mechanical_)m.branches=std::max(1u,m.branches);
     if(msl_mechanical_step(ctx_.get(),mechanical_.data(),n,mechanical_out_.data(),n)!=MSL_OK)return false;
-    for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
+    step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
     for(auto& q:p){if(q.kind=="rack")q.mechanism_position=std::clamp(q.mechanism_position+q.rpm/60*dt*q.tooth_pitch*q.teeth,-q.linear_travel,q.linear_travel);else if(q.kind=="crank")q.mechanism_position=std::sin(q.phase)*q.crank_radius;else if(q.kind=="piston")q.mechanism_position=std::clamp(q.live_input*q.power,-1.,1.)*q.stroke;}
     for(auto& l:state_.links)if(l.kind=="winch_cable"){auto& q=p[ix.at(l.a)];if(l.runtime_length<=0)l.runtime_length=l.length;/* Reeling occurs against measured span length in the physics adapter. */}
     for(size_t i=0;i<n;++i)if(one(p[i].kind,{"display","meter","voltmeter","torque_meter"})&&!inputs[i].empty()){

@@ -1,4 +1,5 @@
 #include "msl/workshop.hpp"
+#include <algorithm>
 #include "msl/part_geometry.hpp"
 #include "msl/cable_geometry.hpp"
 #include <cmath>

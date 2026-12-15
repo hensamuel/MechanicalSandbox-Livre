@@ -100,9 +100,19 @@ class Workshop {
         std::vector<int> pos,neg,hose,actuator;
     } topology_;
     uint64_t topology_rebuilds_=0;
+    struct WireLoad {size_t dest,source;std::vector<size_t> route;double volts=0,amps=0,load_voltage=0;};
+    struct Scratch {
+        std::vector<double> load_memo,memo,branch_current,demand_joules,source_scale,initial,models,out,fv,fo;
+        std::vector<uint8_t> mark,seen;
+        std::vector<std::vector<double>> signal_values;
+        std::vector<size_t> route,elements,non_ground,fp;
+        std::vector<WireLoad> loads;
+        std::vector<int> nodes,ends,fids,fi;
+    } scratch_;
+    unsigned step_participants_=0;
     bool refresh_topology();
 public:
-    static constexpr size_t max_parts=180,max_links=4096;
+    static constexpr size_t max_parts=250,max_links=4096;
     explicit Workshop(unsigned workers=1);
     Workshop(const Workshop&)=delete;
     Workshop& operator=(const Workshop&)=delete;
@@ -132,5 +142,6 @@ public:
     uint64_t topology_rebuilds()const{return topology_rebuilds_;}
     void report_loads();
     unsigned participants() const{return msl_last_participants(ctx_.get());}
+    unsigned step_participants() const{return step_participants_;}
 };
 }

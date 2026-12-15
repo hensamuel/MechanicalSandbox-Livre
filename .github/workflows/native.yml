@@ -23,6 +23,7 @@ jobs:
           set -o pipefail
           ./build-native/msl_bench | tee benchmark.csv
           ./build-native/msl_sim_bench | tee simulation-benchmark.csv
+          ./build-native/msl_workshop_bench | tee workshop-benchmark.csv
       - name: Comparar com GDScript real
         if: runner.os == 'Linux'
         run: |
@@ -38,6 +39,7 @@ jobs:
           path: |
             benchmark.csv
             simulation-benchmark.csv
+            workshop-benchmark.csv
             native-reference.json
   sanitizers:
     runs-on: ubuntu-24.04
