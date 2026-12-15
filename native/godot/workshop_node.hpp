@@ -289,7 +289,7 @@ class MSLWorkshop : public Node3D {
     }
     void sync_scenery(msl::app::SectorKey key){
         auto& old=scenery_[key];for(auto* body:old){terrain_root_->remove_child(body);body->queue_free();}old.clear();
-        auto& state=model_->state().terrain;std::mt19937 rng(uint32_t(state.seed)^uint32_t(key[0]*73856093)^uint32_t(key[1]*19349663));std::uniform_real_distribution<double> dist(2,22),scale(.7,1.4);
+        auto& state=model_->state().terrain;std::mt19937 rng(uint32_t(state.seed)^(uint32_t(key[0])*73856093u)^(uint32_t(key[1])*19349663u));std::uniform_real_distribution<double> dist(2,22),scale(.7,1.4);
         for(int i=0;i<3;++i){double x=key[0]+dist(rng),z=key[1]+dist(rng),s=scale(rng);std::string id=std::to_string(key[0])+":"+std::to_string(key[1])+":"+std::to_string(i);
             if((std::abs(x)<12&&std::abs(z)<12)||(x>=16&&x<=64&&std::abs(z)<10)||(x>=22&&x<=50&&z>=22&&z<=50)||msl::app::base_water(state,x,z).present||std::abs(x+27-std::sin(z*.055)*8)<11)continue;
             auto damage=state.scenery_damage.find(id);if(damage!=state.scenery_damage.end()&&damage->second>=1)continue;bool tree=i!=0;Vector3 size=tree?Vector3(.48,3,.48)*s:Vector3(1.7,1.1,1.4)*s;
@@ -540,7 +540,7 @@ class MSLWorkshop : public Node3D {
         String error=gs(Model::validate(next));if(error.is_empty())output=std::move(next);return error;
     }
     bool write_atomic(const String& path,const String& raw){
-        String temp=path+".tmp",backup=path+".bak";Ref<FileAccess> file=FileAccess::open(temp,FileAccess::WRITE);if(file.is_null())return false;file->store_string(raw);file->flush();bool ok=file->get_error()==OK;file->close();if(!ok)return false;
+        String temp=path+String(".tmp"),backup=path+String(".bak");Ref<FileAccess> file=FileAccess::open(temp,FileAccess::WRITE);if(file.is_null())return false;file->store_string(raw);file->flush();bool ok=file->get_error()==OK;file->close();if(!ok)return false;
         if(FileAccess::file_exists(path)){if(FileAccess::file_exists(backup))DirAccess::remove_absolute(backup);if(DirAccess::rename_absolute(path,backup)!=OK)return false;}
         if(DirAccess::rename_absolute(temp,path)!=OK){if(FileAccess::file_exists(backup))DirAccess::rename_absolute(backup,path);return false;}return true;
     }
@@ -745,6 +745,8 @@ class MSLWorkshop : public Node3D {
         check("WATER",added==4&&water_ok&&err.is_empty()&&std::abs(msl::app::water_volume(wet.terrain)-4)<1e-7&&dynamic_water_&&!last_water_mesh_.empty());
         model_->clear();rebuild();for(auto& spec:msl::app::catalog()){int id=model_->add(spec.kind,{double(model_->state().parts.size()%10)*2,2,0});build_part(*model_->find(id));}
         check("CATALOG",visuals_.size()==85);State complete;err=decode(package(),complete);check("CATALOG SAVE",err.is_empty()&&complete.parts.size()==85);
+        model_->clear();auto& wide=model_->runtime().terrain;wide.mode=4;wide.wide=true;rebuild();State larger;err=decode(package(),larger);check("WIDE",err.is_empty()&&larger.terrain.wide&&terrain_tiles_.size()>0&&terrain_tiles_.size()<256);
+        check("ASSEMBLY",model_->insert_assembly(complete,{0,0,1},group_).empty()&&group_.size()==85);
         UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
     }
 protected:
@@ -838,7 +840,7 @@ public:
     void _process(double dt) override{environment_tick(dt);if(camera_part_&&visuals_.contains(camera_part_)){auto* p=model_->find(camera_part_);auto* b=visuals_.at(camera_part_).body;auto axis=-b->get_global_basis().get_column(2).normalized();camera_->set_fov(p->camera_fov);auto point=b->get_global_position()+axis*p->dimensions.z*.6;camera_->set_global_position(point);camera_->look_at(point+axis.rotated(b->get_global_basis().get_column(0).normalized(),p->camera_tilt*.01745329252),b->get_global_basis().get_column(1).normalized());}if(!running_){recovery_clock_+=dt;if(recovery_clock_>=25){recovery_clock_=0;recovery_write();}}if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
     void _notification(int what){if(what==NOTIFICATION_APPLICATION_FOCUS_OUT||what==NOTIFICATION_APPLICATION_PAUSED){touch_=-1;drag_=false;pending_tap_=false;recovery_write();}}
     void _unhandled_input(const Ref<InputEvent>& event) override{
-        if(!model_||(library_&&library_->is_visible())||(property_dialog_&&property_dialog_->is_visible()))return;
+        if(!model_||(library_&&library_->is_visible())||(property_dialog_&&property_dialog_->is_visible())){touch_=-1;drag_=false;return;}
         Ref<InputEventScreenTouch> t=event;if(t.is_valid()){
             if(t->is_pressed()&&touch_<0){touch_=t->get_index();pointer_=t->get_position();moved_=false;}
             else if(!t->is_pressed()&&touch_==t->get_index()){if(!moved_)tap(t->get_position());touch_=-1;}return;
