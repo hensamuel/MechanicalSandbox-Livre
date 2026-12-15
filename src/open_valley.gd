@@ -534,7 +534,14 @@ func set_flood_enabled(value: bool) -> void:
 		flood.refresh_cells(self)
 		flood.rebuild_visual(self)
 
+var surface_step_usec := 0
+var mine_step_usec := 0
+var cave_step_usec := 0
+
 func water_step(delta: float,rain_depth: float = 0.0) -> void:
+	surface_step_usec = 0
+	mine_step_usec = 0
+	cave_step_usec = 0
 	last_rain_added = 0.0
 	if flood_enabled:
 		if rain_depth>0:
@@ -542,12 +549,18 @@ func water_step(delta: float,rain_depth: float = 0.0) -> void:
 			if underground_enabled:
 				last_rain_added += mine_water.rain(rain_depth)
 				last_rain_added += cave_water.rain(rain_depth)
+		var started := Time.get_ticks_usec()
 		flood.step(self,delta)
+		surface_step_usec = Time.get_ticks_usec()-started
 		if underground_enabled:
 			var adapter = native_terrain if native_terrain_enabled else null
 			var workers := TerrainBatch.worker_count(worker_mode,OS.get_processor_count(),OS.has_feature("mobile"))
+			started = Time.get_ticks_usec()
 			mine_water.step(delta,adapter,workers)
+			mine_step_usec = Time.get_ticks_usec()-started
+			started = Time.get_ticks_usec()
 			cave_water.step(delta,adapter,workers)
+			cave_step_usec = Time.get_ticks_usec()-started
 
 func register_prop(id: String,x: float,z: float,scale_value: float,tree: bool) -> void:
 	scenery_specs[id] = {"x":x,"z":z,"scale":scale_value,"tree":tree,

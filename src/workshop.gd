@@ -169,6 +169,10 @@ var benchmark_elapsed := 0.0
 var benchmark_frames: Array[float] = []
 var benchmark_physics := 0.0
 var benchmark_ticks := 0
+var benchmark_solver_total := [0,0,0,0,0,0]
+var benchmark_solver_count := [0,0,0,0,0,0]
+var benchmark_solver_native := [0,0,0,0,0,0]
+const BENCHMARK_SOLVERS = ["transmissao","circuitos","fluidos","agua_superficial","mina","caverna"]
 var benchmark_report := {}
 var benchmark_context := {}
 var last_physics_usec := 0
@@ -873,6 +877,10 @@ func _physics_process(delta: float) -> void:
 		network.native_enabled = terrain_native
 		network.native_workers = TerrainBatch.worker_count(cpu_profile,OS.get_processor_count(),OS.has_feature("mobile"))
 		network.solve(parts,running,delta,channels)
+		if benchmark_active and running:
+			record_solver_benchmark(0,network.mechanical_usec,network.mechanical_backend)
+			record_solver_benchmark(1,network.circuit_usec,network.circuit_backend)
+			record_solver_benchmark(2,network.fluid_usec,network.fluid_backend)
 		paused_network_timer = 0
 	if running:
 		variable_cables.tick(parts,delta,world_gravity)
@@ -884,6 +892,11 @@ func _physics_process(delta: float) -> void:
 				update_water_pumps(water_tick)
 			var rain_depth := rainfall_mm_min/60000.0*water_tick if rain_accumulation and weather.mode==2 else 0.0
 			valley.water_step(water_tick,rain_depth)
+			if benchmark_active and dynamic_water:
+				record_solver_benchmark(3,valley.surface_step_usec,valley.flood.last_backend)
+				if underground_water:
+					record_solver_benchmark(4,valley.mine_step_usec,valley.mine_water.last_backend)
+					record_solver_benchmark(5,valley.cave_step_usec,valley.cave_water.last_backend)
 			if dynamic_water:
 				recovery_dirty = true
 			water_tick = 0
@@ -2757,18 +2770,18 @@ func refresh_diagnostics() -> void:
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 		if dynamic_water:
 			lines.append("Água em escavações: %.1f m³ | Células: %d/2048" % [valley.flood.volume(),valley.flood.cells.size()])
-			lines.append("Água superficial: %s | participantes: %d" % [valley.flood.last_backend,valley.flood.native_participants])
+			lines.append("Água superficial: %s | %d workers | %.3f ms" % [valley.flood.last_backend,valley.flood.native_participants,valley.surface_step_usec/1000.0])
 			if underground_water:
 				lines.append("Água na mina: %.2f m³ | Células molhadas: %d" % [valley.mine_water.volume(),valley.mine_water.water.size()])
 				lines.append("Água na caverna: %.2f m³ | Células molhadas: %d/88" % [valley.cave_water.volume(),valley.cave_water.water.size()])
-				lines.append("Subterrâneo: mina %s | caverna %s" % [valley.mine_water.last_backend,valley.cave_water.last_backend])
+				lines.append("Subterrâneo: mina %s %.3f ms | caverna %s %.3f ms" % [valley.mine_water.last_backend,valley.mine_step_usec/1000.0,valley.cave_water.last_backend,valley.cave_step_usec/1000.0])
 			if rain_accumulation:
 				lines.append("Chuva: %.1f mm/min | entrada no último passo: %.2f L" % [rainfall_mm_min,valley.last_rain_added*1000])
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
-	lines.append("Transmissão: %s | participantes: %d" % [network.mechanical_backend,network.mechanical_participants])
-	lines.append("Circuitos: %s | participantes: %d" % [network.circuit_backend,network.circuit_participants])
-	lines.append("Fluidos: %s | participantes: %d" % [network.fluid_backend,network.fluid_participants])
+	lines.append("Transmissão: %s | %d workers | %.3f ms" % [network.mechanical_backend,network.mechanical_participants,network.mechanical_usec/1000.0])
+	lines.append("Circuitos: %s | %d workers | %.3f ms" % [network.circuit_backend,network.circuit_participants,network.circuit_usec/1000.0])
+	lines.append("Fluidos: %s | %d workers | %.3f ms" % [network.fluid_backend,network.fluid_participants,network.fluid_usec/1000.0])
 	lines.append("Reconstruções de topologia: GDScript %d | C++ %d" % [network.topology_rebuilds,network.native_solver.topology_rebuilds()])
 	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
@@ -3921,6 +3934,12 @@ func benchmark_demo() -> void:
 	update_camera()
 	message("100 blocos livres. Simule e inicie o benchmark em Ajustes.")
 
+func record_solver_benchmark(index: int,usec: int,backend: String) -> void:
+	benchmark_solver_total[index] += usec
+	benchmark_solver_count[index] += 1
+	if backend=="C++":
+		benchmark_solver_native[index] += 1
+
 func start_benchmark() -> void:
 	if not running:
 		message("Inicie a simulação antes do benchmark.")
@@ -3932,6 +3951,9 @@ func start_benchmark() -> void:
 	benchmark_elapsed = 0
 	benchmark_physics = 0
 	benchmark_ticks = 0
+	benchmark_solver_total.fill(0)
+	benchmark_solver_count.fill(0)
+	benchmark_solver_native.fill(0)
 	benchmark_context = {"versao":str(ProjectSettings.get_setting("application/config/version")),
 		"plataforma":OS.get_name(),"processadores_logicos":OS.get_processor_count(),
 		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"lod_terreno":terrain_lod,"terreno_nativo":terrain_native,"extensao_nativa":ClassDB.class_exists("MSLTerrain"),"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
@@ -3953,6 +3975,12 @@ func finish_benchmark() -> void:
 		"quadro_max_ms":sorted.back(),"scripts_fisicos_ms":benchmark_physics/maxi(1,benchmark_ticks)/1000.0,
 		"memoria_estatica_mib":Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0,
 		"setores":valley.sector_count if is_instance_valid(valley) else 0},true)
+	var solver_report := {}
+	for i in BENCHMARK_SOLVERS.size():
+		solver_report[BENCHMARK_SOLVERS[i]] = {"passos":benchmark_solver_count[i],
+			"passos_cpp":benchmark_solver_native[i],
+			"media_ms":float(benchmark_solver_total[i])/maxi(1,benchmark_solver_count[i])/1000.0}
+	benchmark_report["solvers"] = solver_report
 	message("Benchmark concluído. Veja Ajustes → Último benchmark.")
 
 func open_benchmark_report() -> void:

@@ -13,6 +13,10 @@ func check(condition: bool, description: String) -> bool:
 func run() -> void:
 	var world = Workshop.new()
 	root.add_child(world)
+	if "--fallback" in OS.get_cmdline_user_args():
+		world.terrain_native = false
+		if is_instance_valid(world.valley):
+			world.valley.native_terrain_enabled = false
 	await process_frame
 	world.demo()
 	world.toggle_run()

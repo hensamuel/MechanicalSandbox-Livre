@@ -22,6 +22,9 @@ var circuit_backend := "GDScript"
 var fluid_backend := "GDScript"
 var circuit_participants := 0
 var fluid_participants := 0
+var mechanical_usec := 0
+var circuit_usec := 0
+var fluid_usec := 0
 var native_ids: Array = []
 var native_index := {}
 var native_indices := PackedInt32Array()
@@ -339,6 +342,9 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	fluid_backend = "GDScript"
 	circuit_participants = 0
 	fluid_participants = 0
+	mechanical_usec = 0
+	circuit_usec = 0
+	fluid_usec = 0
 	var graph := topology()
 	var terminals: Dictionary = graph.terminals
 	var incoming: Dictionary = graph.incoming
@@ -433,15 +439,21 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 	if not running:
 		return
 	var adapter = native_solver if native_enabled else null
+	var started := Time.get_ticks_usec()
 	if Circuit.solve(parts,terminals,delta,powered,adapter,native_workers):
 		circuit_backend = "C++"
 		circuit_participants = native_solver.participants
+	circuit_usec = Time.get_ticks_usec()-started
+	started = Time.get_ticks_usec()
 	if Fluids.solve(parts,links,delta,running,adapter,native_workers):
 		fluid_backend = "C++"
 		fluid_participants = native_solver.participants
+	fluid_usec = Time.get_ticks_usec()-started
 	for part in parts.values():
 		part.delivered_torque = 0.0
+	started = Time.get_ticks_usec()
 	solve_mechanical(parts,graph,powered)
+	mechanical_usec = Time.get_ticks_usec()-started
 	for part in parts.values():
 		if part.kind in ["rack","crank"]:
 			part.mechanism_phase = fposmod(part.mechanism_phase+part.rpm*TAU/60.0*delta,TAU)

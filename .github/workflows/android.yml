@@ -66,6 +66,9 @@ jobs:
           if grep -E 'SCRIPT ERROR|Parse Error|TEST FAILURE' /tmp/tests.log; then exit 1; fi
           grep -q 'TEST RESULT: PASS' /tmp/tests.log
           if [ "$GITHUB_REF_NAME" = native-core ]; then
+            timeout 60 godot --headless --path . --script tests/smoke.gd -- --fallback 2>&1 | tee /tmp/fallback.log
+            if grep -E 'SCRIPT ERROR|Parse Error|TEST FAILURE' /tmp/fallback.log; then exit 1; fi
+            grep -q 'TEST RESULT: PASS' /tmp/fallback.log
             timeout 90 godot --headless --path . --script native/tests/bridge_test.gd 2>&1 | tee /tmp/bridge.log
             if grep -E 'SCRIPT ERROR|Parse Error|BRIDGE FAIL' /tmp/bridge.log; then exit 1; fi
             grep -q 'BRIDGE RESULT: PASS' /tmp/bridge.log
@@ -145,4 +148,5 @@ jobs:
             /tmp/smoke.log
             /tmp/tests.log
             /tmp/bridge.log
+            /tmp/fallback.log
           if-no-files-found: ignore
