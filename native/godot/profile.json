@@ -76,6 +76,8 @@
     "Image",
     "ImageTexture",
     "Shader",
-    "ShaderMaterial"
+    "ShaderMaterial",
+    "InputEventKey",
+    "ProgressBar"
   ]
 }
