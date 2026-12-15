@@ -3,7 +3,7 @@
 by HS_Artist • 2.11.0-dev • distribuição de teste, não versão estável
 
 ## Instalação
-- Usar APK arm64 da execução aprovada da branch dev. O APK debug pode ter assinatura diferente entre runners; antes de desinstalar, exportar mundos/montagens em .msl e copiar para fora do diretório privado do app. Não apagar dados para resolver atualização sem backup.
+- Usar APK arm64 da execução aprovada da branch dev. Conferir compilacao.txt, SHA256SUMS.txt e assinatura.txt. Sem os secrets descritos em ASSINATURA_TESTE.md, o APK debug pode ter assinatura diferente entre runners; antes de desinstalar, exportar mundos/montagens em .msl e copiar para fora do diretório privado do app. Não apagar dados para resolver atualização sem backup.
 - Anotar modelo, SoC, RAM, versão do Android, espaço livre e perfil gráfico/CPU. Não coletar identificadores pessoais.
 - Testar primeira abertura, modo paisagem, navegação por gestos, recorte/câmera, teclado virtual, retorno do segundo plano e bloqueio de tela. Sem internet deve funcionar.
 

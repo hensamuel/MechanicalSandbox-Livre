@@ -124,3 +124,5 @@ Validação semântica prévia, restauração sem perda silenciosa, recuperaçã
 
 ## Avanço 2.11.0-dev
 Chuva com acúmulo opcional, reservatório finito da caverna, drenagem por bombas entre os três meios e exemplo. Pendentes: escoamento natural pelas entradas, pressão ascendente, infiltração/erosão, estabilidade em aparelhos e assinatura de distribuição.
+
+Infraestrutura de distribuição privada: assinatura de teste persistente opcional, checksums e metadados do APK, logs de validação. Chave ainda depende de configuração privada pelo proprietário.

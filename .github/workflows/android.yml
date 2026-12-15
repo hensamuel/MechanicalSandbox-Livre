@@ -55,16 +55,60 @@ jobs:
           test -f "$HOME/.android/debug.keystore" || keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$JAVA_HOME" "$ANDROID_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
       - name: Exportar APK
+        env:
+          ANDROID_TEST_KEYSTORE_B64: ${{ secrets.ANDROID_TEST_KEYSTORE_B64 }}
+          ANDROID_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
+          ANDROID_TEST_KEY_ALIAS: ${{ secrets.ANDROID_TEST_KEY_ALIAS }}
         run: |
-          set -euxo pipefail
+          set -euo pipefail
+          umask 077
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
           export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
-          godot --headless --verbose --path . --export-debug Android build/MechanicalSandbox-Livre.apk
+          signing="debug-efemera"
+          keyfile="$RUNNER_TEMP/msl-test-signing.p12"
+          trap 'rm -f "$keyfile"' EXIT
+          if [ -n "$ANDROID_TEST_KEYSTORE_B64$ANDROID_TEST_KEYSTORE_PASSWORD$ANDROID_TEST_KEY_ALIAS" ]; then
+            if [ -z "$ANDROID_TEST_KEYSTORE_B64" ] || [ -z "$ANDROID_TEST_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_TEST_KEY_ALIAS" ]; then
+              echo "::error::Configure os três secrets de assinatura de teste ou remova todos."
+              exit 1
+            fi
+            printf '%s' "$ANDROID_TEST_KEYSTORE_B64" | base64 --decode > "$keyfile"
+            keytool -list -keystore "$keyfile" -storepass:env ANDROID_TEST_KEYSTORE_PASSWORD -alias "$ANDROID_TEST_KEY_ALIAS" >/dev/null
+            export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$keyfile"
+            export GODOT_ANDROID_KEYSTORE_DEBUG_USER="$ANDROID_TEST_KEY_ALIAS"
+            export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="$ANDROID_TEST_KEYSTORE_PASSWORD"
+            signing="teste-persistente"
+          else
+            echo "::warning::Assinatura debug efêmera: atualizações podem exigir exportar mundos e reinstalar."
+          fi
+          godot --headless --path . --export-debug Android build/MechanicalSandbox-Livre.apk
           test -s build/MechanicalSandbox-Livre.apk
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/MechanicalSandbox-Livre.apk
+          signer="$ANDROID_HOME/build-tools/36.1.0/apksigner"
+          "$signer" verify --verbose --print-certs build/MechanicalSandbox-Livre.apk > build/assinatura.txt
+          cat build/assinatura.txt
+          (cd build && sha256sum MechanicalSandbox-Livre.apk > SHA256SUMS.txt)
+          {
+            printf 'versao=2.11.0-dev\ncommit=%s\nrun=%s\nassinatura=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$signing"
+            printf 'godot='
+            godot --version
+            printf 'arquitetura=arm64-v8a\ncanal=desenvolvimento\n'
+          } > build/compilacao.txt
       - uses: actions/upload-artifact@v4
         with:
           name: MechanicalSandbox-Livre-2.11.0-dev-arm64
-          path: build/MechanicalSandbox-Livre.apk
+          path: |
+            build/MechanicalSandbox-Livre.apk
+            build/SHA256SUMS.txt
+            build/assinatura.txt
+            build/compilacao.txt
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostico-validacao-${{ github.run_number }}
+          path: |
+            /tmp/import.log
+            /tmp/smoke.log
+            /tmp/tests.log
+          if-no-files-found: ignore
