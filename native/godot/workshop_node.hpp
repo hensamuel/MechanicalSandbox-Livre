@@ -10,6 +10,11 @@
 #include <godot_cpp/classes/cylinder_shape3d.hpp>
 #include <godot_cpp/classes/capsule_shape3d.hpp>
 #include <godot_cpp/classes/capsule_mesh.hpp>
+#include <godot_cpp/classes/physics_direct_body_state3d.hpp>
+#include <godot_cpp/classes/cpu_particles3d.hpp>
+#include <godot_cpp/classes/character_body3d.hpp>
+#include <godot_cpp/classes/omni_light3d.hpp>
+#include <godot_cpp/classes/input.hpp>
 #include <godot_cpp/classes/box_mesh.hpp>
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/concave_polygon_shape3d.hpp>
@@ -68,13 +73,27 @@
 #include <string>
 
 namespace godot {
+class MSLImpactBody: public RigidBody3D {
+    GDCLASS(MSLImpactBody,RigidBody3D)
+protected:
+    static void _bind_methods(){}
+public:
+    double impact=0,cooldown=0;
+    String scenery_id;
+    void _integrate_forces(PhysicsDirectBodyState3D* state) override{
+        if(!state)return;cooldown=std::max(0.,cooldown-double(state->get_step()));if(cooldown>0)return;
+        double peak=0;String scenery;
+        for(int i=0;i<state->get_contact_count();++i){double force=state->get_contact_impulse(i).length();if(force>peak){peak=force;auto* other=state->get_contact_collider_object(i);scenery=other&&other->has_meta("scenery_id")?String(other->get_meta("scenery_id")):String();}}
+        if(peak>8){impact=std::max(impact,peak);scenery_id=scenery;cooldown=.15;}
+    }
+};
 class MSLWorkshop : public Node3D {
     GDCLASS(MSLWorkshop,Node3D)
     using Model=msl::app::Workshop;
     using Part=msl::app::Part;
     using State=msl::app::State;
     using Vec=msl::app::Vec3;
-    struct Visual {RigidBody3D* body=nullptr;MeshInstance3D* mesh=nullptr;Ref<StandardMaterial3D> material;Node3D* rotor=nullptr;Label3D* display=nullptr;Vector3 previous_velocity;};
+    struct Visual {MSLImpactBody* body=nullptr;MeshInstance3D* mesh=nullptr;Ref<StandardMaterial3D> material;Node3D* rotor=nullptr;Label3D* display=nullptr;Vector3 previous_velocity;};
     std::unique_ptr<Model> model_;
     std::unordered_map<int,Visual> visuals_;
     State before_;
@@ -98,6 +117,16 @@ class MSLWorkshop : public Node3D {
     std::map<msl::app::VoxelKey,double> drill_progress_;
     double drill_clock_=0;
     int camera_part_=0;
+    CPUParticles3D* rain_=nullptr;
+    CharacterBody3D* explorer_=nullptr;
+    OmniLight3D* flashlight_=nullptr;
+    Vector3 explore_spawn_,explore_move_;
+    double explore_pitch_=0,geology_clock_=0;
+    bool jump_requested_=false,flash_on_=false;
+    int second_touch_=-1;
+    Vector2 second_pointer_;
+    double pinch_distance_=0;
+    std::vector<std::pair<RigidBody3D*,double>> debris_;
     bool simulation_dirty_=true;
     std::unordered_map<std::string,Ref<Mesh>> mesh_cache_;
     std::unordered_map<std::string,Ref<Shape3D>> shape_cache_;
@@ -161,11 +190,12 @@ class MSLWorkshop : public Node3D {
     }
     void message(const String& t){if(status_)status_->set_text(t);}
     void camera_update(){
-        if(!camera_)return;camera_part_=0;camera_->set_fov(65);
+        if(!camera_||explorer_)return;camera_part_=0;camera_->set_fov(65);
         camera_->set_position(focus_+Vector3(std::sin(yaw_)*std::cos(pitch_),std::sin(pitch_),std::cos(yaw_)*std::cos(pitch_))*distance_);
         camera_->look_at(focus_);
     }
     void orbit(Vector2 d){
+        if(explorer_){yaw_-=d.x*.007;explore_pitch_=std::clamp(explore_pitch_-d.y*.006,-1.45,1.45);return;}
         if(pan_){auto right=camera_->get_basis().get_column(0);auto forward=Vector3(std::sin(yaw_),0,std::cos(yaw_));
             focus_-=right*d.x*distance_*.0015;focus_+=forward*d.y*distance_*.0015;
         }else{yaw_-=d.x*.007;pitch_=std::clamp(pitch_+d.y*.006,.15,1.45);}
@@ -217,7 +247,7 @@ class MSLWorkshop : public Node3D {
         auto* joint_row=scroll_row(terrain_controls_);
         button(joint_row,"Junta: eixo",31);button(joint_row,"Limite",32);button(joint_row,"Ruptura",33);button(joint_row,"Desconectar",34);
         auto* water_row=scroll_row(terrain_controls_);
-        button(water_row,"Água",35);button(water_row,"Subsolo",36);button(water_row,"Chuva",37);button(water_row,"Adicionar água",38);button(water_row,"Vale amplo",55);button(water_row,"Clima",56);button(water_row,"Dia/noite",57);button(water_row,"Destruição",58);button(water_row,"CPU",59);button(water_row,"Gráficos",60);button(water_row,"Adaptativo",61);button(water_row,"Diagnóstico",62);
+        button(water_row,"Água",35);button(water_row,"Subsolo",36);button(water_row,"Chuva",37);button(water_row,"Adicionar água",38);button(water_row,"Vale amplo",55);button(water_row,"Clima",56);button(water_row,"Dia/noite",57);button(water_row,"Destruição",58);button(water_row,"CPU",59);button(water_row,"Gráficos",60);button(water_row,"Adaptativo",61);button(water_row,"Diagnóstico",62);button(water_row,"Geologia",63);button(water_row,"Fragmentos",64);button(water_row,"Explorar",65);button(water_row,"Lanterna",66);button(water_row,"Pular",67);button(water_row,"Caminhar",68);button(water_row,"Parar",69);
         terrain_controls_->hide();
         button(file,"Salvar como",39);button(file,"Biblioteca",40);button(edit,"Câmera",41);
         button(edit,"Desfazer",42);button(edit,"Refazer",43);button(edit,"Grupo",44);button(edit,"Duplicar",45);button(edit,"Propriedades",46);button(edit,"Girar X",47);button(edit,"Girar Z",48);button(edit,"Frente",49);button(edit,"Trás",50);button(edit,"Multisseleção",51);
@@ -231,7 +261,7 @@ class MSLWorkshop : public Node3D {
         for(size_t i=0;i<all.size();++i)if(String(all[i].name).to_lower().contains(needle)||String(all[i].kind).contains(needle)){catalog_indices_.push_back(int(i));catalog_->add_item(all[i].name);}
         if(!catalog_indices_.empty())catalog_->select(0);
     }
-    void checkpoint(){if(running_)return;if(undo_.size()>=30)undo_.erase(undo_.begin());undo_.push_back(model_->state());redo_.clear();recovery_dirty_=true;simulation_dirty_=true;has_before_=false;}
+    void checkpoint(){if(running_)return;clear_joints();if(undo_.size()>=30)undo_.erase(undo_.begin());undo_.push_back(model_->state());redo_.clear();recovery_dirty_=true;simulation_dirty_=true;has_before_=false;}
     void history(bool redo){
         if(running_)return;auto& from=redo?redo_:undo_;auto& to=redo?undo_:redo_;if(from.empty()){message("Sem histórico.");return;}
         to.push_back(model_->state());if(to.size()>30)to.erase(to.begin());auto next=std::move(from.back());from.pop_back();auto err=model_->replace(std::move(next));if(!err.empty()){message(gs(err));return;}has_before_=false;recovery_dirty_=true;group_.clear();rebuild();message(redo?"Ação refeita.":"Ação desfeita.");
@@ -369,7 +399,7 @@ class MSLWorkshop : public Node3D {
     }
     void build_part(const Part& p){
         auto* s=msl::app::spec(p.kind);if(!s)return;
-        Visual x;x.body=memnew(RigidBody3D);x.body->set_name(String("Peca_")+String::num_int64(p.id));
+        Visual x;x.body=memnew(MSLImpactBody);x.body->set_contact_monitor(true);x.body->set_max_contacts_reported(8);x.body->set_name(String("Peca_")+String::num_int64(p.id));
         x.body->set_collision_mask(3);x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze_enabled(true);add_child(x.body);
         x.body->set_position(v(p.position));x.body->set_rotation(v(p.rotation));
         Vector3 size=v(p.dimensions)*p.scale;
@@ -411,7 +441,7 @@ class MSLWorkshop : public Node3D {
     }
     void clear_joints(){for(auto* j:rope_joints_){remove_child(j);j->queue_free();}rope_joints_.clear();for(auto* b:rope_bodies_){remove_child(b);b->queue_free();}rope_bodies_.clear();held_.clear();for(auto& j:joints_){remove_child(j.node);j.node->queue_free();}joints_.clear();}
     void remove_visuals(){
-        simulation_dirty_=true;camera_part_=0;clear_joints();
+        simulation_dirty_=true;camera_part_=0;clear_joints();for(auto& pair:debris_){remove_child(pair.first);pair.first->queue_free();}debris_.clear();
         for(auto& [id,x]:visuals_){remove_child(x.body);x.body->queue_free();}visuals_.clear();
     }
     void rebuild(){remove_visuals();rebuild_terrain();for(auto& p:model_->state().parts)build_part(p);selected_=origin_=terrain_tool_=0;placing_=linking_=false;pending_tap_=false;draw_links();inspect();}
@@ -440,6 +470,7 @@ class MSLWorkshop : public Node3D {
         return id;
     }
     void tap(Vector2 point){
+        if(explorer_)return;
         if(running_){select(pick(point));return;}
         if(placing_||terrain_tool_){pending_point_=point;pending_tap_=true;return;}
         int id=pick(point);
@@ -670,7 +701,7 @@ class MSLWorkshop : public Node3D {
             Vector3 sep=b->to_global(j.anchor_b)-a->to_global(j.anchor_a);
             if(j.kind=="slider"||j.kind=="suspension"){auto axis=a->get_global_basis().xform(j.axis_a).normalized();sep-=axis*sep.dot(axis);}
             j.ticks=sep.length()>it->joint.break_distance?j.ticks+1:0;
-            if(j.ticks>=3){remove_child(j.node);j.node->queue_free();links.erase(it);joints_.erase(joints_.begin()+i-1);message("Junta rompida por separação.");}
+            if(j.ticks>=3||a->impact>=it->joint.break_impulse||b->impact>=it->joint.break_impulse){remove_child(j.node);j.node->queue_free();links.erase(it);joints_.erase(joints_.begin()+i-1);message("Junta rompida por esforço ou impacto.");}
         }
     }
     void toggle(){
@@ -692,6 +723,27 @@ class MSLWorkshop : public Node3D {
         else force=msl::app::spring_force(len,l.length,relative,l.kind=="damper"?p->spring_rate:100,l.kind=="damper"?p->damping:6,250,l.kind=="rope");
         if(!a.body->is_freeze_enabled())a.body->apply_central_force(-axis*force);
         if(!b.body->is_freeze_enabled())b.body->apply_central_force(axis*force);
+    }
+    void spawn_debris(Vector3 pos,Vector3 velocity,Color color){
+        for(int i=0;i<3&&debris_.size()<24;++i){auto* body=memnew(RigidBody3D);body->set_mass(.18);body->set_collision_layer(8);body->set_collision_mask(2);add_child(body);body->set_position(pos+Vector3(.1*i,.1,0));body->set_linear_velocity(velocity+Vector3(i-1,1.5,.3));
+            auto* col=memnew(CollisionShape3D);Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(Vector3(.16,.16,.16));col->set_shape(shape);body->add_child(col);
+            auto* mesh=memnew(MeshInstance3D);Ref<BoxMesh> box;box.instantiate();box->set_size(Vector3(.16,.16,.16));mesh->set_mesh(box);Ref<StandardMaterial3D> material;material.instantiate();material->set_albedo(color);mesh->set_material_override(material);body->add_child(mesh);debris_.push_back({body,6});}
+    }
+    void consume_impacts(double dt){
+        auto& state=model_->runtime();std::vector<int> dead;std::map<std::string,double> damage;
+        for(auto& p:state.parts){auto* body=visuals_.at(p.id).body;double impulse=body->impact;body->impact=0;if(state.destruction&&impulse>0){p.health=std::max(0.,p.health-std::max(0.,impulse-std::max(8.,p.mass*2.5))*.65);if(p.health<=0)dead.push_back(p.id);if(!body->scenery_id.is_empty())damage[str(body->scenery_id)]=std::max(damage[str(body->scenery_id)],impulse/90.);}body->scenery_id=String();}
+        if(!dead.empty()){clear_joints();for(int id:dead){auto* body=visuals_.at(id).body;spawn_debris(body->get_position(),body->get_linear_velocity(),visuals_.at(id).material->get_albedo());remove_child(body);body->queue_free();visuals_.erase(id);model_->erase(id);if(selected_==id)selected_=0;if(origin_==id)origin_=0;if(camera_part_==id)camera_part_=0;std::erase(group_,id);}build_joints();message("Peça rompida por impacto.");}
+        for(auto& [key,amount]:damage){auto& current=state.terrain.scenery_damage[key];current=std::min(1.,current+amount);}
+        if(!damage.empty()){for(auto& [key,bodies]:scenery_)for(auto it=bodies.begin();it!=bodies.end();){auto* body=*it;auto id=str(String(body->get_meta("scenery_id")));auto damage=state.terrain.scenery_damage.find(id);if(damage==state.terrain.scenery_damage.end()||damage->second<1){++it;continue;}spawn_debris(body->get_position(),Vector3(),Color(.5,.48,.42));terrain_root_->remove_child(body);body->queue_free();it=bodies.erase(it);}}
+        for(auto it=debris_.begin();it!=debris_.end();){it->second-=dt;if(it->second>0){++it;continue;}remove_child(it->first);it->first->queue_free();it=debris_.erase(it);}
+    }
+    void release_rock(msl::app::VoxelKey key){
+        auto& state=model_->runtime();Vector3 position(25+2*key[0],-7+2*key[1],25+2*key[2]);for(auto chunk:msl::app::mine_chunks())if(std::abs(chunk[0]-key[0])<=4&&std::abs(chunk[1]-key[1])<=4&&std::abs(chunk[2]-key[2])<=4)install_mine(chunk);
+        if(state.mining_drop&&state.parts.size()<Model::max_parts){int id=model_->add("rubble",plain(position));if(id){auto* p=model_->find(id);p->scale=2.5;p->anchored=false;build_part(*p);visuals_.at(id).body->set_freeze_enabled(!running_);return;}}
+        spawn_debris(position,Vector3(),Color(.46,.45,.42));
+    }
+    void geology_tick(double dt){
+        auto& state=model_->runtime();if(state.terrain.mode!=4||!state.geological_stability)return;geology_clock_+=dt;if(geology_clock_<.5)return;geology_clock_=0;auto fallen=msl::app::collapse(state.terrain,3);for(auto key:fallen)release_rock(key);
     }
     void specialized_tick(double dt){
         auto& state=model_->runtime();auto& parts=state.parts;
@@ -720,7 +772,7 @@ class MSLWorkshop : public Node3D {
             auto query=PhysicsRayQueryParameters3D::create(from,from+axis*1.2*p.scale,2);Dictionary hit=get_world_3d()->get_direct_space_state()->intersect_ray(query);if(hit.is_empty())continue;
             Vector3 pos=hit["position"],normal=hit["normal"],cell=pos-normal*.08;double amount=p.drill_rate*elapsed*std::clamp(std::abs(p.rpm)/120.,.1,2.)*std::clamp(p.torque/20.,.1,1.);
             msl::app::VoxelKey key{int(std::floor((cell.x-24)/2)),int(std::floor((cell.y+8)/2)),int(std::floor((cell.z-24)/2))};
-            if(msl::app::occupied(state.terrain,key)&&key[1]>0){auto& progress=drill_progress_[key];progress+=amount;if(progress>=1&&msl::app::carve(state.terrain,key)){drill_progress_.erase(key);for(auto chunk:msl::app::mine_chunks())if(std::abs(chunk[0]-key[0])<=4&&std::abs(chunk[1]-key[1])<=4&&std::abs(chunk[2]-key[2])<=4)install_mine(chunk);}}
+            if(msl::app::occupied(state.terrain,key)&&key[1]>0){auto& progress=drill_progress_[key];progress+=amount;if(progress>=1&&msl::app::carve(state.terrain,key)){drill_progress_.erase(key);release_rock(key);break;}}
             else{invalidate_terrain();auto keys=msl::app::sculpt(state.terrain,pos.x,pos.z,p.drill_radius,-amount);if(!keys.empty())install_tiles(keys);}
         }
     }
@@ -759,7 +811,8 @@ public:
         sun_=memnew(DirectionalLight3D);add_child(sun_);sun_->set_rotation_degrees(Vector3(-55,-30,0));sun_->set_shadow(false);
         auto* env=memnew(WorldEnvironment);Ref<Environment> e;e.instantiate();e->set_background(Environment::BG_COLOR);e->set_bg_color(Color(.10,.13,.18));e->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);e->set_ambient_light_color(Color(.72,.77,.88));e->set_ambient_light_energy(.8);env->set_environment(e);environment_=e;add_child(env);
         lines_=memnew(MeshInstance3D);line_mesh_.instantiate();line_material_.instantiate();line_material_->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);line_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);lines_->set_mesh(line_mesh_);add_child(lines_);
-        ui();demo();if(os->get_cmdline_user_args().has("--self-test"))call_deferred("self_test");
+        rain_=memnew(CPUParticles3D);add_child(rain_);rain_->set_amount(100);rain_->set_lifetime(1.2);rain_->set_emitting(false);rain_->set_local_coords(false);rain_->set_emission_shape(CPUParticles3D::EMISSION_SHAPE_BOX);rain_->set_emission_box_extents(Vector3(8,.1,8));rain_->set_direction(Vector3(0,-1,0));rain_->set_spread(5);rain_->set_gravity(Vector3(0,-8,0));rain_->set_param_min(CPUParticles3D::PARAM_INITIAL_LINEAR_VELOCITY,10);rain_->set_param_max(CPUParticles3D::PARAM_INITIAL_LINEAR_VELOCITY,13);Ref<BoxMesh> drop;drop.instantiate();drop->set_size(Vector3(.02,.34,.02));rain_->set_mesh(drop);
+        flashlight_=memnew(OmniLight3D);add_child(flashlight_);flashlight_->set_omni_range(13);flashlight_->set_visible(false);ui();demo();if(os->get_cmdline_user_args().has("--self-test"))call_deferred("self_test");
     }
     void channel(double value){channels_[size_t(active_channel_)]=std::clamp(value,-1.,1.);}
     void select_terrain(int mode){if(running_){terrain_select_->select(model_->state().terrain.mode);message("Pause antes de alterar o terreno.");return;}checkpoint();model_->runtime().terrain.mode=std::clamp(mode,0,4);terrain_tool_=0;pending_tap_=false;rebuild_terrain();camera_->set_far(mode==4?300:120);message("Terreno aplicado.");}
@@ -770,11 +823,13 @@ public:
         if(id==4){toggle();return;}if(id==5){if(running_)toggle();if(has_before_){model_->replace(before_);has_before_=false;rebuild();}message("Estado inicial restaurado.");return;}
         if(id==26){bool visible=!terrain_controls_->is_visible();terrain_controls_->set_visible(visible);if(!visible){terrain_tool_=0;pending_tap_=false;}return;}if(id==30){pan_=!pan_;message(pan_?"Arraste para mover a câmera.":"Arraste para orbitar.");return;}
         if(id==14||id==15){distance_=std::clamp(distance_*(id==14?.82:1.22),3.,70.);camera_update();return;}
+        if(id==65){toggle_explorer();return;}if(id==66){flash_on_=!flash_on_;return;}if(id==67){jump_requested_=true;return;}if(id==68){explore_move_.z=-1;return;}if(id==69){explore_move_=Vector3();return;}
         if(id==41){auto* part=model_->find(selected_);camera_part_=camera_part_?0:part&&part->kind=="camera"?selected_:0;if(!camera_part_)camera_update();return;}
         if(id==62){double p95=0;if(!frame_times_.empty()){auto samples=frame_times_;std::sort(samples.begin(),samples.end());p95=samples[size_t((samples.size()-1)*.95)];}message("P95 "+String::num(p95,2)+" ms | workers "+String::num_int64(model_->workers())+" | setores "+String::num_int64(terrain_tiles_.size()));return;}
         if(id==59){worker_mode_=(worker_mode_+1)%3;auto* os=OS::get_singleton();model_->set_workers(msl_recommended_workers(os->get_processor_count(),os->has_feature("mobile"),worker_mode_));message("Perfil CPU: "+String::num_int64(worker_mode_)+" / "+String::num_int64(model_->workers())+" workers");return;}
         if(id==60){graphics_mode_=(graphics_mode_+1)%3;Engine::get_singleton()->set_max_fps(graphics_mode_==2?30:60);message("Perfil gráfico: "+String::num_int64(graphics_mode_));return;}if(id==61){adaptive_=!adaptive_;message(adaptive_?"Adaptativo ligado.":"Adaptativo desligado.");return;}
         if(running_){message("Pause para editar.");return;}
+        if(id==63||id==64){checkpoint();auto& state=model_->runtime();if(id==63)state.geological_stability=!state.geological_stability;else state.mining_drop=!state.mining_drop;message("Configuração aplicada.");return;}
         if(id>=55&&id<=58){checkpoint();auto& state=model_->runtime();if(id==55){if(state.terrain.wide&&std::any_of(state.terrain.edits.begin(),state.terrain.edits.end(),[](auto& e){return std::abs(e.first[0])>96||std::abs(e.first[1])>96;})){message("Vale contém edições externas; não é possível reduzir.");return;}auto next=state;next.terrain.wide=!next.terrain.wide;auto err=Model::validate(next);if(!err.empty()){message(gs(err));return;}state.terrain.wide=next.terrain.wide;rebuild_terrain();camera_->set_far(state.terrain.wide?600:300);message(state.terrain.wide?"Vale 384 m com streaming.":"Vale 192 m.");}else if(id==56){state.weather=(state.weather+1)%3;message(state.weather==0?"Limpo":state.weather==1?"Nublado":"Chuva");}else if(id==57){state.day_cycle=!state.day_cycle;message(state.day_cycle?"Ciclo dia/noite ligado.":"Ciclo dia/noite desligado.");}else{state.destruction=!state.destruction;message(state.destruction?"Destruição ligada.":"Destruição desligada.");}return;}
         if(id==42||id==43){history(id==43);return;}if(id==44){select_group(model_->connected(selected_));message("Montagem selecionada.");return;}if(id==46){open_properties();return;}if(id==51){multi_=!multi_;if(!multi_){group_.clear();if(selected_)group_.push_back(selected_);select(selected_);}message(multi_?"Seleção múltipla ativada.":"Seleção única.");return;}
         if(id==52||id==53){open_library(id==52,1);return;}if(id==54){recovery_load();return;}
@@ -802,6 +857,7 @@ public:
     }
     void _physics_process(double dt) override{
         if(!model_)return;
+        explore_tick(dt);
         if(!running_&&pending_tap_){pending_tap_=false;terrain_tap(pending_point_);}
         if(!running_)return;
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);p.position=plain(x.body->get_position());p.rotation=plain(x.body->get_rotation());
@@ -829,23 +885,41 @@ public:
         }
         for(auto& l:model_->state().links)force_link(l);
         check_joint_strain();
-        specialized_tick(dt);
+        consume_impacts(dt);
+        specialized_tick(dt);geology_tick(dt);
         if(model_->state().terrain.mode==4&&model_->state().terrain.water.enabled){water_clock_+=dt;if(water_clock_>=.1){double elapsed=std::min(water_clock_,1.);water_clock_=0;if(!model_->water_step(elapsed)){toggle();message("Falha no passo de água; simulação pausada.");return;}refresh_water_mesh();}}
+    }
+    void toggle_explorer(){
+        if(explorer_){remove_child(explorer_);explorer_->queue_free();explorer_=nullptr;explore_move_=Vector3();camera_update();return;}
+        if(model_->state().terrain.mode!=4){message("Explore no vale.");return;}camera_part_=0;explorer_=memnew(CharacterBody3D);add_child(explorer_);explorer_->set_collision_layer(4);explorer_->set_collision_mask(3);
+        auto* col=memnew(CollisionShape3D);Ref<CapsuleShape3D> shape;shape.instantiate();shape->set_radius(.35);shape->set_height(1.7);col->set_shape(shape);explorer_->add_child(col);
+        explore_spawn_=Vector3(focus_.x,msl::app::surface_height(model_->state().terrain,focus_.x,focus_.z)+1.1,focus_.z);explorer_->set_position(explore_spawn_);explore_pitch_=0;
+    }
+    void explore_tick(double dt){
+        if(!explorer_)return;auto* input=Input::get_singleton();Vector3 move=explore_move_;move.x+=double(input->is_physical_key_pressed(KEY_D))-double(input->is_physical_key_pressed(KEY_A));move.z+=double(input->is_physical_key_pressed(KEY_S))-double(input->is_physical_key_pressed(KEY_W));
+        auto world=Basis(Vector3(0,1,0),yaw_).xform(move).limit_length();auto velocity=explorer_->get_velocity();velocity.x=world.x*4;velocity.z=world.z*4;
+        auto p=explorer_->get_position();auto water=msl::app::sample_water(model_->state().terrain,p.x,p.y,p.z);bool swimming=water.present&&p.y<water.height;velocity.y-=model_->state().gravity*dt*(swimming?.15:1);
+        if((jump_requested_||input->is_physical_key_pressed(KEY_SPACE))&&(explorer_->is_on_floor()||swimming))velocity.y=swimming?2:5;jump_requested_=false;explorer_->set_velocity(velocity);explorer_->move_and_slide();p=explorer_->get_position();
+        int extent=model_->state().terrain.wide?192:96;if(p.y<-35||std::abs(p.x)>extent||std::abs(p.z)>extent){explorer_->set_position(explore_spawn_);explorer_->set_velocity(Vector3());}
+        p=explorer_->get_position()+Vector3(0,.55,0);auto dir=Vector3(-std::sin(yaw_)*std::cos(explore_pitch_),std::sin(explore_pitch_),-std::cos(yaw_)*std::cos(explore_pitch_));camera_->set_position(p);camera_->look_at(p+dir);focus_=explorer_->get_position();
     }
     void environment_tick(double dt){
         if(!model_)return;auto& state=model_->runtime();stream_clock_+=dt;if(stream_clock_>=.2){stream_clock_=0;stream_terrain();}
+        if(rain_){rain_->set_position(camera_->get_position()+Vector3(0,9,0));rain_->set_emitting(state.terrain.mode==4&&state.weather==2&&graphics_mode_<2);}if(flashlight_){flashlight_->set_position(camera_->get_position());flashlight_->set_visible(flash_on_&&explorer_);}
         if(running_&&state.day_cycle)state.hour=std::fmod(state.hour+dt*24/(state.day_minutes*60),24.);weather_clock_+=dt;if(weather_clock_>=.15&&environment_.is_valid()&&sun_){weather_clock_=0;double daylight=state.terrain.mode==4?std::clamp(std::sin((state.hour-6)*.261799388)*1.25,0.,1.):1;double cloud=state.weather==0?1:state.weather==1?.68:.48;environment_->set_bg_color(Color(.08,.12,.20).lerp(Color(.53,.70,.81),daylight).lerp(Color(.38,.43,.50),(1-cloud)*daylight));environment_->set_ambient_light_energy(.25+daylight*.6*cloud);sun_->set_param(Light3D::PARAM_ENERGY,daylight*cloud*1.1);sun_->set_rotation_degrees(Vector3(-std::max(6.,daylight*65),state.hour*15,0));}
         if(running_&&dt>0&&dt<.25){frame_times_.push_back(dt*1000);if(frame_times_.size()>240)frame_times_.erase(frame_times_.begin());profile_clock_+=dt;if(profile_clock_>=2){profile_clock_=0;if(adaptive_&&frame_times_.size()>30){auto sorted=frame_times_;std::sort(sorted.begin(),sorted.end());double p95=sorted[size_t((sorted.size()-1)*.95)];double target=graphics_mode_==2?33.33:16.67;if(p95>target*1.4){++slow_windows_;fast_windows_=0;}else if(p95<target*1.08){++fast_windows_;slow_windows_=0;}else{slow_windows_=fast_windows_=0;}if(slow_windows_>=2&&graphics_mode_<2){++graphics_mode_;slow_windows_=0;Engine::get_singleton()->set_max_fps(graphics_mode_==2?30:60);}if(fast_windows_>=5&&graphics_mode_>0){--graphics_mode_;fast_windows_=0;Engine::get_singleton()->set_max_fps(graphics_mode_==2?30:60);}}}}
     }
     void _process(double dt) override{environment_tick(dt);if(camera_part_&&visuals_.contains(camera_part_)){auto* p=model_->find(camera_part_);auto* b=visuals_.at(camera_part_).body;auto axis=-b->get_global_basis().get_column(2).normalized();camera_->set_fov(p->camera_fov);auto point=b->get_global_position()+axis*p->dimensions.z*.6;camera_->set_global_position(point);camera_->look_at(point+axis.rotated(b->get_global_basis().get_column(0).normalized(),p->camera_tilt*.01745329252),b->get_global_basis().get_column(1).normalized());}if(!running_){recovery_clock_+=dt;if(recovery_clock_>=25){recovery_clock_=0;recovery_write();}}if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
     void _notification(int what){if(what==NOTIFICATION_APPLICATION_FOCUS_OUT||what==NOTIFICATION_APPLICATION_PAUSED){touch_=-1;drag_=false;pending_tap_=false;recovery_write();}}
     void _unhandled_input(const Ref<InputEvent>& event) override{
-        if(!model_||(library_&&library_->is_visible())||(property_dialog_&&property_dialog_->is_visible())){touch_=-1;drag_=false;return;}
+        if(!model_||(library_&&library_->is_visible())||(property_dialog_&&property_dialog_->is_visible())){touch_=second_touch_=-1;drag_=false;return;}
         Ref<InputEventScreenTouch> t=event;if(t.is_valid()){
             if(t->is_pressed()&&touch_<0){touch_=t->get_index();pointer_=t->get_position();moved_=false;}
-            else if(!t->is_pressed()&&touch_==t->get_index()){if(!moved_)tap(t->get_position());touch_=-1;}return;
+            else if(t->is_pressed()&&second_touch_<0&&t->get_index()!=touch_){second_touch_=t->get_index();second_pointer_=t->get_position();pinch_distance_=pointer_.distance_to(second_pointer_);moved_=true;}
+            else if(!t->is_pressed()&&t->get_index()==second_touch_){second_touch_=-1;moved_=true;}
+            else if(!t->is_pressed()&&touch_==t->get_index()){if(!moved_)tap(t->get_position());touch_=-1;if(second_touch_>=0){touch_=second_touch_;second_touch_=-1;pointer_=second_pointer_;moved_=true;}}return;
         }
-        Ref<InputEventScreenDrag> sd=event;if(sd.is_valid()){if(sd->get_index()==touch_){if(sd->get_position().distance_to(pointer_)>8)moved_=true;if(moved_)orbit(sd->get_relative());}return;}
+        Ref<InputEventScreenDrag> sd=event;if(sd.is_valid()){if(second_touch_>=0&&(sd->get_index()==touch_||sd->get_index()==second_touch_)){if(sd->get_index()==touch_)pointer_=sd->get_position();else second_pointer_=sd->get_position();double next=pointer_.distance_to(second_pointer_);if(next>10&&pinch_distance_>10){distance_=std::clamp(distance_*pinch_distance_/next,2.,100.);camera_update();}pinch_distance_=next;return;}if(sd->get_index()==touch_){if(sd->get_position().distance_to(pointer_)>8)moved_=true;if(moved_)orbit(sd->get_relative());}return;}
         if(OS::get_singleton()->has_feature("mobile"))return; // no duplicate emulated mouse clicks
         Ref<InputEventMouseButton> mb=event;if(mb.is_valid()){
             if(mb->is_pressed()&&mb->get_button_index()==MOUSE_BUTTON_WHEEL_UP){action(14);return;}if(mb->is_pressed()&&mb->get_button_index()==MOUSE_BUTTON_WHEEL_DOWN){action(15);return;}

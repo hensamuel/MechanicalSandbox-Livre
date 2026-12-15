@@ -63,5 +63,7 @@ int main(){
     w.clear();auto& wide=w.runtime().terrain;wide.mode=4;wide.wide=true;CHECK(all_sectors(true).size()==256);CHECK(region_sectors(180,180,2,true).size()==9);
     CHECK(!sculpt(wide,150,150,4,-1).empty());CHECK(validate_terrain(wide).empty());CHECK(!w.terrain_batch(region_sectors(150,150,1,true)).empty());
     CHECK(add_water(wide,151,0,151,4)==0);wide.water.enabled=true;CHECK(add_water(wide,151,0,151,4)==4);CHECK(w.water_step(.1));
+    TerrainState unsupported;unsupported.mode=4;CHECK(collapse(unsupported).empty());for(int x=0;x<12;++x)for(int z=0;z<12;++z)carve(unsupported,{x,1,z});
+    auto fallen=collapse(unsupported,3);CHECK(fallen.size()==3);for(auto k:fallen)CHECK(!occupied(unsupported,k));
     std::cout<<"WORKSHOP CORE PASS\n";
 }

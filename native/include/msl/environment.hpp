@@ -40,6 +40,7 @@ std::vector<SectorKey> sculpt(TerrainState&,double x,double z,double radius,doub
 bool initial_solid(VoxelKey);
 bool occupied(const TerrainState&,VoxelKey);
 bool carve(TerrainState&,VoxelKey);
+std::vector<VoxelKey> collapse(TerrainState&,size_t limit=3);
 std::vector<VoxelKey> mine_chunks();
 std::vector<msl_vertex> mine_mesh(const TerrainState&,VoxelKey chunk);
 WaterSample base_water(const TerrainState&,double x,double z);

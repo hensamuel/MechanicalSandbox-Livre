@@ -57,6 +57,14 @@ bool initial_solid(VoxelKey p){
 }
 bool occupied(const TerrainState& s,VoxelKey p){return initial_solid(p)&&!s.removed.contains(p);}
 bool carve(TerrainState& s,VoxelKey p){return s.mode==4&&p[1]>0&&occupied(s,p)&&s.removed.insert(p).second;}
+std::vector<VoxelKey> collapse(TerrainState& s,size_t limit){
+    if(s.mode!=4||limit==0)return {};std::set<VoxelKey> supported;std::vector<VoxelKey> queue,fallen;
+    constexpr std::array<VoxelKey,6> dirs={VoxelKey{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    for(int x=0;x<12;++x)for(int z=0;z<12;++z){VoxelKey k{x,0,z};supported.insert(k);queue.push_back(k);}
+    for(size_t i=0;i<queue.size();++i)for(auto delta:dirs){auto q=queue[i];for(int a=0;a<3;++a)q[a]+=delta[a];if(occupied(s,q)&&supported.insert(q).second)queue.push_back(q);}
+    for(int y=1;y<7&&fallen.size()<limit;++y)for(int x=0;x<12&&fallen.size()<limit;++x)for(int z=0;z<12&&fallen.size()<limit;++z){VoxelKey q{x,y,z};if(occupied(s,q)&&!supported.contains(q)&&carve(s,q))fallen.push_back(q);}
+    return fallen;
+}
 std::vector<VoxelKey> mine_chunks(){std::vector<VoxelKey> keys;for(int x=0;x<12;x+=4)for(int y=0;y<7;y+=4)for(int z=0;z<12;z+=4)keys.push_back({x,y,z});return keys;}
 std::vector<msl_vertex> mine_mesh(const TerrainState& s,VoxelKey chunk){
     std::vector<msl_vertex> out;
