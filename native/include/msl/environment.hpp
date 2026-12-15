@@ -28,6 +28,8 @@ struct TerrainState {
     std::map<std::string,double> scenery_damage;
     std::map<std::array<int,2>,double> edits;
     std::set<std::array<int,3>> removed;
+    bool regional_caves=false;
+    std::set<VoxelKey> regional_removed;
     WaterState water;
 };
 inline int world_radius(const TerrainState& s){return s.radius?s.radius:(s.wide?192:96);}
@@ -60,8 +62,18 @@ bool initial_solid(VoxelKey);
 bool occupied(const TerrainState&,VoxelKey);
 bool carve(TerrainState&,VoxelKey);
 std::vector<VoxelKey> generate_mine_galleries(TerrainState&);
+struct RegionalCave {bool present=false;SectorKey sector{};double floor=0;};
+RegionalCave regional_cave(const TerrainState&,SectorKey);
+SectorKey regional_sector(VoxelKey);
+bool regional_entrance(const TerrainState&,double x,double z);
+bool regional_inside(const TerrainState&,double x,double y,double z);
+bool regional_mineable(const TerrainState&,VoxelKey);
+bool regional_rock_at(const TerrainState&,double x,double y,double z,VoxelKey&);
+bool carve_regional(TerrainState&,VoxelKey);
+void append_regional_cave(const TerrainState&,SectorKey,std::vector<msl_vertex>&);
 enum class MineResource {stone,iron,copper,coal};
 MineResource mine_resource(const TerrainState&,VoxelKey);
+MineResource regional_resource(const TerrainState&,VoxelKey);
 std::vector<VoxelKey> collapse(TerrainState&,size_t limit=3);
 std::vector<VoxelKey> mine_chunks();
 std::vector<msl_vertex> mine_mesh(const TerrainState&,VoxelKey chunk);

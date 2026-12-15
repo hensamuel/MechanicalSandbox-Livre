@@ -26,6 +26,7 @@ bool can_pay(const Life&,const Inventory&);
 bool pay(Life&,const Inventory&);
 void grant(Life&,Item,int);
 Inventory mine_loot(const TerrainState&,VoxelKey);
+Inventory regional_loot(const TerrainState&,VoxelKey);
 void grant_mine_loot(Life&,const TerrainState&,VoxelKey);
 void initialize_life(Life&);
 std::string validate_life(const Life&);

@@ -35,3 +35,7 @@
 ## Incremento 8: transporte e jogador
 - Banco de comando permite montar/desmontar, acompanha o corpo físico, usa canais 1 e 2 para aceleração/direção e restaura canais ao sair. Terceira pessoa com câmera que evita obstáculos, avatar simples com movimento de membros, caminhada agachada (sem mudar cápsula). O banco não é um veículo pronto: deve ser ligado fisicamente à montagem criada pelo jogador.
 - Trilho e eixo ferroviário com geometria e orientação de movimento, consulta espacial de segmentos próximos, forças limitadas de guia e tração baseada em RPM/torque. Não há ainda sistema de itinerários, cruzamentos ou sinalização ferroviária. Catálogo 135. Recursos gráficos/controle aguardam teste interativo.
+
+## Incremento 9: cavernas regionais
+- Cavernas sem depender da mina central, determinadas por semente e setor, com rampa, câmara coberta, paredes, teto, piso e depósitos internos escaváveis manualmente ou por brocas. A malha usa o mesmo streaming do terreno, sem abrir buracos no LOD. Limites externos e rocha de sustentação preservados. Edições subterrâneas próprias em .msl v11, retomada do jogador abaixo da superfície quando dentro de caverna. Novos mundos ativam o recurso; antigos mantêm topografia. A geometria é de câmaras locais, não um sistema ilimitado de túneis interligados; água regional não desce pela entrada nesta revisão.
+- Busca do catálogo atualizada para incluir tanto bateria quanto carregador, sem enfraquecer teste de correspondência.

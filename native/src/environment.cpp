@@ -31,6 +31,8 @@ std::string validate_terrain(const TerrainState& s){
     int extent=world_radius(s);if(s.mode<0||s.mode>4||s.edits.size()>terrain_edit_budget(s)||s.removed.size()>1008||s.scenery_damage.size()>(s.radius?16384u:1024u))return "Terreno inválido.";
     for(auto [k,v]:s.edits)if(k[0]<-extent||k[0]>extent||k[1]<-extent||k[1]>extent||k[0]%2||k[1]%2||protected_vertex(k[0],k[1])||!std::isfinite(v)||v< -12||v>6)return "Edição de terreno inválida.";
     for(auto k:s.removed)if(k[1]<=0||!initial_solid(k))return "Escavação inválida.";
+    if((s.regional_caves&&s.generator!=1)||s.regional_removed.size()>65536)return "Cavernas regionais inválidas.";
+    for(auto k:s.regional_removed)if(!regional_mineable(s,k))return "Escavação regional inválida.";
     for(auto& [k,v]:s.scenery_damage)if(k.size()>64||!std::isfinite(v)||v<0||v>1)return "Dano de cenário inválido.";
     return validate_water(s);
 }
@@ -73,7 +75,7 @@ std::vector<msl_vertex> terrain_lod(const std::vector<msl_vertex>& full,SectorKe
 std::vector<ScenerySpec> sector_scenery(const TerrainState& s,SectorKey key){
     std::vector<ScenerySpec> out;std::mt19937 rng(uint32_t(s.seed)^(uint32_t(key[0])*73856093u)^(uint32_t(key[1])*19349663u));std::uniform_real_distribution<double> dist(2,22),scale(.7,1.4);
     for(int i=0;i<3;++i){double x=key[0]+dist(rng),z=key[1]+dist(rng),size=scale(rng);std::string id=std::to_string(key[0])+":"+std::to_string(key[1])+":"+std::to_string(i);
-        if((std::abs(x)<12&&std::abs(z)<12)||(x>=16&&x<=64&&std::abs(z)<10)||(x>=22&&x<=50&&z>=22&&z<=50)||base_water(s,x,z).present||std::abs(x-river_x(z))<11)continue;
+        if((std::abs(x)<12&&std::abs(z)<12)||(x>=16&&x<=64&&std::abs(z)<10)||(x>=22&&x<=50&&z>=22&&z<=50)||base_water(s,x,z).present||regional_entrance(s,x,z)||std::abs(x-river_x(z))<11)continue;
         auto it=s.scenery_damage.find(id);double damage=it==s.scenery_damage.end()?0:it->second;if(damage>=1)continue;
         out.push_back({id,x,surface_height(s,x,z),z,size,damage,i!=0});
     }return out;
@@ -86,7 +88,7 @@ std::vector<SectorKey> sculpt(TerrainState& s,double x,double z,double r,double 
     int extent=world_radius(s);std::set<SectorKey> changed;
     for(int a=std::max(-extent,int(std::ceil((x-r)/2))*2);a<=std::min(extent,int(std::floor((x+r)/2))*2);a+=2)
         for(int b=std::max(-extent,int(std::ceil((z-r)/2))*2);b<=std::min(extent,int(std::floor((z+r)/2))*2);b+=2){
-            double dist=std::hypot(a-x,b-z);if(dist>=r||protected_vertex(a,b))continue;
+            double dist=std::hypot(a-x,b-z);if(dist>=r||protected_vertex(a,b))continue;auto cave=regional_cave(s,{int(std::floor(a/24.))*24,int(std::floor(b/24.))*24});if(cave.present&&a>=cave.sector[0]+6&&a<=cave.sector[0]+20&&b>=cave.sector[1]&&b<=cave.sector[1]+22)continue;
             auto key=SectorKey{a,b};auto it=s.edits.find(key);double old=it==s.edits.end()?0:it->second;
             double next=std::clamp(old+amount*(1-dist/r),-12.,6.);
             if(std::abs(next-old)<1e-10)continue;
@@ -106,6 +108,54 @@ bool occupied(const TerrainState& s,VoxelKey p){return initial_solid(p)&&!s.remo
 bool carve(TerrainState& s,VoxelKey p){return s.mode==4&&p[1]>0&&occupied(s,p)&&s.removed.insert(p).second;}
 namespace {
 uint32_t mine_hash(uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;}
+}
+SectorKey regional_sector(VoxelKey p){return {int(std::floor(p[0]/12.))*24,int(std::floor(p[2]/12.))*24};}
+RegionalCave regional_cave(const TerrainState& s,SectorKey k){
+    RegionalCave cave{false,k,0};int e=world_radius(s);
+    if(!s.regional_caves||s.mode!=4||s.generator!=1||k[0]%24||k[1]%24||k[0]<-e||k[0]>=e||k[1]<-e||k[1]>=e||(std::abs(k[0])<96&&std::abs(k[1])<96))return cave;
+    uint32_t hash=mine_hash(uint32_t(s.seed)^uint32_t(k[0])*73856093u^uint32_t(k[1])*19349663u^0x5ab9e31du);
+    if(hash%11)return cave;
+    double low=1e9,high=-1e9;
+    for(int a=6;a<=20;a+=2)for(int b=2;b<=22;b+=2){double x=k[0]+a,z=k[1]+b;if(std::abs(x-river_x(z))<14||lake_ratio(x,z)<1.4)return cave;double h=msl_seeded_height_at(x,z,uint32_t(s.seed));low=std::min(low,h);high=std::max(high,h);}
+    if(high-low>3.5)return cave;
+    cave.present=true;cave.floor=low-6.2;return cave;
+}
+bool regional_entrance(const TerrainState& s,double x,double z){if(!s.regional_caves||!std::isfinite(x)||!std::isfinite(z)||std::abs(x)>world_radius(s)||std::abs(z)>world_radius(s))return false;auto c=regional_cave(s,{int(std::floor(x/24))*24,int(std::floor(z/24))*24});return c.present&&x>=c.sector[0]+8&&x<c.sector[0]+12&&z>=c.sector[1]+2&&z<c.sector[1]+12;}
+bool regional_inside(const TerrainState& s,double x,double y,double z){if(!s.regional_caves||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z)||std::abs(x)>world_radius(s)||std::abs(z)>world_radius(s))return false;auto c=regional_cave(s,{int(std::floor(x/24))*24,int(std::floor(z/24))*24});if(!c.present||y<c.floor-.1||y>surface_height(s,x,z)+.2)return false;double a=x-c.sector[0],b=z-c.sector[1];return (a>=8&&a<=12&&b>=2&&b<=12)||(a>=8&&a<=18&&b>=12&&b<=20&&y<=c.floor+4);}
+namespace {
+bool regional_initial(const RegionalCave& c,VoxelKey p){
+    if(!c.present)return false;int a=p[0]-c.sector[0]/2,b=p[2]-c.sector[1]/2,y=p[1];
+    if(a<3||a>9||b<6||b>10||y<0||y>3)return false;
+    if(y==0||y==3)return true;
+    if(b==6&&(a==4||a==5))return false;
+    if(a==3||a==9||b==6||b==10)return true;
+    // Interior deposits are surrounded by accessible floor; the outer shell stays intact.
+    return (a>=7&&b==8)||(a==8&&b==9);
+}
+bool regional_internal(const RegionalCave& c,VoxelKey p){int a=p[0]-c.sector[0]/2,b=p[2]-c.sector[1]/2;return p[1]>0&&p[1]<3&&a>3&&a<9&&b>6&&b<10&&regional_initial(c,p);}
+}
+bool regional_mineable(const TerrainState& s,VoxelKey p){return regional_internal(regional_cave(s,regional_sector(p)),p);}
+bool regional_rock_at(const TerrainState& s,double x,double y,double z,VoxelKey& p){
+    if(!s.regional_caves||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z)||std::abs(x)>world_radius(s)||std::abs(z)>world_radius(s))return false;
+    auto c=regional_cave(s,{int(std::floor(x/24))*24,int(std::floor(z/24))*24});if(!c.present||y<c.floor||y>=c.floor+4)return false;
+    p={int(std::floor(x/2)),int(std::floor((y-c.floor)/2))+1,int(std::floor(z/2))};return regional_internal(c,p)&&!s.regional_removed.contains(p);
+}
+bool carve_regional(TerrainState& s,VoxelKey p){return regional_mineable(s,p)&&s.regional_removed.size()<65536&&s.regional_removed.insert(p).second;}
+MineResource regional_resource(const TerrainState& s,VoxelKey p){uint32_t hash=mine_hash(uint32_t(s.seed)^uint32_t(p[0])*73856093u^uint32_t(p[1])*83492791u^uint32_t(p[2])*19349663u);return MineResource(hash%4);}
+void append_regional_cave(const TerrainState& s,SectorKey k,std::vector<msl_vertex>& out){
+    auto c=regional_cave(s,k);if(!c.present)return;
+    std::vector<msl_vertex> surface;surface.reserve(out.size()+1500);
+    for(size_t i=0;i+2<out.size();i+=3){double x=(out[i].x+out[i+1].x+out[i+2].x)/3.,z=(out[i].z+out[i+1].z+out[i+2].z)/3.;if(x>=k[0]+8&&x<k[0]+12&&z>=k[1]+2&&z<k[1]+12)continue;surface.insert(surface.end(),out.begin()+i,out.begin()+i+3);}out.swap(surface);
+    F3 stone{.49f,.47f,.42f},dark{.39f,.38f,.35f};auto pt=[](double x,double y,double z){return F3{float(x),float(y),float(z)};};
+    auto ramp=[&](double x,double z){double t=std::clamp((z-k[1]-2)/10.,0.,1.);return std::lerp(surface_height(s,x,k[1]+2),c.floor,t);};
+    for(int a=8;a<12;a+=2)for(int b=2;b<12;b+=2){double x=k[0]+a,z=k[1]+b;quad(out,pt(x,ramp(x,z),z),pt(x+2,ramp(x+2,z),z),pt(x+2,ramp(x+2,z+2),z+2),pt(x,ramp(x,z+2),z+2),{0,1,0},stone);}
+    for(int a:{8,12})for(int b=2;b<12;b+=2){double x=k[0]+a,z=k[1]+b;quad(out,pt(x,ramp(x,z),z),pt(x,ramp(x,z+2),z+2),pt(x,surface_height(s,x,z+2),z+2),pt(x,surface_height(s,x,z),z),{a==8?1.f:-1.f,0,0},dark);}
+    for(int a=8;a<12;a+=2){double x=k[0]+a,z=k[1]+12;quad(out,pt(x,c.floor+4,z),pt(x+2,c.floor+4,z),pt(x+2,surface_height(s,x+2,z),z),pt(x,surface_height(s,x,z),z),{0,0,-1},stone);}
+    auto occupied=[&](VoxelKey p){return regional_initial(c,p)&&!s.regional_removed.contains(p);};
+    constexpr std::array<VoxelKey,6> dirs={VoxelKey{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+    for(int a=3;a<=9;++a)for(int b=6;b<=10;++b)for(int y=0;y<4;++y){VoxelKey p{k[0]/2+a,y,k[1]/2+b};if(!occupied(p))continue;F3 col=stone;if(regional_internal(c,p)){switch(regional_resource(s,p)){case MineResource::coal:col={.30f,.29f,.27f};break;case MineResource::copper:col={.67f,.42f,.28f};break;case MineResource::iron:col={.65f,.57f,.48f};break;default:break;}}
+        for(auto dir:dirs){if(occupied({p[0]+dir[0],p[1]+dir[1],p[2]+dir[2]}))continue;F3 normal{float(dir[0]),float(dir[1]),float(dir[2])},helper=dir[1]?F3{1,0,0}:F3{0,1,0};F3 u=cross(helper,normal),v=cross(normal,u),center=add(pt(2*p[0]+1,c.floor+2*y-1,2*p[2]+1),normal);quad(out,add(add(center,scale(u,-1)),scale(v,-1)),add(add(center,scale(u,-1)),v),add(add(center,u),v),add(add(center,u),scale(v,-1)),normal,col);}
+    }
 }
 MineResource mine_resource(const TerrainState& s,VoxelKey p){
     if(!inside(p)||p[1]==0)return MineResource::stone;
@@ -207,7 +257,7 @@ double add_water(TerrainState& s,double x,double y,double z,double volume){
     auto cave=cave_cell(x,z);if(w.underground&&cave_valid(cave)&&y>=-.1&&y<3.6){
         double old=amount(w.cave,cave),moved=std::min(volume,14-old);if(moved>0)w.cave[cave]=old+moved;return moved;
     }
-    auto k=surface_cell(x,z);if(!surface_valid(k,world_radius(s))||base_water(s,k[0]*2+1,k[1]*2+1).present||(!w.surface.contains(k)&&w.surface.size()>=2048))return 0;
+    auto k=surface_cell(x,z);if(regional_entrance(s,x,z)||!surface_valid(k,world_radius(s))||base_water(s,k[0]*2+1,k[1]*2+1).present||(!w.surface.contains(k)&&w.surface.size()>=2048))return 0;
     double old=amount(w.surface,k),moved=std::min(volume,(24-old)*4);if(moved>0)w.surface[k]=old+moved/4;return moved;
 }
 double transfer_water(TerrainState& s,double ax,double ay,double az,double bx,double by,double bz,double volume){
@@ -237,7 +287,7 @@ bool step_water(TerrainState& s,msl_context* ctx,double dt){
     if(s.mode!=4||!s.water.enabled||dt==0)return true;
     if(!validate_water(s).empty())return false;
     auto w=s.water;double rain=w.rain?w.rainfall_mm_min*dt/60000:0;
-    std::set<SectorKey> active;auto cell=[&](SectorKey k){if(surface_valid(k,world_radius(s))&&active.size()<2048)active.insert(k);};
+    std::set<SectorKey> active;auto cell=[&](SectorKey k){if(surface_valid(k,world_radius(s))&&active.size()<2048&&!regional_entrance(s,k[0]*2+1,k[1]*2+1))active.insert(k);};
     // Wet cells take precedence. Neighbouring dry cells are bounded by the ABI.
     for(auto [k,v]:w.surface)if(v>0)cell(k);
     for(auto [k,v]:w.surface)if(v>0)for(int x=-1;x<=1;++x)for(int z=-1;z<=1;++z)cell({k[0]+x,k[1]+z});

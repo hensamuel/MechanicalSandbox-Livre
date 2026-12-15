@@ -166,6 +166,7 @@ public:
     std::string machine_transfer(int id,Item,int count,bool deposit);
     std::string configure_machine(int id,int recipe,int filter);
     bool mine_into_machine(int id,VoxelKey);
+    bool mine_regional_into_machine(int id,VoxelKey);
     void logistics_step(double dt);
     std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
     bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}
