@@ -103,6 +103,8 @@ struct State {
     TerrainState terrain;
     Life life;
 };
+struct RailRoute {std::vector<int> segments;double length=0;};
+RailRoute plan_rail_route(const State&,int start,int destination,bool enabled_only=true);
 struct StructuralLoad {size_t link=0;double force=0,ratio=0;};
 std::vector<StructuralLoad> structural_loads(const State&);
 const std::array<std::string_view,8>& example_names();

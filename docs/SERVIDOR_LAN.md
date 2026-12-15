@@ -17,3 +17,6 @@ A senha e o tráfego não são criptografados. Use LAN confiável ou VPN privada
 
 ## Simulação compartilhada (protocolo 2)
 O anfitrião pode executar a física; convidados recebem poses em lotes até 10 Hz e interpolam a visualização, mas não editam durante a simulação. No dedicado, adicione `"simulate": true` ao JSON para executar o mundo carregado. O host grava o estado atual. O cliente ainda é um observador/editor da oficina, não um personagem de sobrevivência independente.
+
+## Protocolo 3 — permissões
+Use `observer_token` opcional no JSON do servidor dedicado ou senha de observador na interface. Deve ser diferente da senha de edição e conter ao menos oito caracteres. Observadores recebem o estado e as poses, mas não podem editar. Clientes precisam da mesma versão de protocolo. Ainda não há identidade persistente ou ACL individual.

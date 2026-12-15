@@ -69,3 +69,8 @@ Motor hidráulico com retorno obrigatório ao reservatório de origem, cilindrad
 
 ## Incremento 18 — Persistência regional e pacotes de peças
 Formato opcional .mslr: manifesto com SHA-256, regiões de 96 m, arquivos imutáveis por hash para entidades, setores gerados, alterações de terreno e inundação. Reutiliza regiões idênticas e publica manifesto por último; preserva .msl e backup. A leitura ainda reconstrói o estado completo em memória e mantém peças/conexões no manifesto. É uma base para streaming de saves, não mundo infinito. Pacotes JSON declarativos de presets de peças existentes, importação explícita, validação pelo codec e inserção na oficina criativa. Sem execução de código de terceiros, sem ABI de plugins nativos. 
+
+## Incremento 19 — Prévia Linux e roteamento ferroviário
+- Protocolo 3 com credenciais separadas para edição e observação; autorização no servidor, campos de senha mascarados e teste loopback de observador.
+- Roteamento por Dijkstra entre pontas de trilhos ancorados, respeitando distância e ângulo entre segmentos; seleção visual dos trechos de uma rota. Não controla trens automaticamente nem reserva vias.
+- Versão 3.0.0-linux-preview.1, exportação Linux x86-64 com instruções, launcher, identificação do commit e checksum do executável. Distribuição final permanece adiada.

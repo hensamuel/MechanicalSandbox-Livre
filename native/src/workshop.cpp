@@ -9,9 +9,32 @@
 #include <numeric>
 #include <sstream>
 #include <cstdlib>
+#include <queue>
 
 namespace msl::app {
 using namespace detail;
+RailRoute plan_rail_route(const State& state,int start,int destination,bool enabled_only){
+    struct Rail{int id;double length;Vec3 end[2];};std::vector<Rail> rails;std::unordered_map<int,size_t> ids;
+    for(auto& p:state.parts)if(p.kind=="rail_segment"&&p.anchored&&(!enabled_only||p.enabled)){
+        // Z axis after YXZ Euler rotation (Godot convention).
+        double x=std::sin(p.rotation.y)*std::cos(p.rotation.x),y=-std::sin(p.rotation.x),z=std::cos(p.rotation.y)*std::cos(p.rotation.x);
+        double half=p.dimensions.z*p.scale*.5;if(!std::isfinite(half)||half<=0)continue;
+        ids[p.id]=rails.size();rails.push_back({p.id,2*half,{{p.position.x-x*half,p.position.y-y*half,p.position.z-z*half},{p.position.x+x*half,p.position.y+y*half,p.position.z+z*half}}});
+    }
+    if(!ids.contains(start)||!ids.contains(destination))return {};
+    using Cell=std::array<int,3>;std::map<Cell,std::vector<std::pair<size_t,int>>> grid;
+    auto cell=[](Vec3 v){return Cell{int(std::floor(v.x)),int(std::floor(v.y)),int(std::floor(v.z))};};
+    for(size_t i=0;i<rails.size();++i)for(int e=0;e<2;++e)grid[cell(rails[i].end[e])].push_back({i,e});
+    // State = rail + endpoint used to enter. Traversal must exit opposite end.
+    size_t n=rails.size()*2,src=ids[start],dst=ids[destination];std::vector<double> cost(n,1e100);std::vector<size_t> parent(n,n);
+    using Q=std::pair<double,size_t>;std::priority_queue<Q,std::vector<Q>,std::greater<Q>> queue;
+    for(int e=0;e<2;++e){size_t i=2*src+e;cost[i]=rails[src].length;queue.push({cost[i],i});}
+    size_t finish=n;
+    while(!queue.empty()){auto [distance,i]=queue.top();queue.pop();if(distance!=cost[i])continue;size_t r=i/2;if(r==dst){finish=i;break;}auto p=rails[r].end[1-i%2],from=rails[r].end[i%2];auto k=cell(p);
+        for(int x=-1;x<=1;++x)for(int y=-1;y<=1;++y)for(int z=-1;z<=1;++z){auto it=grid.find({k[0]+x,k[1]+y,k[2]+z});if(it==grid.end())continue;for(auto [j,e]:it->second){if(j==r)continue;auto q=rails[j].end[e],to=rails[j].end[1-e];double gap=std::hypot(std::hypot(q.x-p.x,q.y-p.y),q.z-p.z);if(gap>.65)continue;double dot=((p.x-from.x)*(to.x-q.x)+(p.y-from.y)*(to.y-q.y)+(p.z-from.z)*(to.z-q.z))/(rails[r].length*rails[j].length);if(dot<.25)continue;size_t next=2*j+e;double value=distance+gap+rails[j].length;if(value<cost[next]){cost[next]=value;parent[next]=i;queue.push({value,next});}}}
+    }
+    if(finish==n)return {};RailRoute out;out.length=cost[finish];for(size_t i=finish;i<n;i=parent[i])out.segments.push_back(rails[i/2].id);std::reverse(out.segments.begin(),out.segments.end());return out;
+}
 std::vector<StructuralLoad> structural_loads(const State& s){
     // Deterministic shortest support forest. Rigid welds only; hinges and free assemblies remain in the physics engine.
     size_t n=s.parts.size();std::unordered_map<int,size_t> ix;ix.reserve(n);std::vector<std::vector<std::pair<size_t,size_t>>> edges(n);std::vector<int> parent(n,-1);std::vector<size_t> via(n),order;std::vector<double> mass(n),moment(n);order.reserve(n);for(size_t i=0;i<n;++i){ix.emplace(s.parts[i].id,i);mass[i]=s.parts[i].mass;if(s.parts[i].anchored){parent[i]=int(i);order.push_back(i);}}

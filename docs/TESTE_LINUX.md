@@ -1,0 +1,16 @@
+# MechanicalSandbox Livre — teste Linux x86-64
+
+Artefato de desenvolvimento (não é distribuição definitiva). Baixe o artefato MechanicalSandbox-CPP-Linux-x86_64 do workflow Aplicação C++ — Linux e Windows, descompacte o ZIP externo e extraia o tar.gz. Mantenha todos os arquivos juntos.
+
+```sh
+mkdir -p ~/Jogos/MechanicalSandbox
+tar -xzf MechanicalSandbox-CPP-Linux.tar.gz -C ~/Jogos/MechanicalSandbox
+cd ~/Jogos/MechanicalSandbox
+./MechanicalSandbox-CPP.x86_64
+```
+
+Se necessário, use chmod +x no executável. Builds preview incluem run.sh e BUILD.txt. Não é necessário instalar Godot para executar o exportado. O jogo usa OpenGL Compatibility; é preciso driver gráfico funcional. Autoteste sem janela: ./MechanicalSandbox-CPP.x86_64 --headless -- --self-test
+
+Roteiro: testar a oficina inicial, Simular/Pausar, Novo mundo / semente, sobrevivência, inventário, salvar/abrir .msl e .mslr, mapa, conexões LAN com outra instância em user data separado (para não compartilhar arquivos locais), servidor dedicado, e diagnóstico/CSV. Preserve cópia dos saves antes de testar. Em caso de falha, abra pelo terminal e envie log, seed, BUILD.txt, GPU/driver e passos para reproduzir.
+
+Servidor: leia docs/SERVIDOR_LAN.md no repositório. Protocolo 3 requer builds compatíveis. Tráfego não cifrado; LAN confiável ou VPN.

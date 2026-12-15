@@ -4,7 +4,7 @@
 #include <span>
 #include <vector>
 namespace msl::app {
-inline constexpr uint32_t session_protocol=2, session_max_frame=8*1024*1024;
+inline constexpr uint32_t session_protocol=3, session_max_frame=8*1024*1024;
 struct SessionFrame {
     std::vector<uint8_t> bytes;
     size_t offset=0;
