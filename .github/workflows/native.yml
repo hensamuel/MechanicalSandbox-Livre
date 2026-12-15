@@ -4,6 +4,11 @@ on:
     branches: [native-core]
     paths: ['native/**', '.github/workflows/native.yml']
   workflow_dispatch:
+    inputs:
+      long_stress:
+        description: 'Executar 60 minutos de tempo simulado (216000 ticks)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -24,6 +29,9 @@ jobs:
           ./build-native/msl_bench | tee benchmark.csv
           ./build-native/msl_sim_bench | tee simulation-benchmark.csv
           ./build-native/msl_workshop_bench | tee workshop-benchmark.csv
+      - name: Estresse prolongado opcional
+        if: runner.os == 'Linux' && inputs.long_stress == true
+        run: ./build-native/msl_workshop_bench --stress 216000 | tee stress-60min.csv
       - name: Comparar com GDScript real
         if: runner.os == 'Linux'
         run: |
@@ -40,6 +48,7 @@ jobs:
             benchmark.csv
             simulation-benchmark.csv
             workshop-benchmark.csv
+            stress-60min.csv
             native-reference.json
   sanitizers:
     runs-on: ubuntu-24.04

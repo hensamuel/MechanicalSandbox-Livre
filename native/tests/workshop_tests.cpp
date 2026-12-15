@@ -1,5 +1,6 @@
 #include "msl/workshop.hpp"
 #include <algorithm>
+#include "msl/performance.hpp"
 #include "msl/part_geometry.hpp"
 #include "msl/cable_geometry.hpp"
 #include <cmath>
@@ -108,5 +109,6 @@ int main(){
     {ChannelConfig q;q.low=-.5;q.high=.7;q.rest=.1;CHECK(std::abs(touch_axis(q,-1)+.5)<1e-9&&std::abs(touch_axis(q,1)-.7)<1e-9&&touch_axis(q,0)==q.rest);auto bad=w.state();bad.touch_layout[0].size=1;CHECK(!w.replace(bad).empty());}
     {auto plan=plan_stream(true,0,0,2,{{150,150,30,0,2}});CHECK(plan.physical.contains({144,144})&&plan.physical.contains({168,144}));CHECK(plan.visual.size()>plan.physical.size());CHECK(plan.retain.size()>=plan.visual.size());auto terrain=TerrainState{};terrain.mode=4;terrain.wide=true;std::unique_ptr<msl_context,decltype(&msl_destroy)> ctx(msl_create(1),msl_destroy);auto full=generate_terrain(ctx.get(),terrain,{{-96,-96}});CHECK(full.size()==1);auto low=terrain_lod(full[0].vertices,{-96,-96},3);CHECK(low.size()<full[0].vertices.size()&&low.size()%3==0);for(auto& v:full[0].vertices)if(v.x==-96||v.x==-72||v.z==-96||v.z==-72)CHECK(std::any_of(low.begin(),low.end(),[&](auto& q){return q.x==v.x&&q.y==v.y&&q.z==v.z;}));auto hole=generate_terrain(ctx.get(),terrain,{{24,24}});CHECK(hole.size()==1&&terrain_lod(hole[0].vertices,{24,24},4).size()==hole[0].vertices.size());}
     {TerrainState env;env.mode=4;env.wide=true;auto rows=sector_scenery(env,{-96,-96});CHECK(!rows.empty());auto id=rows[0].id;env.scenery_damage[id]=1;auto restored=sector_scenery(env,{-96,-96});CHECK(std::none_of(restored.begin(),restored.end(),[&](auto& r){return r.id==id;}));CHECK(affected_mine_chunks({3,3,3}).size()==4);CHECK(affected_mine_chunks({1,1,1}).size()==1);env.water.enabled=env.water.rain=env.water.catchment_rain=true;std::unique_ptr<msl_context,decltype(&msl_destroy)> ctx(msl_create(1),msl_destroy);CHECK(step_water(env,ctx.get(),1));CHECK(env.water.rain_input>0&&env.water.rain_cursor==64);CHECK(std::abs(water_volume(env)-env.water.rain_input-env.water.source_input+env.water.source_output)<1e-4);}
+    {TimingWindow<4> timing;for(double v:{1.,2.,3.,4.,5.})timing.add(v);auto stats=timing.stats();CHECK(stats.n==4&&stats.median==3&&stats.peak==5);QualityController quality;CHECK(quality.update(0,35,1)==0&&quality.update(0,35,1)==0&&quality.update(0,35,1)==1);}
     std::cout<<"WORKSHOP CORE PASS\n";
 }
