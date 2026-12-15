@@ -52,3 +52,6 @@ Servidor TCP autoritativo, descoberta UDP, conexão direta, senha de sessão, pr
 
 ## Incremento 13 — Corrente alternada experimental
 Inversor CA de reserva finita recarregável, tensão bipolar senoidal e retificador CA-CC que entrega energia por porta de recarga. Solver nodal passa a limitar a energia de fontes com EMF negativa. Os dois componentes são exclusivos dos terminais nodais (não aceitam atalhos de fio direcional). Frequência didática até 5 Hz para resolução temporal atual, não representa rede 50/60 Hz ou eletrônica de chaveamento. Catálogo 137. Teste de polaridade e balanço energético.
+
+## Incremento 14 — Interfaces e servidor próprio
+Inventário em grade de 28 tipos de item, seleção e ações de consumo/equipamento/atalho; inventário continua agregado no núcleo, sem limite de pilhas físicas. Editor visual sequencial de blocos RPN com entradas, constantes e operações, validação antes de aplicar. Servidor dedicado usa o mesmo executável Godot em modo headless, com arquivo JSON local e salvamento atômico a cada 5 segundos quando há mudanças. Somente oficina criativa pausada. Não requer infraestrutura central.

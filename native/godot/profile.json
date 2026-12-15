@@ -81,6 +81,7 @@
     "ProgressBar",
     "TCPServer",
     "StreamPeerTCP",
-    "PacketPeerUDP"
+    "PacketPeerUDP",
+    "GridContainer"
   ]
 }

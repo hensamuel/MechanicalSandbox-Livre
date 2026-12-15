@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <functional>
+#include <algorithm>
 #include <memory>
 namespace godot {
 class MSLLanSession {
