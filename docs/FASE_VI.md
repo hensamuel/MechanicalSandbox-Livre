@@ -46,3 +46,6 @@
 
 ### Incremento 11 — Navegação
 - Mapa de setores conhecidos, zoom local, posição, retorno e marcadores nomeados. Seleção de destino com direção cardinal e distância. Limite de 128 marcadores por mundo; persistência no modelo v13 com leitura das versões anteriores.
+
+## Incremento 12 — Oficina cooperativa LAN (experimental)
+Servidor TCP autoritativo, descoberta UDP, conexão direta, senha de sessão, protocolo versionado, limite de oito conexões, mensagens limitadas e operações add/connect/remove validadas. Convidados visualizam cópia da oficina, sem gravá-la como recuperação local; anfitrião publica estado ao aceitar edição ou por comando. Somente criação pausada. Porta padrão 47630 TCP/UDP. Sem criptografia: usar rede confiável ou VPN, não expor diretamente à Internet. Ainda não é multiplayer de sobrevivência nem sincronização de física em tempo real. Permissão INTERNET no APK nativo.

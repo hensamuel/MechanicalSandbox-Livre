@@ -78,6 +78,9 @@
     "Shader",
     "ShaderMaterial",
     "InputEventKey",
-    "ProgressBar"
+    "ProgressBar",
+    "TCPServer",
+    "StreamPeerTCP",
+    "PacketPeerUDP"
   ]
 }
