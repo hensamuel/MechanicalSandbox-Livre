@@ -38,6 +38,7 @@ void Workshop::report_loads(){
 bool Workshop::step(double dt,const std::array<double,8>& channels){
     if(!ctx_||!bounded(dt,0,1))return false;
     for(auto x:channels)if(!bounded(x,-1,1))return false;
+    std::array<double,8> effective;for(size_t i=0;i<effective.size();++i)effective[i]=channel_output(state_.panel[i],channels[i]);
     auto& p=state_.parts;size_t n=p.size();
     if(!refresh_topology())return false;
     auto& ix=topology_.ix;auto& wires=topology_.wires;auto& inputs=topology_.inputs;
@@ -47,7 +48,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         q.power=0;q.amps=0;q.measured_voltage=0;q.signal_in=0;
         if(one(q.kind,{"timer","pwm","controller"}))q.elapsed+=dt;
         if(q.channel&&one(q.kind,{"lever","button","pot"})){
-            double a=channels[size_t(q.channel-1)];
+            double a=effective[size_t(q.channel-1)];
             q.control=q.kind=="button"?(a>.5?q.control_max:q.control_rest):q.control_return?(a>=0?std::lerp(q.control_rest,q.control_max,a):std::lerp(q.control_rest,q.control_min,-a)):q.control_min+(q.control_max-q.control_min)*(a+1)*.5;
         }
     }
@@ -84,7 +85,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         if(q.kind=="counter"){bool high=q.signal_in>.5;if(high&&!q.last_high)q.pulse_count=(q.pulse_count+1)%(q.count_limit+1);q.last_high=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?channels[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // The directional wire path is re-evaluated after every fuse/charge change.
     std::function<bool(size_t,std::vector<size_t>&,std::vector<bool>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<bool>& seen){

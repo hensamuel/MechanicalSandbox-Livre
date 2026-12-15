@@ -76,5 +76,8 @@ int main(){
     CHECK(reel_length(2,3,0,0,.2,100,0,false,.5,10,.1)==3);CHECK(reel_length(2,3,-100,2,.2,100,50,true,.5,10,.1)>2);
     CHECK(motor_speed(0,120,1,1,.1,0,.016)>0&&motor_speed(0,120,1,1,.1,0,.016)<120);
     w.clear();for(int k=0;k<150;++k){int a=w.add("block",{});CHECK(a>0&&w.erase(a));CHECK(w.step(.016,controls));}CHECK(w.state().parts.empty());
+    ChannelConfig channel;channel.low=-.25;channel.high=.75;channel.rest=.1;channel.value=.1;channel.invert=true;CHECK(channel_output(channel,1)==-.75);CHECK(channel_output(channel,-1)==.25);
+    w.clear();b=w.add("battery",{});m=w.add("motor",{});w.find(m)->channel=1;w.runtime().panel[0]=channel;CHECK(w.connect(b,m,"wire").empty());controls[0]=1;CHECK(w.step(.016,controls));CHECK(std::abs(w.find(m)->rpm+90)<1e-8);
+    auto no_snap=w.state();no_snap.snap_step=0;CHECK(w.replace(no_snap).empty());
     std::cout<<"WORKSHOP CORE PASS\n";
 }

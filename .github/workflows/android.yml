@@ -86,7 +86,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/msl-cpp-app/.godot"
           printf 'res://addons/msl_native/msl.gdextension\n' > "$RUNNER_TEMP/msl-cpp-app/.godot/extension_list.cfg"
           godot --headless --editor --path "$RUNNER_TEMP/msl-cpp-app" --import 2>&1 | tee /tmp/cpp-import.log
-          timeout 60 godot --headless --path "$RUNNER_TEMP/msl-cpp-app" -- --self-test 2>&1 | tee /tmp/cpp-app.log
+          MSL_LEGACY_FIXTURE="$RUNNER_TEMP/legacy.msl" timeout 60 godot --headless --path . --script tests/legacy_fixture.gd 2>&1 | tee /tmp/legacy-fixture.log
+          grep -q "LEGACY FIXTURE: PASS" /tmp/legacy-fixture.log
+          timeout 90 godot --headless --path "$RUNNER_TEMP/msl-cpp-app" -- --self-test "--legacy-fixture=$RUNNER_TEMP/legacy.msl" 2>&1 | tee /tmp/cpp-app.log
           if grep -E 'SCRIPT ERROR|Parse Error|ERROR:|NATIVE APP RESULT: FAIL' /tmp/cpp-app.log; then exit 1; fi
           grep -q 'NATIVE APP RESULT: PASS' /tmp/cpp-app.log
           test -z "$(find "$RUNNER_TEMP/msl-cpp-app" -name '*.gd' -print -quit)"
@@ -185,4 +187,5 @@ jobs:
             /tmp/fallback.log
             /tmp/cpp-import.log
             /tmp/cpp-app.log
+            /tmp/legacy-fixture.log
           if-no-files-found: ignore

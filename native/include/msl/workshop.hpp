@@ -58,6 +58,8 @@ double spring_force(double length,double rest,double speed,double stiffness,doub
 double cable_tension(double distance,double rest,double speed,double strength);
 double reel_length(double length,double actual,double rpm,double torque,double drum,double strength,double tension,bool brake,double low,double high,double dt);
 double motor_speed(double rpm,double target,double torque,double inertia,double drag,double load,double dt);
+struct ChannelConfig {std::string name;int mode=0;double value=0,low=-1,high=1,rest=0;bool invert=false;};
+double channel_output(const ChannelConfig&,double raw);
 struct State {
     std::vector<Part> parts;
     std::vector<Link> links;
@@ -68,6 +70,10 @@ struct State {
     double hour=14,day_minutes=12;
     std::string extra_json;
     double snap_step=.25;
+    std::array<ChannelConfig,8> panel{};
+    Vec3 view_target{0,1,0},view_free{0,2,12};
+    double view_fov=65,view_speed=6,view_sensitivity=1,view_yaw=.65,view_pitch=.65,view_distance=15;
+    bool view_ortho=false;
     bool surface_place=true,show_grid=true,show_links=true,show_flow=true,selective_terrain=false,water_enabled=false;
     int performance=0;
     TerrainState terrain;
