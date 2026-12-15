@@ -100,7 +100,7 @@ static func branch(part,delta: float,guess: float) -> Vector2:
 		_:
 			return Vector2(maxf(absf(part.live_input),0.000001)/maxf(part.resistance,0.1),0)
 
-static func solve(parts: Dictionary,ports: Dictionary,delta: float,powered: Dictionary) -> void:
+static func solve(parts: Dictionary,ports: Dictionary,delta: float,powered: Dictionary,native = null,workers: int = 1) -> bool:
 	var node_ids := {}
 	var elements := []
 	for id in ports:
@@ -117,7 +117,7 @@ static func solve(parts: Dictionary,ports: Dictionary,delta: float,powered: Dict
 				node_ids[node_id] = -1
 		elements.append({"id":id,"p":pair.terminal_p,"n":pair.terminal_n})
 	if node_ids.size()>MAX_NODES or elements.is_empty():
-		return
+		return false
 	var count := 0
 	for id in node_ids:
 		if parts[id].kind!="ground":
@@ -131,25 +131,52 @@ static func solve(parts: Dictionary,ports: Dictionary,delta: float,powered: Dict
 		if idx>=0:
 			x[idx] = parts[id].node_voltage
 	var models := {}
-	for iteration in 6:
-		var matrix := []
-		var rhs := []
-		rhs.resize(count)
-		rhs.fill(0.0)
-		for i in count:
-			var row := []
-			row.resize(count)
-			row.fill(0.0)
-			row[i] = 1e-8
-			matrix.append(row)
-		for e in elements:
-			var p: int = node_ids[e.p]
-			var n: int = node_ids[e.n]
-			var guess := voltage_at(p,x)-voltage_at(n,x)
-			var model := branch(parts[e.id],delta,guess)
-			models[e.id] = model
-			stamp(matrix,rhs,p,n,model.x,model.y)
-		x = gaussian(matrix,rhs)
+	var used_native := false
+	if native!=null:
+		var endpoints := PackedInt32Array()
+		var packed := PackedFloat64Array()
+		endpoints.resize(elements.size()*2)
+		packed.resize(elements.size()*5)
+		for i in elements.size():
+			var e: Dictionary = elements[i]
+			var part = parts[e.id]
+			var threshold := 0.7 if part.kind=="diode" else (2.0 if part.kind=="led" else 0.0)
+			var off := branch(part,delta,threshold)
+			var on := branch(part,delta,threshold+1.0)
+			endpoints[i*2] = node_ids[e.p]
+			endpoints[i*2+1] = node_ids[e.n]
+			packed[i*5] = off.x
+			packed[i*5+1] = off.y
+			packed[i*5+2] = on.x
+			packed[i*5+3] = on.y
+			packed[i*5+4] = threshold
+		var result: PackedFloat64Array = native.circuit_step(x,endpoints,packed,workers)
+		if result.size()==count+elements.size()*2:
+			used_native = true
+			for i in count:
+				x[i] = result[i]
+			for i in elements.size():
+				models[elements[i].id] = Vector2(result[count+i*2],result[count+i*2+1])
+	if not used_native:
+		for iteration in 6:
+			var matrix := []
+			var rhs := []
+			rhs.resize(count)
+			rhs.fill(0.0)
+			for i in count:
+				var row := []
+				row.resize(count)
+				row.fill(0.0)
+				row[i] = 1e-8
+				matrix.append(row)
+			for e in elements:
+				var p: int = node_ids[e.p]
+				var n: int = node_ids[e.n]
+				var guess := voltage_at(p,x)-voltage_at(n,x)
+				var model := branch(parts[e.id],delta,guess)
+				models[e.id] = model
+				stamp(matrix,rhs,p,n,model.x,model.y)
+			x = gaussian(matrix,rhs)
 	for id in node_ids:
 		var part = parts[id]
 		part.node_voltage = voltage_at(node_ids[id],x)
@@ -175,3 +202,4 @@ static func solve(parts: Dictionary,ports: Dictionary,delta: float,powered: Dict
 				part.power = clampf(maxf(0,current)*part.resistance/10.0,0,1)
 			if part.power>0:
 				powered[e.id] = true
+	return used_native

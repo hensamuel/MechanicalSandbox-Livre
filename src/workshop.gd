@@ -2484,7 +2484,7 @@ func open_performance() -> void:
 	property_box.add_child(graphics_picker)
 	property_toggle("Simplificar terreno distante (LOD visual)",terrain_lod,set_terrain_lod)
 	if ClassDB.class_exists("MSLTerrain"):
-		property_toggle("Núcleo C++: terreno, água e transmissão (experimental)",terrain_native,set_native_terrain)
+		property_toggle("Núcleo C++: simulação e terreno (experimental)",terrain_native,set_native_terrain)
 	var detail := Label.new()
 	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras, MSAA 2× e maior distância de folhagem."
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2766,6 +2766,8 @@ func refresh_diagnostics() -> void:
 	lines.append("")
 	lines.append("Quadro P95: %.2f ms | scripts de física (média): %.2f ms" % [frame_p95(),physics_average_usec/1000.0])
 	lines.append("Transmissão: %s | participantes: %d" % [network.mechanical_backend,network.mechanical_participants])
+	lines.append("Circuitos: %s | participantes: %d" % [network.circuit_backend,network.circuit_participants])
+	lines.append("Fluidos: %s | participantes: %d" % [network.fluid_backend,network.fluid_participants])
 	lines.append("Reconstruções de topologia da rede: %d" % network.topology_rebuilds)
 	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])

@@ -1,4 +1,5 @@
 #include "msl/core.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -80,6 +81,32 @@ int main(){
     mn[0].parent=4;
     CHECK(msl_mechanical_step(b,mn.data(),mn.size(),mb.data(),mb.size())==MSL_INVALID);
     CHECK(mb[0].rpm==120);
+    // Four grounded but electrically independent circuits.
+    double initial[4]={0,0,0,0};
+    int32_t ce[16];double cm[40];
+    for(int i=0;i<4;++i){
+        ce[i*4]=i;ce[i*4+1]=-1;ce[i*4+2]=i;ce[i*4+3]=-1;
+        const double data[]={10,12,10,12,0, .1,0,.1,0,0};
+        std::copy(data,data+10,cm+i*10);
+    }
+    double ca[20],cb[20];
+    CHECK(msl_circuit_step(a,initial,4,ce,cm,8,ca,20)==MSL_OK);
+    CHECK(msl_circuit_step(b,initial,4,ce,cm,8,cb,20)==MSL_OK);
+    for(int i=0;i<20;++i)CHECK(ca[i]==cb[i]);
+    CHECK(std::abs(ca[0]-120./10.10000001)<1e-9);
+    // Hydraulic reservoir, powered pump, valve, active cylinder.
+    int32_t fi[]={-1,0,1, 0,1,1, 1,4,1, 2,5,7};
+    double fv[]={10,10,0,100,4,0,1,0,1,.01,
+                 0,10,0,100,4,1,1,0,1,.01,
+                 0,10,0,100,4,0,.5,0,1,.01,
+                 0,10,0,100,4,0,1,0,1,.01};
+    double fa[12],fb[12];
+    CHECK(msl_fluid_step(a,fi,fv,4,.25,fa,12)==MSL_OK);
+    CHECK(msl_fluid_step(b,fi,fv,4,.25,fb,12)==MSL_OK);
+    for(int i=0;i<12;++i)CHECK(fa[i]==fb[i]);
+    CHECK(fa[9]==50&&std::abs(fa[11]-.05)<1e-12&&fa[1]==10);
+    fi[0]=3;
+    CHECK(msl_fluid_step(a,fi,fv,4,.25,fa,12)==MSL_INVALID);
     msl_destroy(a);msl_destroy(b);
     std::cout<<"TEST RESULT: PASS\n";
 }

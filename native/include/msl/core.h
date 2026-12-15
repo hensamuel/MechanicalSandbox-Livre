@@ -75,6 +75,18 @@ typedef struct { double rpm, torque, sun_rpm, ring_rpm; } msl_mech_result;
 MSL_API int msl_mechanical_step(msl_context* ctx, const msl_mech_node* nodes,
     size_t count, msl_mech_result* output, size_t capacity);
 
+/* Packed interfaces: immutable input; output written only on success.
+   Circuit: endpoints [p,n] (-1 ground), models [g_off,emf_off,g_on,emf_on,threshold].
+   Output [node voltages..., final iteration g/emf pairs...]. */
+MSL_API int msl_circuit_step(msl_context*, const double* initial, size_t nodes,
+    const int32_t* endpoints, const double* models, size_t elements, double* output, size_t capacity);
+/* Fluid: rows of [parent,kind,flags] and 10 doubles
+   [volume,capacity,pressure,pressure_limit,flow_limit,power,input,extension,stroke,area].
+   Kinds 0 reservoir,1 pump,2 compressor,3 air tank,4 valve,5 hydraulic,6 pneumatic,7 gauge.
+   Flags enabled=1, actuator=2, valid actuator geometry=4.
+   Output [pressure,volume,extension] per row. */
+MSL_API int msl_fluid_step(msl_context*, const int32_t* indices,const double* values,
+    size_t count,double delta,double* output,size_t capacity);
 #ifdef __cplusplus
 }
 #endif

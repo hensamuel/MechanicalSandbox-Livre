@@ -198,3 +198,163 @@ int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
         return MSL_OK;
     }catch(...){return MSL_ERROR;}
 }
+
+namespace {
+struct Islands {
+    std::vector<uint32_t> parent;
+    explicit Islands(size_t n):parent(n){std::iota(parent.begin(),parent.end(),0u);}
+    uint32_t root(uint32_t i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;}
+    void join(uint32_t a,uint32_t b){a=root(a);b=root(b);if(a!=b)parent[b]=a;}
+    std::vector<std::vector<uint32_t>> groups(){
+        std::vector<std::vector<uint32_t>> out;
+        std::vector<int> index(parent.size(),-1);
+        for(uint32_t i=0;i<parent.size();++i){
+            auto r=root(i);if(index[r]<0){index[r]=int(out.size());out.emplace_back();}
+            out[size_t(index[r])].push_back(i);
+        }return out;
+    }
+};
+bool finite_values(const double* p,size_t n){for(size_t i=0;i<n;++i)if(!std::isfinite(p[i]))return false;return true;}
+}
+int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
+    const int32_t* ep,const double* models,size_t m,double* out,size_t cap){
+    if(!ctx||n>32||m>4096||cap<n+2*m||(n&&!initial)||(m&&(!ep||!models))||((n||m)&&!out))return MSL_INVALID;
+    try{
+        std::lock_guard lock(ctx->api);
+        if(!finite_values(initial,n)||!finite_values(models,m*5))return MSL_INVALID;
+        Islands graph(n);
+        for(size_t e=0;e<m;++e){
+            int p=ep[2*e],q=ep[2*e+1];
+            if(p < -1 || q < -1 || p>=int(n)||q>=int(n)||models[5*e]<0||models[5*e+2]<0)return MSL_INVALID;
+            if(p>=0&&q>=0)graph.join(uint32_t(p),uint32_t(q));
+        }
+        auto groups=graph.groups();
+        std::vector<std::vector<size_t>> edges(groups.size());
+        std::vector<int> group(n,-1),local(n,-1);
+        for(size_t k=0;k<groups.size();++k)
+            for(size_t i=0;i<groups[k].size();++i){group[groups[k][i]]=int(k);local[groups[k][i]]=int(i);}
+        std::vector<double> result(n+2*m,0.);
+        for(size_t e=0;e<m;++e){
+            int p=ep[2*e],q=ep[2*e+1];
+            if(p>=0||q>=0)edges[size_t(group[p>=0?p:q])].push_back(e);
+            else {const double* model=models+5*e;int off=0.>model[4]?2:0;result[n+2*e]=model[off];result[n+2*e+1]=model[off+1];}
+        }
+        ctx->pool.run(groups.size(),[&](size_t k){
+            size_t count=groups[k].size();
+            std::vector<double> x(count),rhs(count),matrix(count*count);
+            for(size_t i=0;i<count;++i)x[i]=initial[groups[k][i]];
+            for(int iteration=0;iteration<6;++iteration){
+                std::fill(rhs.begin(),rhs.end(),0.);std::fill(matrix.begin(),matrix.end(),0.);
+                for(size_t i=0;i<count;++i)matrix[i*count+i]=1e-8;
+                for(auto e:edges[k]){
+                    int p=ep[e*2],q=ep[e*2+1];
+                    p=p>=0?local[p]:-1;q=q>=0?local[q]:-1;
+                    double guess=(p>=0?x[p]:0.)-(q>=0?x[q]:0.);
+                    const double* model=models+5*e;int off=guess>model[4]?2:0;
+                    double g=model[off],emf=model[off+1];
+                    result[n+2*e]=g;result[n+2*e+1]=emf;
+                    if(p==q)continue;
+                    if(p>=0){matrix[p*count+p]+=g;rhs[p]+=g*emf;}
+                    if(q>=0){matrix[q*count+q]+=g;rhs[q]-=g*emf;}
+                    if(p>=0&&q>=0){matrix[p*count+q]-=g;matrix[q*count+p]-=g;}
+                }
+                for(size_t i=0;i<count;++i){
+                    size_t best=i;
+                    for(size_t j=i+1;j<count;++j)if(std::abs(matrix[j*count+i])>std::abs(matrix[best*count+i]))best=j;
+                    if(best!=i){for(size_t j=0;j<count;++j)std::swap(matrix[i*count+j],matrix[best*count+j]);std::swap(rhs[i],rhs[best]);}
+                    double pivot=matrix[i*count+i];if(std::abs(pivot)<1e-14)continue;
+                    for(size_t j=i+1;j<count;++j){
+                        double factor=matrix[j*count+i]/pivot;if(std::abs(factor)<1e-15)continue;
+                        for(size_t l=i;l<count;++l)matrix[j*count+l]-=factor*matrix[i*count+l];
+                        rhs[j]-=factor*rhs[i];
+                    }
+                }
+                for(size_t i=count;i-->0;){
+                    double v=rhs[i];for(size_t j=i+1;j<count;++j)v-=matrix[i*count+j]*x[j];
+                    x[i]=std::abs(matrix[i*count+i])>1e-14?v/matrix[i*count+i]:0.;
+                }
+            }
+            for(size_t i=0;i<count;++i)result[groups[k][i]]=x[i];
+        });
+        if(!finite_values(result.data(),result.size()))return MSL_INVALID;
+        if(!result.empty())std::copy(result.begin(),result.end(),out);
+        return MSL_OK;
+    }catch(...){return MSL_ERROR;}
+}
+
+int msl_fluid_step(msl_context* ctx,const int32_t* ix,const double* v,size_t n,double dt,double* out,size_t cap){
+    if(!ctx||n>4096||cap<n*3||(n&&(!ix||!v||!out))||!std::isfinite(dt)||dt<0||dt>1)return MSL_INVALID;
+    try{
+        std::lock_guard lock(ctx->api);
+        if(!finite_values(v,n*10))return MSL_INVALID;
+        Islands graph(n);
+        for(size_t i=0;i<n;++i){
+            int p=ix[3*i],kind=ix[3*i+1],flags=ix[3*i+2];
+            const double* a=v+10*i;
+            if(p < -1||p>=int(n)||p==int(i)||kind<0||kind>7||flags<0||flags>7||
+               a[0]<0||a[1]<0||a[3]<0||a[4]<0||a[8]<0||a[9]<0)return MSL_INVALID;
+            if(p>=0){if(graph.root(uint32_t(i))==graph.root(uint32_t(p)))return MSL_INVALID;graph.join(uint32_t(i),uint32_t(p));}
+        }
+        auto groups=graph.groups();
+        std::vector<double> result(n*3),consumption(n,0.);
+        std::vector<int> demand(n,0),memo_valid(n,0),consumed(n,0);
+        // Godot Vector2 stores float values even though the surrounding scalar math is double.
+        using State=std::array<float,2>;
+        std::vector<State> memo(n);
+        for(size_t i=0;i<n;++i){result[3*i]=v[10*i+2];result[3*i+1]=v[10*i];result[3*i+2]=v[10*i+7];}
+        auto parent=[&](int i){return ix[3*i];};
+        auto kind=[&](int i){return ix[3*i+1];};
+        auto flags=[&](int i){return ix[3*i+2];};
+        auto source=[&](int i){while(i>=0){int k=kind(i);if(k==1||k==2||k==3)return i;i=parent(i);}return -1;};
+        ctx->pool.run(groups.size(),[&](size_t g){
+            auto supply=[&](auto&& self,int i)->State{
+                if(memo_valid[i])return memo[i];
+                int p=parent(i);State upstream=p>=0?self(self,p):State{};
+                const double* a=v+10*i;State s{};
+                if(flags(i)&1){
+                    double command=std::clamp(std::abs(a[6])*a[5],0.,1.);
+                    switch(kind(i)){
+                    case 0:if(result[3*i+1]>.001)s={.01f,float(a[4])};break;
+                    case 1:if(p>=0&&kind(p)==0&&upstream[1]>0&&a[5]>0)s={float(a[3]*command),float(std::min(a[4],double(upstream[1]))*command)};break;
+                    case 2:s={float(a[3]*command),float(a[4]*command)};break;
+                    case 3:s={float(result[3*i]),result[3*i]>.001?float(a[4]):0.f};break;
+                    case 4:{double opening=std::clamp(std::abs(a[6]),0.,1.);s={float(upstream[0]*opening),float(std::min(double(upstream[1]),a[4])*opening)};break;}
+                    default:s=upstream;break;
+                    }
+                }memo[i]=s;memo_valid[i]=1;return s;
+            };
+            for(auto i:groups[g]){
+                const double* a=v+10*i;int p=parent(int(i));
+                if(kind(i)==3){
+                    if(p>=0&&(flags(i)&1)){
+                        State s=supply(supply,p);
+                        if(s[0]>result[3*i])result[3*i+1]=std::min(a[1],result[3*i+1]+s[1]*dt);
+                        result[3*i]=a[3]*result[3*i+1]/std::max(a[1],.001);
+                    }memo_valid[i]=0;
+                }
+            }
+            for(auto i:groups[g]){
+                memo_valid[i]=0;
+                if(flags(i)&2){int r=source(int(i));if(r>=0)++demand[r];}
+            }
+            for(auto i:groups[g]){
+                const double* a=v+10*i;State s=supply(supply,int(i));result[3*i]=s[0];
+                if((kind(i)==5||kind(i)==6)&&(flags(i)&4)){
+                    int r=source(int(i));double flow=double(s[1])/(r>=0?std::max(1,demand[r]):1);
+                    double old=a[7],target=(s[0]>.01&&a[6]>0)?a[8]:0.;
+                    double rate=s[0]>.01?flow*.001/std::max(a[9],.0001):.35;
+                    result[3*i+2]=old+std::clamp(target-old,-rate*dt,rate*dt);
+                    if(r>=0){consumed[r]=1;consumption[r]+=std::abs(result[3*i+2]-old)*a[9]*1000.;}
+                }
+            }
+            for(auto i:groups[g])if(kind(i)==3&&consumed[i]){
+                const double* a=v+10*i;
+                result[3*i+1]=std::max(0.,result[3*i+1]-consumption[i]);
+                result[3*i]=a[3]*result[3*i+1]/std::max(a[1],.001);
+            }
+        });
+        if(!finite_values(result.data(),result.size()))return MSL_INVALID;
+        if(n)std::copy(result.begin(),result.end(),out);
+        return MSL_OK;
+    }catch(...){return MSL_ERROR;}
+}

@@ -78,7 +78,7 @@ static func root_source(id: int,parts: Dictionary,incoming: Dictionary) -> int:
 		current = int(incoming[current])
 	return -1
 
-static func solve(parts: Dictionary,links: Array,delta: float,running: bool) -> void:
+static func solve(parts: Dictionary,links: Array,delta: float,running: bool,native = null,workers: int = 1) -> bool:
 	var incoming := {}
 	var actuators := {}
 	for edge in links:
@@ -87,7 +87,9 @@ static func solve(parts: Dictionary,links: Array,delta: float,running: bool) -> 
 		elif edge.kind == "fluid_actuator":
 			actuators[edge.a] = edge
 	if not running:
-		return
+		return false
+	if native!=null and solve_native(parts,incoming,actuators,delta,native,workers):
+		return true
 	var memo := {}
 	for id in parts:
 		var part = parts[id]
@@ -156,3 +158,81 @@ static func solve(parts: Dictionary,links: Array,delta: float,running: bool) -> 
 			source.fluid_volume = maxf(0.0,source.fluid_volume-float(consumption[root]))
 			source.pressure = source.pressure_limit*source.fluid_volume/maxf(source.fluid_capacity,0.001)
 		# Oil returns to the reservoir implicitly; fluid volume is not consumed by cycling.
+	return false
+
+static func solve_native(parts: Dictionary,incoming: Dictionary,actuators: Dictionary,delta: float,native,workers: int) -> bool:
+	var ids: Array = []
+	var index := {}
+	for id in parts:
+		if parts[id].kind in KINDS:
+			index[id] = ids.size()
+			ids.append(id)
+	if ids.is_empty():
+		return false
+	var indices := PackedInt32Array()
+	var values := PackedFloat64Array()
+	indices.resize(ids.size()*3)
+	values.resize(ids.size()*10)
+	for i in ids.size():
+		var id = ids[i]
+		var part = parts[id]
+		var parent: int = index.get(incoming.get(id,-1),-1)
+		if incoming.has(id) and parent<0:
+			return false
+		var flags := 1 if part.enabled else 0
+		if actuators.has(id):
+			flags |= 2
+			if not parts.has(actuators[id].b):
+				return false
+			var other = parts[actuators[id].b]
+			if other.global_position.distance_to(part.global_position)>=0.001:
+				flags |= 4
+		indices[i*3] = parent
+		indices[i*3+1] = KINDS.find(part.kind)
+		indices[i*3+2] = flags
+		values[i*10] = part.fluid_volume
+		values[i*10+1] = part.fluid_capacity
+		values[i*10+2] = part.pressure
+		values[i*10+3] = part.pressure_limit
+		values[i*10+4] = part.flow_limit
+		values[i*10+5] = part.power
+		values[i*10+6] = part.live_input
+		values[i*10+7] = part.extension
+		values[i*10+8] = part.stroke
+		values[i*10+9] = part.piston_area
+	var result: PackedFloat64Array = native.fluid_step(indices,values,delta,workers)
+	if result.size()!=ids.size()*3:
+		return false
+	for i in ids.size():
+		var id = ids[i]
+		var part = parts[id]
+		part.pressure = result[i*3]
+		part.fluid_volume = result[i*3+1]
+		part.extension = result[i*3+2]
+		if part.kind=="gauge":
+			if part.screen!=null:
+				part.screen.text = "%.0f kPa" % part.pressure
+			continue
+		if not part.kind in ["hydraulic","pneumatic"]:
+			continue
+		part.fluid_force = 0.0
+		if not actuators.has(id):
+			continue
+		var edge: Dictionary = actuators[id]
+		var other = parts[edge.b]
+		var axis: Vector3 = other.global_position-part.global_position
+		var distance := axis.length()
+		if distance<0.001:
+			continue
+		axis /= distance
+		var desired: float = float(edge.length)+part.extension
+		var relative: float = (other.linear_velocity-part.linear_velocity).dot(axis)
+		var limit := minf(part.thrust,part.pressure*1000.0*part.piston_area) if part.pressure>0.01 else minf(part.thrust,20.0)
+		var stiffness := 350.0 if part.kind=="hydraulic" else 120.0
+		var force := clampf((desired-distance)*stiffness-relative*8.0,-limit,limit)
+		part.fluid_force = force
+		if not part.freeze:
+			part.apply_central_force(-axis*force)
+		if not other.freeze:
+			other.apply_central_force(axis*force)
+	return true

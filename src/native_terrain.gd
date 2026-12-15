@@ -67,3 +67,27 @@ func mechanical_step(indices: PackedInt32Array,values: PackedFloat64Array,worker
 	var result: PackedFloat64Array = backend.mechanical_step(indices,values,workers)
 	participants = backend.last_participants()
 	return result
+
+func circuit_step(initial: PackedFloat64Array,endpoints: PackedInt32Array,models: PackedFloat64Array,workers: int) -> PackedFloat64Array:
+	participants = 0
+	if not available():
+		return PackedFloat64Array()
+	if backend==null:
+		backend = ClassDB.instantiate("MSLTerrain")
+	if backend==null or backend.abi_version()!=1 or not backend.has_method("circuit_step"):
+		return PackedFloat64Array()
+	var result: PackedFloat64Array = backend.circuit_step(initial,endpoints,models,workers)
+	participants = backend.last_participants()
+	return result
+
+func fluid_step(indices: PackedInt32Array,values: PackedFloat64Array,delta: float,workers: int) -> PackedFloat64Array:
+	participants = 0
+	if not available():
+		return PackedFloat64Array()
+	if backend==null:
+		backend = ClassDB.instantiate("MSLTerrain")
+	if backend==null or backend.abi_version()!=1 or not backend.has_method("fluid_step"):
+		return PackedFloat64Array()
+	var result: PackedFloat64Array = backend.fluid_step(indices,values,delta,workers)
+	participants = backend.last_participants()
+	return result

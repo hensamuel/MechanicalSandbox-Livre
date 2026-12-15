@@ -19,6 +19,8 @@ protected:
         ClassDB::bind_method(D_METHOD("generate_batch","keys","edit_coords","edit_values","workers"), &MSLTerrain::generate_batch);
         ClassDB::bind_method(D_METHOD("surface_step","cells","edges","sills","delta","workers"), &MSLTerrain::surface_step);
         ClassDB::bind_method(D_METHOD("mechanical_step","indices","values","workers"), &MSLTerrain::mechanical_step);
+        ClassDB::bind_method(D_METHOD("circuit_step","initial","endpoints","models","workers"), &MSLTerrain::circuit_step);
+        ClassDB::bind_method(D_METHOD("fluid_step","indices","values","delta","workers"), &MSLTerrain::fluid_step);
         ClassDB::bind_method(D_METHOD("last_participants"), &MSLTerrain::last_participants);
         ClassDB::bind_method(D_METHOD("abi_version"), &MSLTerrain::abi_version);
     }
@@ -74,6 +76,27 @@ public:
             data[i*4+2]=output[i].sun_rpm;data[i*4+3]=output[i].ring_rpm;
         }
         return result;
+    }
+    bool ensure_context(int workers){
+        participants_=0;
+        if(workers<1||workers>32)return false;
+        if(!ctx_||int(msl_workers(ctx_))!=workers){msl_destroy(ctx_);ctx_=msl_create(uint32_t(workers));}
+        return ctx_!=nullptr;
+    }
+    PackedFloat64Array circuit_step(const PackedFloat64Array& initial,const PackedInt32Array& endpoints,const PackedFloat64Array& models,int workers){
+        if(!ensure_context(workers)||initial.size()>32||endpoints.size()%2||models.size()%5||
+            endpoints.size()/2!=models.size()/5||models.size()/5>4096)return {};
+        PackedFloat64Array result;result.resize(initial.size()+endpoints.size());
+        if(msl_circuit_step(ctx_,initial.ptr(),initial.size(),endpoints.ptr(),models.ptr(),models.size()/5,
+            result.ptrw(),result.size())!=MSL_OK)return {};
+        participants_=int(msl_last_participants(ctx_));return result;
+    }
+    PackedFloat64Array fluid_step(const PackedInt32Array& indices,const PackedFloat64Array& values,double dt,int workers){
+        if(!ensure_context(workers)||indices.size()%3||values.size()%10||indices.size()/3!=values.size()/10||
+           indices.size()/3>4096)return {};
+        PackedFloat64Array result;result.resize(indices.size());
+        if(msl_fluid_step(ctx_,indices.ptr(),values.ptr(),indices.size()/3,dt,result.ptrw(),result.size())!=MSL_OK)return {};
+        participants_=int(msl_last_participants(ctx_));return result;
     }
     Array generate_batch(const PackedInt32Array& keys,const PackedInt32Array& coords,
                          const PackedFloat32Array& values,int workers){

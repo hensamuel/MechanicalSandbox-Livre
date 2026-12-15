@@ -18,6 +18,10 @@ var native_enabled := false
 var native_workers := 1
 var mechanical_backend := "GDScript"
 var mechanical_participants := 0
+var circuit_backend := "GDScript"
+var fluid_backend := "GDScript"
+var circuit_participants := 0
+var fluid_participants := 0
 
 func topology() -> Dictionary:
 	# Ignore mutable length/joint/rope values; only endpoints and kind define connectivity.
@@ -327,6 +331,10 @@ func supply(id: int, parts: Dictionary, wires: Dictionary, seen: Dictionary) -> 
 func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels: Array = [0.0,0.0,0.0,0.0]) -> void:
 	mechanical_backend = "GDScript"
 	mechanical_participants = 0
+	circuit_backend = "GDScript"
+	fluid_backend = "GDScript"
+	circuit_participants = 0
+	fluid_participants = 0
 	var graph := topology()
 	var terminals: Dictionary = graph.terminals
 	var incoming: Dictionary = graph.incoming
@@ -420,8 +428,13 @@ func solve(parts: Dictionary, running: bool, delta: float = 0.0166667, channels:
 			part.screen.text = "0 RPM"
 	if not running:
 		return
-	Circuit.solve(parts,terminals,delta,powered)
-	Fluids.solve(parts,links,delta,running)
+	var adapter = native_solver if native_enabled else null
+	if Circuit.solve(parts,terminals,delta,powered,adapter,native_workers):
+		circuit_backend = "C++"
+		circuit_participants = native_solver.participants
+	if Fluids.solve(parts,links,delta,running,adapter,native_workers):
+		fluid_backend = "C++"
+		fluid_participants = native_solver.participants
 	for part in parts.values():
 		part.delivered_torque = 0.0
 	solve_mechanical(parts,graph,powered)
