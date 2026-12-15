@@ -43,3 +43,6 @@
 ## Incremento 10: clima, desgaste e escalabilidade
 - Perfil climático versionado com campos contínuos de temperatura/umidade, sete biomas, distribuição de recursos e cor do terreno diferenciadas. Estações, vento e precipitação determinados pela semente e idade; neve visual em frio, temperatura do jogador e dano térmico opcional, efeito sazonal em plantas. Não altera o relevo dos mundos antigos. Formato v12.
 - Desgaste de máquinas por operação/carga, reparo consumindo material; gamerules próprias. Índice espacial de carga dinâmica em grippers/esteiras, cache de portas hidráulicas de bombas d'água por passo e seleção rotativa de brocas com orçamento adaptativo, evitando que somente as primeiras brocas funcionem. Desempenho adaptativo durante exploração, estimativa de memória de entidades corrigida. Ainda há scans globais do mundo e não há ECS completo.
+
+### Incremento 11 — Navegação
+- Mapa de setores conhecidos, zoom local, posição, retorno e marcadores nomeados. Seleção de destino com direção cardinal e distância. Limite de 128 marcadores por mundo; persistência no modelo v13 com leitura das versões anteriores.
