@@ -48,5 +48,11 @@ int main(){
     CHECK(std::abs(water_volume(flood)-volume)<1e-7);CHECK(!dynamic_water_mesh(flood).empty());
     flood.water.rain=true;CHECK(w.water_step(.1));CHECK(water_volume(flood)>volume);
     auto invalid_water=w.state();invalid_water.terrain.water.cave[{0,0}]=15;CHECK(!w.replace(invalid_water).empty());
+    CHECK(catalog().size()==85);w.clear();for(auto& s:catalog())CHECK(w.add(s.kind,{})>0);CHECK(Workshop::validate(w.state()).empty());
+    w.clear();int servo=w.add("servo",{}),arm=w.add("beam",{}),rack=w.add("rack",{}),piston=w.add("piston",{}),winch=w.add("winch",{}),hook=w.add("hook",{}),guide=w.add("pulley",{}),water_pump=w.add("water_pump",{}),intake=w.add("water_port",{}),outlet=w.add("water_port",{});
+    CHECK(w.connect(servo,arm,"servo_joint").empty());CHECK(w.connect(rack,arm,"linear_drive").empty());CHECK(w.connect(piston,arm,"actuator").empty());
+    CHECK(w.connect(winch,hook,"winch_cable",3).empty());CHECK(w.connect(winch,guide,"winch_guide").empty());CHECK(w.connect(arm,hook,"physical_rope",2).empty());
+    CHECK(w.connect(water_pump,intake,"water_intake").empty());CHECK(w.connect(water_pump,outlet,"water_outlet").empty());CHECK(!w.connect(water_pump,intake,"water_outlet").empty());
+    CHECK(w.step(.016,controls));CHECK(w.state().links.size()==8);
     std::cout<<"WORKSHOP CORE PASS\n";
 }

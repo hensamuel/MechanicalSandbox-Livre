@@ -74,7 +74,28 @@ const std::vector<PartSpec>& catalog(){
         {"worm","Sem-fim",{.55,1,.55},.8,0xa9b7c2,true},
         {"damper","Amortecedor",{.35,.9,.35},1.2,0x7d9bad,false},
         {"strut","Suspensão telescópica",{.32,.48,.32},1.2,0xbc995e,false},
-        {"wheel_hub","Manga de eixo",{.24,.32,.28},.8,0x8594a4,false}
+        {"wheel_hub","Manga de eixo",{.24,.32,.28},.8,0x8594a4,false},
+        {"sensor","Sensor distância",{0.45,0.35,0.45},0.3,0x5ebbc5,false},
+        {"servo","Servo",{0.65,0.45,0.65},1.0,0xbc91e6,false},
+        {"spring","Mola",{0.35,0.85,0.35},0.5,0xb6d1d9,false},
+        {"piston","Atuador",{0.35,1.2,0.35},1.5,0x95adb9,false},
+        {"wing","Asa",{2,0.12,0.65},0.5,0xd0d8df,false},
+        {"float","Flutuador",{1.6,0.55,0.55},0.5,0x80c5d8,false},
+        {"tube","Tubo",{0.3,1.8,0.3},0.6,0xa0aeba,false},
+        {"camera","Câmera",{0.55,0.4,0.6},0.4,0x546779,false},
+        {"track","Esteira de tração",{0.5,0.65,1.8},3.0,0x46505b,true},
+        {"rack","Cremalheira",{0.35,0.30,1.8},0.8,0xb8c4ce,true},
+        {"crank","Manivela excêntrica",{0.9,0.25,0.9},1.0,0xc6a477,true},
+        {"drill","Broca de escavação",{0.8,1.3,0.8},2.5,0xb2a17e,true},
+        {"rubble","Fragmento de rocha",{0.55,0.48,0.60},3.0,0x969187,false},
+        {"gripper","Garra elétrica",{0.9,0.35,0.65},2.0,0xbca16e,false},
+        {"bucket","Caçamba aberta",{1.4,0.85,1.5},3.0,0xb69b66,false},
+        {"conveyor","Esteira transportadora",{1.2,0.55,2.5},4.0,0x697a85,true},
+        {"winch","Guincho mecânico",{0.95,0.65,0.85},3.5,0x8995a0,true},
+        {"hook","Gancho de içamento",{0.35,0.55,0.30},0.6,0xc6ae76,false},
+        {"water_pump","Bomba de água ambiental",{0.8,0.7,0.7},3.0,0x578b9d,true},
+        {"water_port","Terminal de captação / descarga",{0.35,0.3,0.35},0.5,0x94b4c1,false},
+        {"water_sensor","Sensor de profundidade de água",{0.42,0.28,0.42},0.2,0x5796b8,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){for(const auto& s:catalog())if(kind==s.kind)return &s;return nullptr;}
@@ -82,7 +103,7 @@ namespace {
 bool one(std::string_view s,std::initializer_list<std::string_view> list){return std::find(list.begin(),list.end(),s)!=list.end();}
 bool drive(std::string_view s){return one(s,{"shaft","gear","belt","cross_belt","chain","planet_ring","diff_left","diff_right","bevel_drive","worm_drive"});}
 bool source(std::string_view s){return one(s,{"battery","generator","switch","resistor","fuse","diode","relay"});}
-bool load(std::string_view s){return one(s,{"motor","lamp","led","pump","compressor","thruster"});}
+bool load(std::string_view s){return one(s,{"motor","lamp","led","pump","compressor","thruster","servo","piston","gripper"});}
 bool component(std::string_view s){return source(s)||load(s)||s=="capacitor"||s=="transistor";}
 int fluid_kind(std::string_view s){
     const std::array<std::string_view,8> k={"reservoir","pump","compressor","air_tank","valve","hydraulic","pneumatic","gauge"};
@@ -91,7 +112,7 @@ int fluid_kind(std::string_view s){
 bool vec_ok(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})<=10000;}
 bool bounded(double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;}
 }
-bool physical_joint(std::string_view kind){return one(kind,{"weld","hinge","pin","slider","suspension"});}
+bool physical_joint(std::string_view kind){return one(kind,{"weld","hinge","pin","slider","suspension","servo_joint"});}
 double spring_force(double length,double rest,double speed,double stiffness,double damping,double limit,bool tension_only){
     if(!std::isfinite(length)||!std::isfinite(rest)||!std::isfinite(speed)||!std::isfinite(stiffness)||!std::isfinite(damping)||!std::isfinite(limit)||limit<0)return 0;
     return -std::clamp((length-rest)*stiffness+speed*damping,tension_only?0.:-limit,limit);
@@ -128,6 +149,9 @@ int Workshop::add(std::string_view kind,Vec3 position){
     if(p.air)p.pressure_limit=300;
     if(kind=="button"){p.control_min=0;p.control_max=1;}
     if(kind=="altitude_sensor")p.gain=50;
+    if(kind=="sensor")p.gain=10;
+    if(kind=="water_sensor")p.gain=4;
+    if(kind=="rubble")p.anchored=false;
     if(kind=="gyro_sensor")p.gain=180;
     if(kind=="air_tank")p.fluid_volume=0;
     state_.parts.push_back(p);return p.id;
@@ -157,6 +181,12 @@ std::string Workshop::validate(const State& s){
            !bounded(p.period,.05,60)||!bounded(p.duty,0,1)||!bounded(p.threshold,-1,1)||!bounded(p.gain,-1000,1000)||!bounded(p.bias,-1,1)||
            !bounded(p.control_min,-1,1)||!bounded(p.control_max,p.control_min,1)||!bounded(p.control_rest,p.control_min,p.control_max)||
            !bounded(p.spring_rate,1,10000)||!bounded(p.damping,0,1000)||!bounded(p.suspension_travel,.05,2)||!bounded(p.suspension_force,1,5000)||
+           !bounded(p.camera_fov,20,120)||!bounded(p.camera_tilt,-90,90)||!bounded(p.tooth_pitch,.005,.5)||!bounded(p.gear_thickness,.05,2)||!bounded(p.tooth_depth,.01,.5)||
+           !bounded(p.durability,1,10000)||!bounded(p.health,0,p.durability)||!bounded(p.drill_radius,.5,8)||!bounded(p.drill_rate,.01,10)||
+           !bounded(p.pump_rate,.001,10)||!bounded(p.pump_head,.1,100)||!bounded(p.grip_reach,.1,5)||!bounded(p.grip_force,1,5000)||!bounded(p.cargo_limit,.1,1000)||
+           !bounded(p.drum_radius,.05,2)||!bounded(p.cable_min,.1,100)||!bounded(p.cable_max,p.cable_min,100)||!bounded(p.cable_strength,1,10000)||
+           !bounded(p.linear_travel,.05,5)||!bounded(p.crank_radius,.01,2)||!bounded(p.servo_range,1,180)||!bounded(p.servo_torque,1,1500)||
+           !bounded(p.friction,0,2)||!bounded(p.bounce,0,1)||!bounded(p.roughness,-1,1)||!bounded(p.metallic,-1,1)||p.worm_starts<1||p.worm_starts>8||p.name.size()>256||p.finish_color.size()>16||
            !bounded(p.control,-1,1)||p.logic_mode<0||p.logic_mode>3||p.count_limit<1||p.count_limit>1000||p.program.size()>4096)return "Peça ou propriedade inválida.";
     }
     std::unordered_set<std::string> unique,ports;
@@ -164,8 +194,9 @@ std::string Workshop::validate(const State& s){
     std::array<std::unordered_map<int,std::vector<int>>,4> graphs;
     std::unordered_map<int,int> signal_count;
     std::unordered_set<int> circuit_nodes;
+    int ropes=0;std::unordered_map<int,int> guides;
     for(const auto& l:s.links){
-        if(!by.contains(l.a)||!by.contains(l.b)||l.a==l.b||!bounded(l.length,0,10000))return "Conexão inválida.";
+        if(!by.contains(l.a)||!by.contains(l.b)||l.a==l.b||!bounded(l.length,l.kind=="linear_drive"?-10000:0,10000))return "Conexão inválida.";
         auto a=by[l.a],b=by[l.b];auto k=std::string_view(l.kind);
         auto port=[&](int id,std::string_view name){return ports.insert(std::to_string(id)+":"+std::string(name)).second;};
         if(!unique.insert(std::to_string(l.a)+":"+std::to_string(l.b)+":"+l.kind).second)return "Conexão duplicada.";
@@ -192,8 +223,8 @@ std::string Workshop::validate(const State& s){
         }else if(k=="fluid_actuator"){
             if(!one(a->kind,{"hydraulic","pneumatic"})||!port(l.a,k))return "Haste incompatível.";
         }else if(k=="signal"){
-            bool from=spec(a->kind)->rotor||one(a->kind,{"battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor"});
-            bool to=one(b->kind,{"display","meter","voltmeter","torque_meter","logic","relay","motor","thruster","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor"});
+            bool from=spec(a->kind)->rotor||one(a->kind,{"battery","switch","timer","logic","resistor","fuse","relay","lever","button","pot","comparator","signal_math","speed_sensor","tilt_sensor","accel_sensor","gyro_sensor","altitude_sensor","pwm","counter","filter","gauge","hydraulic","pneumatic","controller","circuit_node","ground","capacitor","transistor","sensor","water_sensor","servo","piston"});
+            bool to=one(b->kind,{"display","meter","voltmeter","torque_meter","logic","relay","motor","thruster","brake","clutch","comparator","signal_math","led","pump","compressor","valve","hydraulic","pneumatic","pwm","counter","filter","controller","transistor","servo","piston","gripper","water_pump"});
             if(!from||!to)return "Porta de sinal incompatível.";
             int count=++signal_count[l.b];if((b->kind=="controller"&&count>4)||(!one(b->kind,{"logic","signal_math","controller"})&&count>1))return "Entradas de sinal ocupadas.";
             graphs[3][l.a].push_back(l.b);
@@ -201,8 +232,16 @@ std::string Workshop::validate(const State& s){
             auto& j=l.joint;double range=k=="slider"?10:179;
             if(j.axis<0||j.axis>2||!vec_ok(j.pivot)||std::max({std::abs(j.pivot.x),std::abs(j.pivot.y),std::abs(j.pivot.z)})>10||!bounded(j.lower,-range,range)||!bounded(j.upper,j.lower,range)||!bounded(j.break_distance,.05,2)||!bounded(j.break_impulse,5,2000))return "Parâmetros de junta inválidos.";
             if(k=="suspension"&&(a->kind!="strut"||b->kind!="wheel_hub"||!port(l.a,"strut")||!port(l.b,"hub")||l.length<.12||l.length>2.5))return "Suspensão incompatível.";
+            if(k=="servo_joint"&&(a->kind!="servo"||!port(l.a,"servo_out")||!port(l.b,"servo_in")))return "Servo incompatível.";
             auto first=std::min(l.a,l.b),second=std::max(l.a,l.b);if(!port(first,"joint:"+std::to_string(second)))return "Já existe junta física entre estas peças.";
-        }else if(!one(k,{"rope","spring","damper"}))return "Conexão ainda não suportada na oficina C++.";
+        }else if(k=="actuator"){if(a->kind!="piston"||!port(l.a,k))return "Atuador incompatível.";
+        }else if(k=="linear_drive"){if(!one(a->kind,{"rack","crank"})||!port(l.a,k))return "Saída linear incompatível.";
+        }else if(k=="physical_rope"){if(++ropes>4||l.length<.5||l.length>13.44)return "Corda física excede limite.";
+        }else if(k=="winch_cable"){if(a->kind!="winch"||!port(l.a,k)||l.length<a->cable_min||l.length>a->cable_max)return "Cabo de guincho inválido.";
+        }else if(k=="winch_guide"){if(a->kind!="winch"||b->kind!="pulley"||++guides[l.a]>3)return "Guia incompatível.";
+        }else if(one(k,{"water_intake","water_outlet"})){if(a->kind!="water_pump"||b->kind!="water_port"||!port(l.a,k)||!port(l.b,"water_port"))return "Terminal de água incompatível.";
+        }else if(k=="damper"&&a->kind!="damper")return "Origem deve ser amortecedor.";
+        else if(!one(k,{"rope","spring","damper"}))return "Conexão inválida.";
     }
     for(auto id:terminal)if(wired.contains(id))return "Não misture cabos e terminais.";
     for(const auto& g:graphs){
@@ -219,7 +258,7 @@ std::string Workshop::replace(State next){
     state_=std::move(next);next_id_=n;return {};
 }
 std::string Workshop::connect(int a,int b,std::string_view kind,double length){
-    Link link{a,b,std::string(kind),length};if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));
+    Link link{a,b,std::string(kind),length};if(kind=="physical_rope")link.length*=1.12;if(kind=="winch_cable"){auto* p=find(a);if(p&&p->cable_min<=p->cable_max)link.length=std::clamp(length,p->cable_min,p->cable_max);}if(kind=="slider"){link.joint.axis=0;link.joint.lower=-.5;link.joint.upper=.5;}state_.links.push_back(std::move(link));
     auto e=validate(state_);if(!e.empty())state_.links.pop_back();return e;
 }
 std::vector<TerrainMesh> Workshop::terrain_batch(const std::vector<SectorKey>& keys){
@@ -276,10 +315,10 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(k=="logic"){int on=int(std::count_if(in.begin(),in.end(),[](double x){return x>.5;}));value=q.logic_mode==0?(!in.empty()&&on==int(in.size())):q.logic_mode==1?on>0:q.logic_mode==2?on==0:on%2;}
         else if(one(k,{"circuit_node","ground"}))value=q.node_voltage/12;
         else if(k=="capacitor")value=q.cap_voltage/12;
-        else if(k=="transistor")value=q.enabled&&q.signal_in>=q.threshold?1:0;
+        else if(k=="transistor")value=q.enabled&&first>=q.threshold?1:0;
         else if(one(k,{"gauge","hydraulic","pneumatic"}))value=q.pressure/q.pressure_limit;
         else if(k=="tilt_sensor")value=q.sensor_value;
-        else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor","altitude_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
+        else if(one(k,{"speed_sensor","accel_sensor","gyro_sensor","altitude_sensor","sensor","water_sensor"}))value=q.enabled?q.sensor_value/std::max(q.gain,.1):0;
         else if(spec(k)->rotor)value=q.rpm/600;
         mark[i]=2;return memo[i]=q.signal=std::clamp(value,-1.,1.);
     };
@@ -290,7 +329,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         if(q.kind=="counter"){bool high=q.signal_in>.5;if(high&&!q.last_high)q.pulse_count=(q.pulse_count+1)%(q.count_limit+1);q.last_high=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?channels[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?channels[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","thruster","brake","clutch","led","pump","compressor","valve","hydraulic","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // The directional wire path is re-evaluated after every fuse/charge change.
     std::function<bool(size_t,std::vector<size_t>&,std::vector<bool>&)> path=[&](size_t i,std::vector<size_t>& route,std::vector<bool>& seen){
@@ -362,7 +401,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i){
         auto& q=p[i];auto& m=mechanical_[i];m.parent=m.ring=-1;m.branches=0;m.ratio=1;m.previous_rpm=q.rpm;m.efficiency=q.efficiency;
         m.sun_teeth=q.sun_teeth;m.ring_teeth=q.ring_teeth;m.diff_bias=q.diff_bias;
-        if(q.kind=="motor"&&q.enabled){m.flags|=MSL_MECH_MOTOR;m.base_rpm=q.target_rpm*command(q)*q.power;m.motor_torque=q.torque_limit*std::clamp(q.power,0.,4.)*std::abs(command(q));}
+        if(q.kind=="motor"&&q.enabled){m.flags|=MSL_MECH_MOTOR;m.base_rpm=q.target_rpm*command(q)*q.power*(q.load_feedback?std::clamp(1.-q.load_fraction*.6,.15,1.):1.);m.motor_torque=q.torque_limit*std::clamp(q.power,0.,4.)*std::abs(command(q));}
         if(q.kind=="planetary")m.flags|=MSL_MECH_PLANETARY;
         if(q.kind=="flywheel")m.flags|=MSL_MECH_FLYWHEEL;
     }
@@ -376,7 +415,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             m.ratio=double(src.teeth)*src.scale/(double(q.teeth)*q.scale);
         if(one(l.kind,{"gear","cross_belt","bevel_drive"}))m.ratio*=-1;
         if(l.kind=="bevel_drive")m.ratio*=double(src.teeth)*src.scale/std::max(1.,double(q.teeth)*q.scale);
-        if(l.kind=="worm_drive")m.ratio/=std::max(1,q.teeth);
+        if(l.kind=="worm_drive")m.ratio*=double(src.worm_starts)/std::max(1,q.teeth);
         if(q.kind=="gearbox")m.ratio*=q.gear_ratio;
         if(q.kind=="brake")m.ratio*=1-std::clamp(std::abs(command(q)),0.,1.);
         if(q.kind=="clutch"&&(!q.enabled||std::abs(command(q))<.1))m.ratio=0;
@@ -384,6 +423,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(auto& m:mechanical_)m.branches=std::max(1u,m.branches);
     if(msl_mechanical_step(ctx_.get(),mechanical_.data(),n,mechanical_out_.data(),n)!=MSL_OK)return false;
     for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
+    for(auto& q:p){if(q.kind=="rack")q.mechanism_position=std::clamp(q.mechanism_position+q.rpm/60*dt*q.tooth_pitch*q.teeth,-q.linear_travel,q.linear_travel);else if(q.kind=="crank")q.mechanism_position=std::sin(q.phase)*q.crank_radius;else if(q.kind=="piston")q.mechanism_position=std::clamp(q.live_input*q.power,-1.,1.)*q.stroke;}
+    for(auto& l:state_.links)if(l.kind=="winch_cable"){auto& q=p[ix.at(l.a)];if(l.runtime_length<=0)l.runtime_length=l.length;if(q.enabled)l.runtime_length=std::clamp(l.runtime_length-q.rpm/60*6.28318530718*q.drum_radius*dt,q.cable_min,q.cable_max);}
     for(size_t i=0;i<n;++i)if(one(p[i].kind,{"display","meter","voltmeter","torque_meter"})&&!inputs[i].empty()){
         auto& source=p[inputs[i][0]];auto& dest=p[i];
         if(dest.kind=="meter")dest.sensor_value=source.amps;
