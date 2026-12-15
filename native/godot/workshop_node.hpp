@@ -1,0 +1,324 @@
+#pragma once
+#include "msl/workshop.hpp"
+#include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/classes/camera3d.hpp>
+#include <godot_cpp/classes/directional_light3d.hpp>
+#include <godot_cpp/classes/static_body3d.hpp>
+#include <godot_cpp/classes/rigid_body3d.hpp>
+#include <godot_cpp/classes/collision_shape3d.hpp>
+#include <godot_cpp/classes/box_shape3d.hpp>
+#include <godot_cpp/classes/box_mesh.hpp>
+#include <godot_cpp/classes/cylinder_mesh.hpp>
+#include <godot_cpp/classes/mesh_instance3d.hpp>
+#include <godot_cpp/classes/standard_material3d.hpp>
+#include <godot_cpp/classes/immediate_mesh.hpp>
+#include <godot_cpp/classes/world_environment.hpp>
+#include <godot_cpp/classes/environment.hpp>
+#include <godot_cpp/classes/canvas_layer.hpp>
+#include <godot_cpp/classes/v_box_container.hpp>
+#include <godot_cpp/classes/h_box_container.hpp>
+#include <godot_cpp/classes/button.hpp>
+#include <godot_cpp/classes/option_button.hpp>
+#include <godot_cpp/classes/label.hpp>
+#include <godot_cpp/classes/h_slider.hpp>
+#include <godot_cpp/classes/input_event_mouse_button.hpp>
+#include <godot_cpp/classes/input_event_mouse_motion.hpp>
+#include <godot_cpp/classes/input_event_screen_touch.hpp>
+#include <godot_cpp/classes/input_event_screen_drag.hpp>
+#include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/classes/dir_access.hpp>
+#include <godot_cpp/classes/json.hpp>
+#include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/scene_tree.hpp>
+#include <godot_cpp/classes/viewport.hpp>
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <memory>
+#include <string>
+
+namespace godot {
+class MSLWorkshop : public Node3D {
+    GDCLASS(MSLWorkshop,Node3D)
+    using Model=msl::app::Workshop;
+    using Part=msl::app::Part;
+    using State=msl::app::State;
+    using Vec=msl::app::Vec3;
+    struct Visual {RigidBody3D* body=nullptr;MeshInstance3D* mesh=nullptr;Ref<StandardMaterial3D> material;Node3D* rotor=nullptr;};
+    std::unique_ptr<Model> model_;
+    std::unordered_map<int,Visual> visuals_;
+    State before_;
+    Camera3D* camera_=nullptr;
+    Label* status_=nullptr;
+    Label* inspection_=nullptr;
+    Button* play_=nullptr;
+    OptionButton* catalog_=nullptr;
+    OptionButton* links_=nullptr;
+    MeshInstance3D* lines_=nullptr;
+    Ref<ImmediateMesh> line_mesh_;
+    Ref<StandardMaterial3D> line_material_;
+    std::array<double,8> channels_{};
+    int selected_=0,origin_=0;
+    bool running_=false,placing_=false,linking_=false,drag_=false,moved_=false;
+    int touch_=-1;
+    Vector2 pointer_;
+    double yaw_=.65,pitch_=.65,distance_=15.,refresh_=0.;
+    Vector3 focus_{0,1,0};
+    static constexpr const char* kinds_[]={"wire","shaft","gear","belt","cross_belt","chain","terminal_p","terminal_n","hose","fluid_actuator","planet_ring","diff_left","diff_right","rope","spring"};
+    static constexpr const char* link_labels_[]={"Cabo elétrico","Eixo","Engrenamento","Correia","Correia cruzada","Corrente","Terminal +","Terminal −","Mangueira","Haste","Coroa planetária","Diferencial E","Diferencial D","Corda","Mola"};
+    static Vector3 v(Vec a){return Vector3(a.x,a.y,a.z);}
+    static Vec plain(Vector3 a){return {a.x,a.y,a.z};}
+    static Array arr(Vec p){Array a;a.append(p.x);a.append(p.y);a.append(p.z);return a;}
+    static std::string str(const String& a){return std::string(a.utf8().get_data());}
+    static String gs(const std::string& a){return String::utf8(a.c_str());}
+    static Color color(uint32_t n){return Color(float((n>>16)&255)/255.f,float((n>>8)&255)/255.f,float(n&255)/255.f);}
+    static bool number(const Variant& a){return (a.get_type()==Variant::INT||a.get_type()==Variant::FLOAT)&&std::isfinite(double(a));}
+    static bool integer(const Variant& a){return number(a)&&std::floor(double(a))==double(a)&&std::abs(double(a))<=1000000;}
+    static bool vector(const Variant& a,Vec& out){
+        if(a.get_type()!=Variant::ARRAY)return false;Array r=a;
+        if(r.size()!=3||!number(r[0])||!number(r[1])||!number(r[2]))return false;
+        out={double(r[0]),double(r[1]),double(r[2])};return true;
+    }
+    void message(const String& t){if(status_)status_->set_text(t);}
+    void camera_update(){
+        if(!camera_)return;
+        camera_->set_position(focus_+Vector3(std::sin(yaw_)*std::cos(pitch_),std::sin(pitch_),std::cos(yaw_)*std::cos(pitch_))*distance_);
+        camera_->look_at(focus_);
+    }
+    void orbit(Vector2 d){yaw_-=d.x*.007;pitch_=std::clamp(pitch_+d.y*.006,.15,1.45);camera_update();}
+    Button* button(HBoxContainer* row,const String& label,int id){
+        auto* b=memnew(Button);b->set_text(label);b->set_custom_minimum_size(Vector2(0,44));row->add_child(b);
+        b->connect("pressed",Callable(this,"action").bind(id));return b;
+    }
+    void ui(){
+        auto* canvas=memnew(CanvasLayer);add_child(canvas);
+        auto* top=memnew(VBoxContainer);canvas->add_child(top);
+        top->set_anchors_and_offsets_preset(Control::PRESET_TOP_WIDE);top->set_offset(SIDE_LEFT,12);top->set_offset(SIDE_RIGHT,-12);top->set_offset(SIDE_TOP,12);
+        auto* r=memnew(HBoxContainer);top->add_child(r);
+        catalog_=memnew(OptionButton);catalog_->set_custom_minimum_size(Vector2(170,44));r->add_child(catalog_);
+        for(auto& s:msl::app::catalog())catalog_->add_item(s.name);
+        button(r,"Adicionar",1);button(r,"Selecionar",2);
+        links_=memnew(OptionButton);links_->set_custom_minimum_size(Vector2(155,44));r->add_child(links_);
+        for(auto* s:link_labels_)links_->add_item(s);
+        button(r,"Conectar",3);play_=button(r,"Simular",4);button(r,"Reset",5);
+        auto* bottom=memnew(VBoxContainer);canvas->add_child(bottom);
+        bottom->set_anchors_and_offsets_preset(Control::PRESET_BOTTOM_WIDE);bottom->set_offset(SIDE_LEFT,12);bottom->set_offset(SIDE_RIGHT,-12);bottom->set_offset(SIDE_BOTTOM,-12);bottom->set_offset(SIDE_TOP,-155);
+        status_=memnew(Label);status_->set_text("Oficina C++ experimental • toque no chão para adicionar; arraste para orbitar.");bottom->add_child(status_);
+        inspection_=memnew(Label);bottom->add_child(inspection_);
+        auto* edit=memnew(HBoxContainer);bottom->add_child(edit);
+        button(edit,"←",6);button(edit,"→",7);button(edit,"↑",8);button(edit,"↓",9);button(edit,"Girar",10);button(edit,"Fixar",11);button(edit,"Ligar",12);button(edit,"Excluir",13);
+        button(edit,"Zoom +",14);button(edit,"Zoom −",15);
+        auto* file=memnew(HBoxContainer);bottom->add_child(file);
+        button(file,"Exemplo",16);button(file,"Limpar",17);button(file,"Salvar",18);button(file,"Abrir",19);
+        button(file,"RPM −",20);button(file,"RPM +",21);button(file,"Canal 1",22);
+        auto* slider=memnew(HSlider);slider->set_min(-1);slider->set_max(1);slider->set_step(.01);slider->set_custom_minimum_size(Vector2(130,44));file->add_child(slider);
+        slider->connect("value_changed",Callable(this,"channel"));
+    }
+    void floor_scene(){
+        auto* body=memnew(StaticBody3D);add_child(body);body->set_position(Vector3(0,-.25,0));
+        auto* col=memnew(CollisionShape3D);Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(Vector3(100,.5,100));col->set_shape(shape);body->add_child(col);
+        auto* mesh=memnew(MeshInstance3D);Ref<BoxMesh> box;box.instantiate();box->set_size(Vector3(100,.5,100));mesh->set_mesh(box);
+        Ref<StandardMaterial3D> mat;mat.instantiate();mat->set_albedo(Color(.22,.27,.31));mesh->set_material_override(mat);body->add_child(mesh);
+        auto* grid=memnew(MeshInstance3D);Ref<ImmediateMesh> im;im.instantiate();Ref<StandardMaterial3D> gm;gm.instantiate();gm->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);gm->set_albedo(Color(.35,.40,.45));
+        im->surface_begin(Mesh::PRIMITIVE_LINES,gm);
+        for(int i=-25;i<=25;++i){im->surface_add_vertex(Vector3(i,.005,-25));im->surface_add_vertex(Vector3(i,.005,25));im->surface_add_vertex(Vector3(-25,.005,i));im->surface_add_vertex(Vector3(25,.005,i));}im->surface_end();grid->set_mesh(im);add_child(grid);
+    }
+    void build_part(const Part& p){
+        auto* s=msl::app::spec(p.kind);if(!s)return;
+        Visual x;x.body=memnew(RigidBody3D);x.body->set_name(String("Peca_")+String::num_int64(p.id));
+        x.body->set_mass(p.mass);x.body->set_gravity_scale(model_->state().gravity/9.8);x.body->set_freeze(true);add_child(x.body);
+        x.body->set_position(v(p.position));x.body->set_rotation(v(p.rotation));
+        Vector3 size=v(p.dimensions)*p.scale;
+        auto* col=memnew(CollisionShape3D);Ref<BoxShape3D> shape;shape.instantiate();shape->set_size(size);col->set_shape(shape);x.body->add_child(col);
+        x.rotor=memnew(Node3D);x.body->add_child(x.rotor);x.mesh=memnew(MeshInstance3D);x.rotor->add_child(x.mesh);
+        bool round=p.kind=="gear"||p.kind=="wheel"||p.kind=="pulley"||p.kind=="sprocket"||p.kind=="flywheel"||p.kind=="axle";
+        if(round){Ref<CylinderMesh> mesh;mesh.instantiate();mesh->set_top_radius(size.x*.5);mesh->set_bottom_radius(size.x*.5);mesh->set_height(p.kind=="wheel"?size.z:size.y);mesh->set_radial_segments(24);x.mesh->set_mesh(mesh);if(p.kind=="wheel")x.mesh->set_rotation(Vector3(1.5707963,0,0));}
+        else{Ref<BoxMesh> mesh;mesh.instantiate();mesh->set_size(size);x.mesh->set_mesh(mesh);}
+        x.material.instantiate();x.material->set_albedo(color(s->color));x.mesh->set_material_override(x.material);
+        // A small rotation marker makes RPM visually inspectable on symmetric wheels/gears.
+        if(s->rotor){auto* marker=memnew(MeshInstance3D);Ref<BoxMesh> mesh;mesh.instantiate();mesh->set_size(Vector3(size.x*.35,.045,.06));marker->set_mesh(mesh);marker->set_position(Vector3(size.x*.18,size.y*.5+.025,0));Ref<StandardMaterial3D> mm;mm.instantiate();mm->set_albedo(Color(.92,.94,.98));marker->set_material_override(mm);x.rotor->add_child(marker);}
+        visuals_.emplace(p.id,x);
+    }
+    void remove_visuals(){
+        for(auto& [id,x]:visuals_){remove_child(x.body);x.body->queue_free();}visuals_.clear();
+    }
+    void rebuild(){remove_visuals();for(auto& p:model_->state().parts)build_part(p);selected_=origin_=0;draw_links();inspect();}
+    void select(int id){
+        selected_=id;for(auto& [i,x]:visuals_){auto* p=model_->find(i);if(p)x.material->set_albedo(i==id?Color(.75,.60,1):color(msl::app::spec(p->kind)->color));}inspect();
+    }
+    void inspect(){
+        if(!inspection_)return;auto* p=model_->find(selected_);
+        if(!p){inspection_->set_text(String::num_int64(model_->state().parts.size())+" peças • "+String::num_int64(model_->state().links.size())+" conexões");return;}
+        inspection_->set_text(String(msl::app::spec(p->kind)->name)+" #"+String::num_int64(p->id)+" | "+String::num(p->rpm,1)+" RPM | "+String::num(p->torque,1)+" Nm | "+String::num(p->measured_voltage,2)+" V | "+String::num(p->pressure,1)+" kPa | "+(p->anchored?"Fixa":"Livre")+" | canal "+String::num_int64(p->channel));
+    }
+    void draw_links(){
+        if(line_mesh_.is_null())return;line_mesh_->clear_surfaces();
+        if(model_->state().links.empty())return;
+        line_mesh_->surface_begin(Mesh::PRIMITIVE_LINES,line_material_);
+        for(auto& l:model_->state().links){
+            auto a=visuals_.find(l.a),b=visuals_.find(l.b);if(a==visuals_.end()||b==visuals_.end())continue;
+            auto c=l.kind=="wire"||l.kind=="terminal_p"||l.kind=="terminal_n"?Color(.95,.76,.28):l.kind=="hose"?Color(.35,.72,1):Color(.80,.60,1);
+            line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(a->second.body->get_position());
+            line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(b->second.body->get_position());
+        }line_mesh_->surface_end();
+    }
+    int pick(Vector2 point){
+        int id=0;float best=42.f;
+        for(auto& [i,x]:visuals_){auto p=x.body->get_global_position();if(camera_->is_position_behind(p))continue;float d=camera_->unproject_position(p).distance_to(point);if(d<best){best=d;id=i;}}
+        return id;
+    }
+    void tap(Vector2 point){
+        if(running_)return;
+        if(placing_){auto o=camera_->project_ray_origin(point),d=camera_->project_ray_normal(point);if(std::abs(d.y)<.0001)return;double t=-o.y/d.y;if(t<0)return;
+            auto p=o+d*t;auto& s=msl::app::catalog()[size_t(std::max(0,catalog_->get_selected()))];p.x=std::round(p.x*4)/4;p.z=std::round(p.z*4)/4;p.y=s.size.y*.5;
+            int id=model_->add(s.kind,plain(p));if(!id){message("Limite de peças atingido.");return;}build_part(*model_->find(id));select(id);return;}
+        int id=pick(point);
+        if(linking_&&id){if(!origin_){origin_=id;select(id);message("Escolha a peça de destino.");return;}double len=visuals_.at(origin_).body->get_position().distance_to(visuals_.at(id).body->get_position());auto err=model_->connect(origin_,id,kinds_[std::max(0,links_->get_selected())],len);message(err.empty()?String("Conexão criada."):gs(err));origin_=0;draw_links();}
+        select(id);
+    }
+    void demo(){
+        model_->clear();int b=model_->add("battery",{-3,.25,0}),m=model_->add("motor",{-1.8,.25,0}),a=model_->add("gear",{-.5,.14,0}),g=model_->add("gear",{.75,.14,0});
+        model_->find(g)->teeth=24;model_->connect(b,m,"wire");model_->connect(m,a,"shaft");model_->connect(a,g,"gear");rebuild();message("Exemplo: bateria, motor e engrenagens. Simule para observar RPM.");
+    }
+    Dictionary encode_state(){
+        Dictionary root;root["version"]=1;root["gravity"]=model_->state().gravity;root["terrain"]=0;Array parts,links;
+        for(auto& p:model_->state().parts){
+            Dictionary d;d["id"]=p.id;d["kind"]=gs(p.kind);d["p"]=arr(p.position);d["r"]=arr(p.rotation);d["dimensions"]=arr(p.dimensions);
+            d["mass"]=p.mass;d["scale"]=p.scale;d["anchored"]=p.anchored;d["enabled"]=p.enabled;d["rpm"]=p.target_rpm;d["motor_torque"]=p.torque_limit;d["efficiency"]=p.efficiency;d["gear_ratio"]=p.gear_ratio;
+            d["voltage"]=p.voltage;d["charge"]=p.charge;d["capacity"]=p.capacity;d["resistance"]=p.resistance;d["internal_resistance"]=p.internal_resistance;d["capacitance"]=p.capacitance;d["cap_voltage"]=p.cap_voltage;d["current_limit"]=p.current_limit;
+            d["thrust"]=p.thrust;d["pressure_limit"]=p.pressure_limit;d["flow_limit"]=p.flow_limit;d["fluid_volume"]=p.fluid_volume;d["fluid_capacity"]=p.fluid_capacity;d["stroke"]=p.stroke;d["piston_area"]=p.area;d["extension"]=p.extension;d["fluid_medium"]=p.air?"air":"oil";
+            d["teeth"]=p.teeth;d["sun_teeth"]=p.sun_teeth;d["ring_teeth"]=p.ring_teeth;d["diff_bias"]=p.diff_bias;d["channel"]=p.channel;parts.append(d);
+        }
+        for(auto& l:model_->state().links){Dictionary d;d["a"]=l.a;d["b"]=l.b;d["kind"]=gs(l.kind);d["length"]=l.length;links.append(d);}
+        root["parts"]=parts;root["links"]=links;return root;
+    }
+    String package(){String payload=JSON::stringify(encode_state());Dictionary e;e["format"]="MechanicalSandbox-Livre";e["schema"]=1;e["kind"]="world";e["payload"]=payload;e["sha256"]=payload.sha256_text();return JSON::stringify(e);}
+    String decode(const String& raw,State& next){
+        if(raw.to_utf8_buffer().size()>4194304)return "Arquivo excede 4 MiB.";
+        Variant parsed=JSON::parse_string(raw);if(parsed.get_type()!=Variant::DICTIONARY)return "Pacote inválido.";Dictionary e=parsed;
+        if(e.get("format","")!=Variant("MechanicalSandbox-Livre")||e.get("schema",0)!=Variant(1)||e.get("kind","")!=Variant("world")||e.get("payload",Variant()).get_type()!=Variant::STRING)return "Cabeçalho inválido.";
+        String payload=e["payload"];if(e.get("sha256","")!=Variant(payload.sha256_text()))return "SHA-256 inválido.";
+        parsed=JSON::parse_string(payload);if(parsed.get_type()!=Variant::DICTIONARY)return "Mundo inválido.";Dictionary d=parsed;
+        if(d.get("version",0)!=Variant(1)||d.get("terrain",0)!=Variant(0)||d.get("parts",Variant()).get_type()!=Variant::ARRAY||d.get("links",Variant()).get_type()!=Variant::ARRAY)return "Somente oficinas planas compatíveis nesta prévia.";
+        // Refuse nonempty advanced state rather than silently stripping it.
+        for(auto* k:{"terrain_edits","voxel_edits","flood_state","mine_water_state","cave_water_state","scenery_damage","panel","touch_layout"})if(d.has(k)){
+            Variant x=d[k];if(x.get_type()==Variant::DICTIONARY){Dictionary table=x;if(!table.is_empty())return "Mundo contém recursos ainda não migrados.";}
+            else if(x.get_type()==Variant::ARRAY){Array a=x;if(!a.is_empty())return "Mundo contém controles ainda não migrados.";}else return "Estado inválido.";
+        }
+        Variant gravity=d.get("gravity",9.8);if(!number(gravity))return "Gravidade inválida.";next.gravity=double(gravity);
+        Array ps=d["parts"],ls=d["links"];if(ps.size()>180||ls.size()>4096)return "Limite excedido.";
+        for(int i=0;i<ps.size();++i){
+            if(ps[i].get_type()!=Variant::DICTIONARY)return "Peça inválida.";Dictionary row=ps[i];Variant kind=row.get("kind",Variant()),id=row.get("id",Variant());
+            if(kind.get_type()!=Variant::STRING||!integer(id))return "Peça inválida.";Part p;p.kind=str(String(kind));p.id=int(id);auto* s=msl::app::spec(p.kind);if(!s)return "Peça ainda não migrada: "+gs(p.kind);
+            p.dimensions=s->size;p.mass=s->mass;
+            if(!vector(row.get("p",Variant()),p.position)||!vector(row.get("r",Variant()),p.rotation))return "Posição inválida.";
+            if(row.has("dimensions")&&!vector(row["dimensions"],p.dimensions))return "Dimensões inválidas.";
+            auto read=[&](const char* key,double& out){Variant x=row.get(key,out);if(!number(x))return false;out=double(x);return true;};
+            for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"mass",&p.mass},{"scale",&p.scale},{"rpm",&p.target_rpm},{"motor_torque",&p.torque_limit},{"efficiency",&p.efficiency},{"gear_ratio",&p.gear_ratio},{"voltage",&p.voltage},{"charge",&p.charge},{"capacity",&p.capacity},{"resistance",&p.resistance},{"internal_resistance",&p.internal_resistance},{"capacitance",&p.capacitance},{"cap_voltage",&p.cap_voltage},{"current_limit",&p.current_limit},{"thrust",&p.thrust},{"pressure_limit",&p.pressure_limit},{"flow_limit",&p.flow_limit},{"fluid_volume",&p.fluid_volume},{"fluid_capacity",&p.fluid_capacity},{"stroke",&p.stroke},{"piston_area",&p.area},{"extension",&p.extension},{"diff_bias",&p.diff_bias}})if(!read(pair.first,*pair.second))return "Propriedade inválida.";
+            for(auto pair:std::initializer_list<std::pair<const char*,int*>>{{"teeth",&p.teeth},{"sun_teeth",&p.sun_teeth},{"ring_teeth",&p.ring_teeth},{"channel",&p.channel}}){Variant x=row.get(pair.first,*pair.second);if(!integer(x))return "Inteiro inválido.";*pair.second=int(x);}
+            for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"anchored",&p.anchored},{"enabled",&p.enabled}}){Variant x=row.get(pair.first,*pair.second);if(x.get_type()!=Variant::BOOL)return "Estado inválido.";*pair.second=bool(x);}
+            p.air=row.get("fluid_medium",p.kind=="compressor"||p.kind=="air_tank"||p.kind=="pneumatic"?"air":"oil")==Variant("air");
+            if(p.kind=="air_tank")p.pressure=p.pressure_limit*p.fluid_volume/std::max(.001,p.fluid_capacity);
+            next.parts.push_back(std::move(p));
+        }
+        for(int i=0;i<ls.size();++i){if(ls[i].get_type()!=Variant::DICTIONARY)return "Conexão inválida.";Dictionary row=ls[i];Variant a=row.get("a",Variant()),b=row.get("b",Variant()),k=row.get("kind",Variant()),len=row.get("length",1);if(!integer(a)||!integer(b)||k.get_type()!=Variant::STRING||!number(len))return "Conexão inválida.";next.links.push_back({int(a),int(b),str(String(k)),double(len)});}
+        return gs(Model::validate(next));
+    }
+    void save(){
+        String path="user://oficina_cpp.msl",temp=path+".tmp",backup=path+".bak";
+        Ref<FileAccess> file=FileAccess::open(temp,FileAccess::WRITE);if(file.is_null()){message("Falha ao abrir arquivo.");return;}
+        file->store_string(package());file->flush();bool ok=file->get_error()==OK;file->close();if(!ok){message("Falha ao gravar.");return;}
+        if(FileAccess::file_exists(path)){
+            if(FileAccess::file_exists(backup))DirAccess::remove_absolute(backup);
+            if(DirAccess::rename_absolute(path,backup)!=OK){message("Falha ao preservar backup.");return;}
+        }
+        if(DirAccess::rename_absolute(temp,path)!=OK){if(FileAccess::file_exists(backup))DirAccess::rename_absolute(backup,path);message("Falha ao concluir salvamento.");return;}message("Oficina salva em .msl; cópia anterior preservada.");
+    }
+    void load(){
+        String path="user://oficina_cpp.msl";if(!FileAccess::file_exists(path))path+=".bak";
+        Ref<FileAccess> file=FileAccess::open(path,FileAccess::READ);if(file.is_null()||file->get_length()>4194304){message("Sem oficina compatível.");return;}
+        State next;String err=decode(file->get_as_text(),next);if(!err.is_empty()){message(err);return;}
+        err=gs(model_->replace(std::move(next)));if(!err.is_empty()){message(err);return;}rebuild();message("Oficina restaurada.");
+    }
+    void toggle(){
+        if(!running_){before_=model_->state();running_=true;placing_=linking_=false;for(auto& p:model_->state().parts)visuals_.at(p.id).body->set_freeze(p.anchored);play_->set_text("Pausar");message("Simulação em C++; Reset retorna ao estado inicial.");}
+        else{running_=false;for(auto& [id,x]:visuals_)x.body->set_freeze(true);play_->set_text("Simular");message("Pausado.");}
+    }
+    void force_link(const msl::app::Link& l){
+        if(l.kind!="fluid_actuator"&&l.kind!="spring"&&l.kind!="rope")return;
+        auto& a=visuals_.at(l.a);auto& b=visuals_.at(l.b);auto* p=model_->find(l.a);auto d=b.body->get_position()-a.body->get_position();double len=d.length();if(len<.001)return;auto axis=d/len;
+        double relative=(b.body->get_linear_velocity()-a.body->get_linear_velocity()).dot(axis);
+        double force=0;
+        if(l.kind=="fluid_actuator"){double lim=p->pressure>.01?std::min(p->thrust,p->pressure*1000*p->area):std::min(p->thrust,20.);force=std::clamp((l.length+p->extension-len)*(p->kind=="hydraulic"?350.:120.)-relative*8,-lim,lim);}
+        else force=-std::clamp((len-l.length)*100+relative*6,l.kind=="rope"?0.:-250.,250.);
+        if(!a.body->is_freeze_enabled())a.body->apply_central_force(-axis*force);
+        if(!b.body->is_freeze_enabled())b.body->apply_central_force(axis*force);
+    }
+    void self_test(){
+        demo();std::array<double,8> ch{};bool ok=model_->step(1./60,ch)&&std::abs(model_->find(4)->rpm+60)<.001;
+        State next;String raw=package();ok=ok&&decode(raw,next).is_empty()&&next.parts.size()==4&&next.links.size()==3;
+        ok=ok&&!decode(raw.replace("MechanicalSandbox-Livre","Invalido"),next).is_empty();
+        ok=ok&&visuals_.size()==4&&camera_&&catalog_&&inspection_;
+        UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
+    }
+protected:
+    static void _bind_methods(){ClassDB::bind_method(D_METHOD("action","id"),&MSLWorkshop::action);ClassDB::bind_method(D_METHOD("channel","value"),&MSLWorkshop::channel);}
+public:
+    void _ready() override{
+        auto* os=OS::get_singleton();bool mobile=os->has_feature("mobile");model_=std::make_unique<Model>(msl_recommended_workers(os->get_processor_count(),mobile,0));Engine::get_singleton()->set_max_fps(60);
+        camera_=memnew(Camera3D);add_child(camera_);camera_->set_current(true);camera_update();
+        auto* light=memnew(DirectionalLight3D);add_child(light);light->set_rotation_degrees(Vector3(-55,-30,0));light->set_shadow(false);
+        auto* env=memnew(WorldEnvironment);Ref<Environment> e;e.instantiate();e->set_background(Environment::BG_COLOR);e->set_bg_color(Color(.10,.13,.18));e->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);e->set_ambient_light_color(Color(.72,.77,.88));e->set_ambient_light_energy(.8);env->set_environment(e);add_child(env);
+        floor_scene();lines_=memnew(MeshInstance3D);line_mesh_.instantiate();line_material_.instantiate();line_material_->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);line_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);lines_->set_mesh(line_mesh_);add_child(lines_);
+        ui();demo();if(os->get_cmdline_user_args().has("--self-test"))self_test();
+    }
+    void channel(double value){channels_[0]=std::clamp(value,-1.,1.);}
+    void action(int id){
+        if(!model_)return;
+        if(id==4){toggle();return;}if(id==5){if(running_)toggle();if(!before_.parts.empty()){model_->replace(before_);rebuild();}message("Estado inicial restaurado.");return;}
+        if(id==14||id==15){distance_=std::clamp(distance_*(id==14?.82:1.22),3.,70.);camera_update();return;}
+        if(running_){message("Pause para editar.");return;}
+        if(id==1||id==2||id==3){placing_=id==1;linking_=id==3;origin_=linking_?selected_:0;message(placing_?"Toque no chão para criar.":linking_?"Escolha origem e destino.":"Toque em uma peça.");return;}
+        if(id==16){demo();return;}if(id==17){model_->clear();before_=State{};rebuild();message("Oficina limpa.");return;}if(id==18){save();return;}if(id==19){load();return;}
+        auto* p=model_->find(selected_);if(!p)return;auto& x=visuals_.at(selected_);
+        switch(id){
+            case 6:p->position.x-=.25;break;case 7:p->position.x+=.25;break;case 8:p->position.y+=.25;break;case 9:p->position.y=std::max(.05,p->position.y-.25);break;
+            case 10:p->rotation.y+=1.57079632679;break;case 11:p->anchored=!p->anchored;break;case 12:p->enabled=!p->enabled;break;
+            case 13:{int old=selected_;remove_child(x.body);x.body->queue_free();visuals_.erase(old);model_->erase(old);select(0);draw_links();return;}
+            case 20:p->target_rpm=std::max(-600.,p->target_rpm-30);break;case 21:p->target_rpm=std::min(600.,p->target_rpm+30);break;case 22:p->channel=p->channel?0:1;break;default:return;
+        }
+        x.body->set_position(v(p->position));x.body->set_rotation(v(p->rotation));draw_links();inspect();
+    }
+    void _physics_process(double dt) override{
+        if(!running_||!model_)return;
+        for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);p.position=plain(x.body->get_position());p.rotation=plain(x.body->get_rotation());}
+        if(!model_->step(dt,channels_)){toggle();message("Solver rejeitou o estado. Simulação pausada.");return;}
+        for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
+            if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);}
+            if(!p.anchored&&p.kind=="propeller")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*std::clamp(p.rpm/120.,-5.,5.)*p.thrust);
+            if(p.kind=="lamp"||p.kind=="led"){x.material->set_feature(BaseMaterial3D::FEATURE_EMISSION,p.power>.01);x.material->set_emission(Color(1,.83,.35));}
+        }
+        for(auto& l:model_->state().links)force_link(l);
+    }
+    void _process(double dt) override{if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
+    void _unhandled_input(const Ref<InputEvent>& event) override{
+        Ref<InputEventScreenTouch> t=event;if(t.is_valid()){
+            if(t->is_pressed()&&touch_<0){touch_=t->get_index();pointer_=t->get_position();moved_=false;}
+            else if(!t->is_pressed()&&touch_==t->get_index()){if(!moved_)tap(t->get_position());touch_=-1;}return;
+        }
+        Ref<InputEventScreenDrag> sd=event;if(sd.is_valid()){if(sd->get_index()==touch_){if(sd->get_position().distance_to(pointer_)>8)moved_=true;if(moved_)orbit(sd->get_relative());}return;}
+        if(OS::get_singleton()->has_feature("mobile"))return; // no duplicate emulated mouse clicks
+        Ref<InputEventMouseButton> mb=event;if(mb.is_valid()){
+            if(mb->is_pressed()&&mb->get_button_index()==MOUSE_BUTTON_WHEEL_UP){action(14);return;}if(mb->is_pressed()&&mb->get_button_index()==MOUSE_BUTTON_WHEEL_DOWN){action(15);return;}
+            if(mb->get_button_index()==MOUSE_BUTTON_LEFT||mb->get_button_index()==MOUSE_BUTTON_RIGHT){
+                if(mb->is_pressed()){drag_=true;pointer_=mb->get_position();moved_=mb->get_button_index()==MOUSE_BUTTON_RIGHT;}
+                else if(drag_){if(!moved_)tap(mb->get_position());drag_=false;}
+            }return;
+        }
+        Ref<InputEventMouseMotion> mm=event;if(mm.is_valid()&&drag_){if(mm->get_position().distance_to(pointer_)>8)moved_=true;if(moved_)orbit(mm->get_relative());}
+    }
+};
+}

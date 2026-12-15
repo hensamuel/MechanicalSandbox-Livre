@@ -122,7 +122,7 @@ std::string Workshop::validate(const State& s){
             graphs[2][l.a].push_back(l.b);
         }else if(k=="fluid_actuator"){
             if(!one(a->kind,{"hydraulic","pneumatic"})||!port(l.a,k))return "Haste incompatível.";
-        }else if(!one(k,{"rope","spring","signal"}))return "Conexão ainda não suportada na oficina C++.";
+        }else if(!one(k,{"rope","spring"}))return "Conexão ainda não suportada na oficina C++.";
     }
     for(auto id:terminal)if(wired.contains(id))return "Não misture cabos e terminais.";
     for(const auto& g:graphs){

@@ -1,6 +1,37 @@
 {
   "enabled_classes": [
     "RefCounted",
-    "OS"
+    "OS",
+    "Node3D",
+    "Camera3D",
+    "DirectionalLight3D",
+    "StaticBody3D",
+    "RigidBody3D",
+    "CollisionShape3D",
+    "BoxShape3D",
+    "BoxMesh",
+    "CylinderMesh",
+    "MeshInstance3D",
+    "StandardMaterial3D",
+    "ImmediateMesh",
+    "WorldEnvironment",
+    "Environment",
+    "CanvasLayer",
+    "VBoxContainer",
+    "HBoxContainer",
+    "Button",
+    "OptionButton",
+    "Label",
+    "HSlider",
+    "InputEventMouseButton",
+    "InputEventMouseMotion",
+    "InputEventScreenTouch",
+    "InputEventScreenDrag",
+    "FileAccess",
+    "DirAccess",
+    "JSON",
+    "Engine",
+    "SceneTree",
+    "Viewport"
   ]
 }

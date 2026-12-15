@@ -1,4 +1,5 @@
 #include "msl/core.h"
+#include "workshop_node.hpp"
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
@@ -151,7 +152,7 @@ public:
     }
 };
 static void initialize(ModuleInitializationLevel level){
-    if(level==MODULE_INITIALIZATION_LEVEL_SCENE) GDREGISTER_CLASS(MSLTerrain);
+    if(level==MODULE_INITIALIZATION_LEVEL_SCENE){GDREGISTER_CLASS(MSLTerrain);GDREGISTER_CLASS(MSLWorkshop);}
 }
 static void terminate(ModuleInitializationLevel){}
 extern "C" {

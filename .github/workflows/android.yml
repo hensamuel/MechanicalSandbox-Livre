@@ -73,6 +73,18 @@ jobs:
             if grep -E 'SCRIPT ERROR|Parse Error|BRIDGE FAIL' /tmp/bridge.log; then exit 1; fi
             grep -q 'BRIDGE RESULT: PASS' /tmp/bridge.log
           fi
+      - name: Validar aplicação C++ isolada
+        if: github.ref_name == 'native-core'
+        run: |
+          set -euxo pipefail
+          cp -a native_app "$RUNNER_TEMP/msl-cpp-app"
+          mkdir -p "$RUNNER_TEMP/msl-cpp-app/addons"
+          cp -a addons/msl_native "$RUNNER_TEMP/msl-cpp-app/addons/"
+          godot --headless --editor --path "$RUNNER_TEMP/msl-cpp-app" --import 2>&1 | tee /tmp/cpp-import.log
+          timeout 60 godot --headless --path "$RUNNER_TEMP/msl-cpp-app" -- --self-test 2>&1 | tee /tmp/cpp-app.log
+          if grep -E 'SCRIPT ERROR|Parse Error|ERROR:|NATIVE APP RESULT: FAIL' /tmp/cpp-app.log; then exit 1; fi
+          grep -q 'NATIVE APP RESULT: PASS' /tmp/cpp-app.log
+          test -z "$(find "$RUNNER_TEMP/msl-cpp-app" -name '*.gd' -print -quit)"
       - name: Configurar Android SDK
         run: |
           set -euxo pipefail
@@ -119,6 +131,54 @@ jobs:
           test -s build/MechanicalSandbox-Livre.apk
           if [ "$GITHUB_REF_NAME" = native-core ]; then
             unzip -Z1 build/MechanicalSandbox-Livre.apk | grep -E '^lib/arm64-v8a/.*msl_godot.*\.so$'
+          fi
+          if [ "$GITHUB_REF_NAME" = native-core ]; then
+            godot --headless --path "$RUNNER_TEMP/msl-cpp-app" --export-debug Android "$GITHUB_WORKSPACE/build/MechanicalSandbox-CPP.apk"
+            test -s build/MechanicalSandbox-CPP.apk
+            unzip -Z1 build/MechanicalSandbox-CPP.apk | grep -E '^lib/arm64-v8a/.*msl_godot.*\.so
+          "$signer" verify --verbose --print-certs build/MechanicalSandbox-Livre.apk > build/assinatura.txt
+          cat build/assinatura.txt
+          (cd build && sha256sum MechanicalSandbox-Livre.apk > SHA256SUMS.txt)
+          {
+            printf 'versao=2.13.0-native-dev\ncommit=%s\nrun=%s\nassinatura=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$signing"
+            printf 'godot='
+            godot --version
+            printf 'arquitetura=arm64-v8a\ncanal=desenvolvimento\n'
+          } > build/compilacao.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MechanicalSandbox-Livre-2.13.0-native-dev-arm64
+          path: |
+            build/MechanicalSandbox-Livre.apk
+            build/SHA256SUMS.txt
+            build/assinatura.txt
+            build/compilacao.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'native-core'
+        with:
+          name: MechanicalSandbox-CPP-2.17.0-preview-arm64
+          path: |
+            build/MechanicalSandbox-CPP.apk
+            build/assinatura-cpp.txt
+            build/SHA256SUMS-cpp.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostico-validacao-${{ github.run_number }}
+          path: |
+            /tmp/import.log
+            /tmp/smoke.log
+            /tmp/tests.log
+            /tmp/bridge.log
+            /tmp/fallback.log
+            /tmp/cpp-import.log
+            /tmp/cpp-app.log
+          if-no-files-found: ignore
+
+            "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/MechanicalSandbox-CPP.apk > build/assinatura-cpp.txt
+            (cd build && sha256sum MechanicalSandbox-CPP.apk > SHA256SUMS-cpp.txt)
           fi
           signer="$ANDROID_HOME/build-tools/36.1.0/apksigner"
           "$signer" verify --verbose --print-certs build/MechanicalSandbox-Livre.apk > build/assinatura.txt
