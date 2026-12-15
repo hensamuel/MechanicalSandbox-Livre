@@ -9,6 +9,7 @@
 #include <godot_cpp/classes/box_shape3d.hpp>
 #include <godot_cpp/classes/cylinder_shape3d.hpp>
 #include <godot_cpp/classes/capsule_shape3d.hpp>
+#include <godot_cpp/classes/sphere_shape3d.hpp>
 #include <godot_cpp/classes/capsule_mesh.hpp>
 #include <godot_cpp/classes/physics_direct_body_state3d.hpp>
 #include <godot_cpp/classes/cpu_particles3d.hpp>
@@ -113,6 +114,10 @@ class MSLWorkshop : public Node3D {
     std::vector<JointRuntime> joints_;
     std::vector<RigidBody3D*> rope_bodies_;
     std::vector<Joint3D*> rope_joints_;
+    struct RopeGroup {int a=0,b=0;std::vector<RigidBody3D*> bodies;std::vector<Joint3D*> joints;};
+    struct CableRuntime {int a=0,b=0;std::vector<RigidBody3D*> nodes;double tension=0;};
+    std::vector<RopeGroup> ropes_;
+    std::vector<CableRuntime> cables_;
     std::unordered_map<int,int> held_;
     std::map<msl::app::VoxelKey,double> drill_progress_;
     double drill_clock_=0;
@@ -442,7 +447,7 @@ class MSLWorkshop : public Node3D {
         }
         visuals_.emplace(p.id,x);
     }
-    void clear_joints(){for(auto* j:rope_joints_){remove_child(j);j->queue_free();}rope_joints_.clear();for(auto* b:rope_bodies_){remove_child(b);b->queue_free();}rope_bodies_.clear();held_.clear();for(auto& j:joints_){remove_child(j.node);j.node->queue_free();}joints_.clear();}
+    void clear_joints(){ropes_.clear();cables_.clear();for(auto* j:rope_joints_){remove_child(j);j->queue_free();}rope_joints_.clear();for(auto* b:rope_bodies_){remove_child(b);b->queue_free();}rope_bodies_.clear();held_.clear();for(auto& j:joints_){remove_child(j.node);j.node->queue_free();}joints_.clear();}
     void remove_visuals(){
         simulation_dirty_=true;camera_part_=0;clear_joints();for(auto& pair:debris_){remove_child(pair.first);pair.first->queue_free();}debris_.clear();
         for(auto& [id,x]:visuals_){remove_child(x.body);x.body->queue_free();}visuals_.clear();
@@ -463,8 +468,8 @@ class MSLWorkshop : public Node3D {
         for(auto& l:model_->state().links){
             auto a=visuals_.find(l.a),b=visuals_.find(l.b);if(a==visuals_.end()||b==visuals_.end())continue;
             auto c=l.kind=="wire"||l.kind=="terminal_p"||l.kind=="terminal_n"?Color(.95,.76,.28):l.kind=="hose"?Color(.35,.72,1):Color(.80,.60,1);
-            line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(a->second.body->get_position());
-            line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(b->second.body->get_position());
+            auto segment=[&](Vector3 from,Vector3 to){line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(from);line_mesh_->surface_set_color(c);line_mesh_->surface_add_vertex(to);};
+            if(l.kind=="winch_cable"){Vector3 last=a->second.body->get_position();if(auto* row=cable(l.a,l.b)){for(auto* node:row->nodes){segment(last,node->get_position());last=node->get_position();}}else for(auto& guide:model_->state().links)if(guide.kind=="winch_guide"&&guide.a==l.a&&visuals_.contains(guide.b)){auto point=visuals_.at(guide.b).body->get_position();segment(last,point);last=point;}segment(last,b->second.body->get_position());}else segment(a->second.body->get_position(),b->second.body->get_position());
         }line_mesh_->surface_end();
     }
     int pick(Vector2 point){
@@ -501,7 +506,7 @@ class MSLWorkshop : public Node3D {
             d["voltage"]=p.voltage;d["charge"]=p.charge;d["capacity"]=p.capacity;d["resistance"]=p.resistance;d["internal_resistance"]=p.internal_resistance;d["capacitance"]=p.capacitance;d["cap_voltage"]=p.cap_voltage;d["current_limit"]=p.current_limit;
             d["thrust"]=p.thrust;d["pressure_limit"]=p.pressure_limit;d["flow_limit"]=p.flow_limit;d["fluid_volume"]=p.fluid_volume;d["fluid_capacity"]=p.fluid_capacity;d["stroke"]=p.stroke;d["piston_area"]=p.area;d["extension"]=p.extension;d["fluid_medium"]=p.air?"air":"oil";
             d["teeth"]=p.teeth;d["sun_teeth"]=p.sun_teeth;d["ring_teeth"]=p.ring_teeth;d["diff_bias"]=p.diff_bias;d["spring_rate"]=p.spring_rate;d["damping"]=p.damping;d["suspension_travel"]=p.suspension_travel;d["suspension_force"]=p.suspension_force;d["channel"]=p.channel;
-            d["camera_fov"]=p.camera_fov;d["camera_tilt"]=p.camera_tilt;d["tooth_pitch"]=p.tooth_pitch;d["gear_thickness"]=p.gear_thickness;d["tooth_depth"]=p.tooth_depth;d["durability"]=p.durability;d["health"]=p.health;d["drill_radius"]=p.drill_radius;d["drill_rate"]=p.drill_rate;d["pump_rate"]=p.pump_rate;d["pump_head"]=p.pump_head;d["grip_reach"]=p.grip_reach;d["grip_force"]=p.grip_force;d["cargo_limit"]=p.cargo_limit;d["drum_radius"]=p.drum_radius;d["cable_min"]=p.cable_min;d["cable_max"]=p.cable_max;d["cable_strength"]=p.cable_strength;d["linear_travel"]=p.linear_travel;d["crank_radius"]=p.crank_radius;d["servo_range"]=p.servo_range;d["servo_torque"]=p.servo_torque;d["friction"]=p.friction;d["bounce"]=p.bounce;d["roughness"]=p.roughness;d["metallic"]=p.metallic;d["control_return"]=p.control_return;d["cable_brake"]=p.cable_brake;d["load_feedback"]=p.load_feedback;d["worm_starts"]=p.worm_starts;d["name"]=gs(p.name);d["finish_color"]=gs(p.finish_color);d["period"]=p.period;d["duty"]=p.duty;d["threshold"]=p.threshold;d["gain"]=p.gain;d["bias"]=p.bias;d["logic"]=p.logic_mode;d["count_limit"]=p.count_limit;d["program"]=gs(p.program);d["control_value"]=p.control;d["control_min"]=p.control_min;d["control_max"]=p.control_max;d["control_rest"]=p.control_rest;d["control_invert"]=p.control_invert;parts.append(d);
+            d["camera_fov"]=p.camera_fov;d["camera_tilt"]=p.camera_tilt;d["tooth_pitch"]=p.tooth_pitch;d["gear_thickness"]=p.gear_thickness;d["tooth_depth"]=p.tooth_depth;d["durability"]=p.durability;d["health"]=p.health;d["drill_radius"]=p.drill_radius;d["drill_rate"]=p.drill_rate;d["pump_rate"]=p.pump_rate;d["pump_head"]=p.pump_head;d["grip_reach"]=p.grip_reach;d["grip_force"]=p.grip_force;d["cargo_limit"]=p.cargo_limit;d["drum_radius"]=p.drum_radius;d["cable_min"]=p.cable_min;d["cable_max"]=p.cable_max;d["cable_strength"]=p.cable_strength;d["linear_travel"]=p.linear_travel;d["crank_radius"]=p.crank_radius;d["servo_range"]=p.servo_range;d["servo_torque"]=p.servo_torque;d["friction"]=p.friction;d["bounce"]=p.bounce;d["roughness"]=p.roughness;d["metallic"]=p.metallic;d["control_return"]=p.control_return;d["cable_brake"]=p.cable_brake;d["load_feedback"]=p.load_feedback;d["motor_dynamics"]=p.motor_dynamics;d["motor_inertia"]=p.motor_inertia;d["motor_drag"]=p.motor_drag;d["worm_starts"]=p.worm_starts;d["name"]=gs(p.name);d["finish_color"]=gs(p.finish_color);d["period"]=p.period;d["duty"]=p.duty;d["threshold"]=p.threshold;d["gain"]=p.gain;d["bias"]=p.bias;d["logic"]=p.logic_mode;d["count_limit"]=p.count_limit;d["program"]=gs(p.program);d["control_value"]=p.control;d["control_min"]=p.control_min;d["control_max"]=p.control_max;d["control_rest"]=p.control_rest;d["control_invert"]=p.control_invert;parts.append(d);
         }
         for(auto& l:model_->state().links){Dictionary d=preserved(l.extra_json);d["a"]=l.a;d["b"]=l.b;d["kind"]=gs(l.kind);d["length"]=l.length;if(msl::app::physical_joint(l.kind)){auto& j=l.joint;Dictionary row;row["custom"]=j.custom;row["axis"]=j.axis;row["pivot"]=arr(j.pivot);row["limited"]=j.limited;row["lower"]=j.lower;row["upper"]=j.upper;row["exclude_collision"]=j.exclude_collision;row["breakable"]=j.breakable;row["break_distance"]=j.break_distance;row["break_impulse"]=j.break_impulse;d["joint"]=row;}if(l.kind=="physical_rope"){Dictionary rope;rope["segments"]=l.rope_segments?l.rope_segments:std::clamp(int(std::ceil(l.length/.6)),3,12);rope["radius"]=l.rope_radius;rope["density"]=l.rope_density;rope["self_collision"]=l.self_collision;d["rope"]=rope;}if(l.kind=="winch_cable"){Dictionary cable;cable["nodes"]=l.cable_nodes;cable["radius"]=l.cable_radius;d["cable"]=cable;d["segmented"]=l.segmented;d["route_pending"]=l.route_pending;}links.append(d);}
         root["parts"]=parts;root["links"]=links;return root;
@@ -550,9 +555,9 @@ class MSLWorkshop : public Node3D {
             if(!vector(row.get("p",Variant()),p.position)||!vector(row.get("r",Variant()),p.rotation))return "Posição inválida.";
             if(row.has("dimensions")&&!vector(row["dimensions"],p.dimensions))return "Dimensões inválidas.";
             auto read=[&](const char* key,double& out){Variant x=row.get(key,out);if(!number(x))return false;out=double(x);return true;};
-            for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"camera_fov",&p.camera_fov},{"camera_tilt",&p.camera_tilt},{"tooth_pitch",&p.tooth_pitch},{"gear_thickness",&p.gear_thickness},{"tooth_depth",&p.tooth_depth},{"durability",&p.durability},{"health",&p.health},{"drill_radius",&p.drill_radius},{"drill_rate",&p.drill_rate},{"pump_rate",&p.pump_rate},{"pump_head",&p.pump_head},{"grip_reach",&p.grip_reach},{"grip_force",&p.grip_force},{"cargo_limit",&p.cargo_limit},{"drum_radius",&p.drum_radius},{"cable_min",&p.cable_min},{"cable_max",&p.cable_max},{"cable_strength",&p.cable_strength},{"linear_travel",&p.linear_travel},{"crank_radius",&p.crank_radius},{"servo_range",&p.servo_range},{"servo_torque",&p.servo_torque},{"friction",&p.friction},{"bounce",&p.bounce},{"roughness",&p.roughness},{"metallic",&p.metallic},{"mass",&p.mass},{"scale",&p.scale},{"rpm",&p.target_rpm},{"motor_torque",&p.torque_limit},{"efficiency",&p.efficiency},{"gear_ratio",&p.gear_ratio},{"voltage",&p.voltage},{"charge",&p.charge},{"capacity",&p.capacity},{"resistance",&p.resistance},{"internal_resistance",&p.internal_resistance},{"capacitance",&p.capacitance},{"cap_voltage",&p.cap_voltage},{"current_limit",&p.current_limit},{"thrust",&p.thrust},{"pressure_limit",&p.pressure_limit},{"flow_limit",&p.flow_limit},{"fluid_volume",&p.fluid_volume},{"fluid_capacity",&p.fluid_capacity},{"stroke",&p.stroke},{"piston_area",&p.area},{"extension",&p.extension},{"diff_bias",&p.diff_bias},{"spring_rate",&p.spring_rate},{"damping",&p.damping},{"suspension_travel",&p.suspension_travel},{"suspension_force",&p.suspension_force},{"period",&p.period},{"duty",&p.duty},{"threshold",&p.threshold},{"gain",&p.gain},{"bias",&p.bias},{"control_value",&p.control},{"control_min",&p.control_min},{"control_max",&p.control_max},{"control_rest",&p.control_rest}})if(!read(pair.first,*pair.second))return "Propriedade inválida.";
+            for(auto pair:std::initializer_list<std::pair<const char*,double*>>{{"motor_inertia",&p.motor_inertia},{"motor_drag",&p.motor_drag},{"camera_fov",&p.camera_fov},{"camera_tilt",&p.camera_tilt},{"tooth_pitch",&p.tooth_pitch},{"gear_thickness",&p.gear_thickness},{"tooth_depth",&p.tooth_depth},{"durability",&p.durability},{"health",&p.health},{"drill_radius",&p.drill_radius},{"drill_rate",&p.drill_rate},{"pump_rate",&p.pump_rate},{"pump_head",&p.pump_head},{"grip_reach",&p.grip_reach},{"grip_force",&p.grip_force},{"cargo_limit",&p.cargo_limit},{"drum_radius",&p.drum_radius},{"cable_min",&p.cable_min},{"cable_max",&p.cable_max},{"cable_strength",&p.cable_strength},{"linear_travel",&p.linear_travel},{"crank_radius",&p.crank_radius},{"servo_range",&p.servo_range},{"servo_torque",&p.servo_torque},{"friction",&p.friction},{"bounce",&p.bounce},{"roughness",&p.roughness},{"metallic",&p.metallic},{"mass",&p.mass},{"scale",&p.scale},{"rpm",&p.target_rpm},{"motor_torque",&p.torque_limit},{"efficiency",&p.efficiency},{"gear_ratio",&p.gear_ratio},{"voltage",&p.voltage},{"charge",&p.charge},{"capacity",&p.capacity},{"resistance",&p.resistance},{"internal_resistance",&p.internal_resistance},{"capacitance",&p.capacitance},{"cap_voltage",&p.cap_voltage},{"current_limit",&p.current_limit},{"thrust",&p.thrust},{"pressure_limit",&p.pressure_limit},{"flow_limit",&p.flow_limit},{"fluid_volume",&p.fluid_volume},{"fluid_capacity",&p.fluid_capacity},{"stroke",&p.stroke},{"piston_area",&p.area},{"extension",&p.extension},{"diff_bias",&p.diff_bias},{"spring_rate",&p.spring_rate},{"damping",&p.damping},{"suspension_travel",&p.suspension_travel},{"suspension_force",&p.suspension_force},{"period",&p.period},{"duty",&p.duty},{"threshold",&p.threshold},{"gain",&p.gain},{"bias",&p.bias},{"control_value",&p.control},{"control_min",&p.control_min},{"control_max",&p.control_max},{"control_rest",&p.control_rest}})if(!read(pair.first,*pair.second))return "Propriedade inválida.";
             for(auto pair:std::initializer_list<std::pair<const char*,int*>>{{"worm_starts",&p.worm_starts},{"teeth",&p.teeth},{"sun_teeth",&p.sun_teeth},{"ring_teeth",&p.ring_teeth},{"channel",&p.channel},{"logic",&p.logic_mode},{"count_limit",&p.count_limit}}){Variant x=row.get(pair.first,*pair.second);if(!integer(x))return "Inteiro inválido.";*pair.second=int(x);}
-            for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"control_return",&p.control_return},{"cable_brake",&p.cable_brake},{"load_feedback",&p.load_feedback},{"anchored",&p.anchored},{"enabled",&p.enabled},{"control_invert",&p.control_invert}}){Variant x=row.get(pair.first,*pair.second);if(x.get_type()!=Variant::BOOL)return "Estado inválido.";*pair.second=bool(x);}
+            for(auto pair:std::initializer_list<std::pair<const char*,bool*>>{{"motor_dynamics",&p.motor_dynamics},{"control_return",&p.control_return},{"cable_brake",&p.cable_brake},{"load_feedback",&p.load_feedback},{"anchored",&p.anchored},{"enabled",&p.enabled},{"control_invert",&p.control_invert}}){Variant x=row.get(pair.first,*pair.second);if(x.get_type()!=Variant::BOOL)return "Estado inválido.";*pair.second=bool(x);}
             for(auto pair:std::initializer_list<std::pair<const char*,std::string*>>{{"name",&p.name},{"finish_color",&p.finish_color}}){Variant val=row.get(pair.first,String());if(val.get_type()!=Variant::STRING)return "Texto inválido.";*pair.second=str(String(val));}
             Variant program=row.get("program","a");if(program.get_type()!=Variant::STRING)return "Programa inválido.";p.program=str(String(program));
             Variant medium=row.get("fluid_medium",String(p.kind=="compressor"||p.kind=="air_tank"||p.kind=="pneumatic"?"air":"oil"));if(medium.get_type()!=Variant::STRING||(String(medium)!="air"&&String(medium)!="oil"))return "Fluido inválido.";p.air=String(medium)=="air";
@@ -635,7 +640,7 @@ class MSLWorkshop : public Node3D {
     void build_ropes(){
         for(auto& l:model_->state().links){
             if(l.kind!="physical_rope")continue;auto* a=visuals_.at(l.a).body;auto* b=visuals_.at(l.b).body;
-            Vector3 start=a->get_global_position(),end=b->get_global_position();double distance=start.distance_to(end);if(distance<.05)continue;
+            Vector3 start=a->get_global_position(),end=b->get_global_position();double distance=start.distance_to(end);if(distance<.05)continue;RopeGroup group;group.a=l.a;group.b=l.b;
             int n=l.rope_segments?l.rope_segments:std::clamp(int(std::ceil(distance/.6)),3,12);double length=std::max(distance,l.length);
             Vector3 axis=(end-start).normalized(),sag=Vector3(0,-1,0)-axis*Vector3(0,-1,0).dot(axis);if(sag.length()<.01)sag=Vector3(1,0,0);else sag=sag.normalized();
             auto point=[&](int i,double h){double t=double(i)/n;return start.lerp(end,t)+sag*(4*t*(1-t)*h);};double lo=0,hi=length;
@@ -650,11 +655,38 @@ class MSLWorkshop : public Node3D {
                     next->set_global_transform(Transform3D(Basis(x,y,x.cross(y).normalized()),(from+to)*.5));
                     auto* col=memnew(CollisionShape3D);Ref<CapsuleShape3D> cap;cap.instantiate();cap->set_radius(radius);cap->set_height(span);col->set_shape(cap);next->add_child(col);
                     auto* mesh=memnew(MeshInstance3D);Ref<CapsuleMesh> visual;visual.instantiate();visual->set_radius(radius);visual->set_height(span);visual->set_radial_segments(8);visual->set_rings(3);mesh->set_mesh(visual);Ref<StandardMaterial3D> mat;mat.instantiate();mat->set_albedo(Color(.70,.61,.48));mesh->set_material_override(mat);next->add_child(mesh);
-                    next->add_collision_exception_with(a);next->add_collision_exception_with(b);rope_bodies_.push_back(next);
+                    next->add_collision_exception_with(a);next->add_collision_exception_with(b);rope_bodies_.push_back(next);group.bodies.push_back(next);
                 }
-                auto* joint=memnew(PinJoint3D);add_child(joint);joint->set_global_position(from);joint->set_node_a(joint->get_path_to(prev));joint->set_node_b(joint->get_path_to(next));joint->set_exclude_nodes_from_collision(true);rope_joints_.push_back(joint);prev=next;
+                auto* joint=memnew(PinJoint3D);add_child(joint);joint->set_global_position(from);joint->set_node_a(joint->get_path_to(prev));joint->set_node_b(joint->get_path_to(next));joint->set_exclude_nodes_from_collision(true);rope_joints_.push_back(joint);group.joints.push_back(joint);prev=next;
             }
+            ropes_.push_back(std::move(group));
         }
+    }
+    CableRuntime* cable(int a,int b){for(auto& c:cables_)if(c.a==a&&c.b==b)return &c;return nullptr;}
+    void build_cables(){
+        for(auto& l:model_->runtime().links){
+            if(l.kind!="winch_cable"||!l.segmented)continue;auto* a=visuals_.at(l.a).body;auto* b=visuals_.at(l.b).body;auto* p=model_->find(l.a);
+            Vector3 start=a->get_global_position(),end=b->get_global_position();double distance=start.distance_to(end);
+            if(distance<.05||distance>12){message("Cabo segmentado fora do alcance; usando cabo ideal.");continue;}
+            if(l.route_pending){l.runtime_length=std::clamp(distance,p->cable_min,p->cable_max);l.route_pending=false;}
+            if(l.runtime_length<=0)l.runtime_length=l.length;
+            int count=l.cable_nodes;auto axis=(end-start).normalized();auto sag=Vector3(0,-1,0)-axis*Vector3(0,-1,0).dot(axis);
+            if(sag.length()<.01)sag=Vector3(1,0,0)-axis*Vector3(1,0,0).dot(axis);sag=sag.normalized();
+            auto point=[&](int i,double h){double t=double(i)/(count+1);return start.lerp(end,t)+sag*(4*t*(1-t)*h);};
+            double lo=0,hi=std::min(3.,l.runtime_length*.5);
+            for(int k=0;k<16;++k){double mid=(lo+hi)*.5,path=0;for(int i=1;i<=count+1;++i)path+=point(i-1,mid).distance_to(point(i,mid));if(path>l.runtime_length)hi=mid;else lo=mid;}
+            CableRuntime row;row.a=l.a;row.b=l.b;double radius=std::min(l.cable_radius,distance/(count+1)*.4);
+            for(int i=1;i<=count;++i){auto* node=memnew(RigidBody3D);node->set_mass(.30);node->set_gravity_scale(model_->state().gravity/9.8);node->set_collision_layer(8);node->set_collision_mask(3);node->set_linear_damp(1.8);node->set_use_continuous_collision_detection(true);add_child(node);node->set_global_position(point(i,(lo+hi)*.5));
+                auto* col=memnew(CollisionShape3D);Ref<SphereShape3D> sphere;sphere.instantiate();sphere->set_radius(radius);col->set_shape(sphere);node->add_child(col);
+                node->add_collision_exception_with(a);node->add_collision_exception_with(b);row.nodes.push_back(node);rope_bodies_.push_back(node);}
+            cables_.push_back(std::move(row));
+        }
+    }
+    void remove_constraints(int id){
+        for(auto it=joints_.begin();it!=joints_.end();){if(it->a==id||it->b==id){remove_child(it->node);it->node->queue_free();it=joints_.erase(it);}else ++it;}
+        for(auto it=ropes_.begin();it!=ropes_.end();){if(it->a==id||it->b==id){for(auto* j:it->joints){std::erase(rope_joints_,j);remove_child(j);j->queue_free();}for(auto* b:it->bodies){std::erase(rope_bodies_,b);remove_child(b);b->queue_free();}it=ropes_.erase(it);}else ++it;}
+        for(auto it=cables_.begin();it!=cables_.end();){if(it->a==id||it->b==id){for(auto* b:it->nodes){std::erase(rope_bodies_,b);remove_child(b);b->queue_free();}it=cables_.erase(it);}else ++it;}
+        std::erase_if(held_,[&](auto& x){return x.first==id||x.second==id;});
     }
     void build_joints(){
         clear_joints();
@@ -694,7 +726,7 @@ class MSLWorkshop : public Node3D {
             }
             joints_.push_back({j,l.a,l.b,l.kind,a->to_local(position),b->to_local(position),(l.kind=="servo_joint"?b->get_global_basis().inverse().xform(basis.get_column(0)):a->get_global_basis().inverse().xform(basis.get_column(0))),0});
         }
-        build_ropes();
+        build_ropes();build_cables();
     }
     void check_joint_strain(){
         auto& links=model_->runtime().links;
@@ -712,7 +744,7 @@ class MSLWorkshop : public Node3D {
         if(!running_){if(!has_before_){before_=model_->state();has_before_=true;}running_=true;placing_=linking_=false;terrain_tool_=0;pending_tap_=false;if(simulation_dirty_){build_joints();simulation_dirty_=false;}for(auto* b:rope_bodies_)b->set_freeze_enabled(false);for(auto& p:model_->state().parts)visuals_.at(p.id).body->set_freeze_enabled(p.anchored);play_->set_text("Pausar");message("Simulação em C++; Reset retorna ao estado inicial.");}
         else{running_=false;for(auto* b:rope_bodies_)b->set_freeze_enabled(true);for(auto& [id,x]:visuals_)x.body->set_freeze_enabled(true);play_->set_text("Simular");message("Pausado.");}
     }
-    void force_link(const msl::app::Link& l){
+    void force_link(msl::app::Link& l,double dt){
         if(l.kind=="servo_joint"){auto* p=model_->find(l.a);if(!p->enabled||p->power<=0)return;auto* a=visuals_.at(l.a).body;auto* b=visuals_.at(l.b).body;auto it=std::find_if(joints_.begin(),joints_.end(),[&](auto& j){return j.kind=="servo_joint"&&j.a==l.a&&j.b==l.b;});if(it==joints_.end())return;auto axis=a->get_global_basis().get_column(1).normalized(),ref=a->get_global_basis().get_column(0).normalized(),target=b->get_global_basis().xform(it->axis_a);target=(target-axis*target.dot(axis)).normalized();double angle=std::atan2(axis.dot(ref.cross(target)),ref.dot(target)),error=std::remainder(p->live_input*p->servo_range*.01745329252-angle,6.28318530718),rel=(b->get_angular_velocity()-a->get_angular_velocity()).dot(axis),limit=p->servo_torque*std::clamp(p->power,0.,1.);double torque=std::clamp(error*24-rel*3,-limit,limit);p->sensor_value=angle;if(!a->is_freeze_enabled())a->apply_torque(-axis*torque);if(!b->is_freeze_enabled())b->apply_torque(axis*torque);return;}
         if(l.kind!="fluid_actuator"&&l.kind!="spring"&&l.kind!="rope"&&l.kind!="damper"&&l.kind!="suspension"&&l.kind!="actuator"&&l.kind!="linear_drive"&&l.kind!="winch_cable")return;
         auto& a=visuals_.at(l.a);auto& b=visuals_.at(l.b);auto* p=model_->find(l.a);auto d=b.body->get_position()-a.body->get_position();double len=d.length();if(len<.001)return;auto axis=d/len;
@@ -720,11 +752,28 @@ class MSLWorkshop : public Node3D {
         if(l.kind=="linear_drive"){axis=a.body->get_global_basis().get_column(2).normalized();len=d.dot(axis);}
         double relative=(b.body->get_linear_velocity()-a.body->get_linear_velocity()).dot(axis);
         double force=0;
-        if(l.kind=="fluid_actuator"){double lim=p->pressure>.01?std::min(p->thrust,p->pressure*1000*p->area):std::min(p->thrust,20.);force=std::clamp((l.length+p->extension-len)*(p->kind=="hydraulic"?350.:120.)-relative*8,-lim,lim);}
+        if(l.kind=="fluid_actuator"){double lim=p->enabled&&p->pressure>.01?std::min(p->thrust,p->pressure*1000*p->area):0.;force=std::clamp((l.length+p->extension-len)*(p->kind=="hydraulic"?350.:120.)-relative*8,-lim,lim);p->measured_force=std::abs(force);}
         else if(l.kind=="actuator"||l.kind=="linear_drive"){double limit=l.kind=="actuator"?p->thrust*std::clamp(p->power,0.,1.):std::min(500.,p->torque/std::max(.05,p->crank_radius));force=p->enabled?std::clamp((l.length+p->mechanism_position-len)*250-relative*8,-limit,limit):0;}
-        else if(l.kind=="winch_cable"){std::vector<RigidBody3D*> route{a.body};for(auto& guide:model_->state().links)if(guide.kind=="winch_guide"&&guide.a==l.a)route.push_back(visuals_.at(guide.b).body);route.push_back(b.body);double actual=0;for(size_t i=1;i<route.size();++i)actual+=route[i]->get_position().distance_to(route[i-1]->get_position());double limit=p->cable_brake?p->cable_strength:std::min(p->cable_strength,p->torque/std::max(.05,p->drum_radius));double tension=std::clamp((actual-(l.runtime_length>0?l.runtime_length:l.length))*300,0.,limit);p->measured_force=tension;for(size_t i=1;i<route.size();++i){auto dir=(route[i]->get_position()-route[i-1]->get_position()).normalized();if(!route[i-1]->is_freeze_enabled())route[i-1]->apply_central_force(dir*tension);if(!route[i]->is_freeze_enabled())route[i]->apply_central_force(-dir*tension);}return;}
+        else if(l.kind=="winch_cable"){
+            std::vector<RigidBody3D*> route{a.body};auto* segmented=cable(l.a,l.b);
+            if(segmented)route.insert(route.end(),segmented->nodes.begin(),segmented->nodes.end());
+            else for(auto& guide:model_->state().links)if(guide.kind=="winch_guide"&&guide.a==l.a)route.push_back(visuals_.at(guide.b).body);
+            route.push_back(b.body);double actual=0,rate=0;for(size_t i=1;i<route.size();++i){auto delta=route[i]->get_global_position()-route[i-1]->get_global_position();actual+=delta.length();rate+=(route[i]->get_linear_velocity()-route[i-1]->get_linear_velocity()).dot(delta.normalized());}
+            double drum=p->drum_radius*p->scale,motor_limit=std::min(p->cable_strength,p->torque/std::max(.03,drum));bool powered=p->enabled&&std::abs(p->rpm)>.1&&motor_limit>0;
+            if(l.route_pending){l.runtime_length=std::clamp(actual,p->cable_min,p->cable_max);l.route_pending=false;}
+            if(l.runtime_length<=0)l.runtime_length=l.length;
+            l.runtime_length=msl::app::reel_length(l.runtime_length,actual,powered?p->rpm:0,powered?p->torque:0,drum,p->cable_strength,p->measured_force,p->cable_brake,p->cable_min,p->cable_max,dt);
+            double limit=p->cable_brake?p->cable_strength:powered?motor_limit:0.,maximum=0;
+            double common=std::clamp((actual-l.runtime_length)*100+rate*4,0.,limit);if(actual<=l.runtime_length)common=0;
+            double span=l.runtime_length/(route.size()-1);
+            for(size_t i=1;i<route.size();++i){auto diff=route[i]->get_global_position()-route[i-1]->get_global_position();auto dir=diff.normalized();double speed=(route[i]->get_linear_velocity()-route[i-1]->get_linear_velocity()).dot(dir);
+                double tension=segmented?msl::app::cable_tension(diff.length(),span,speed,limit):common;maximum=std::max(maximum,tension);
+                if(!route[i-1]->is_freeze_enabled())route[i-1]->apply_central_force(dir*tension);if(!route[i]->is_freeze_enabled())route[i]->apply_central_force(-dir*tension);}
+            if(segmented)segmented->tension=maximum;p->measured_force=maximum;p->measured_load=std::clamp(maximum*drum/std::max(.01,p->torque),0.,1.);return;
+        }
         else if(l.kind=="suspension")force=p->enabled?msl::app::spring_force(len,l.length,relative,p->spring_rate,p->damping,p->suspension_force):0;
-        else force=msl::app::spring_force(len,l.length,relative,l.kind=="damper"?p->spring_rate:100,l.kind=="damper"?p->damping:6,250,l.kind=="rope");
+        else if(l.kind=="damper")force=std::clamp(-relative*p->damping,-250.,250.);
+        else force=msl::app::spring_force(len,l.length,relative,l.kind=="spring"?p->spring_rate:100,l.kind=="spring"?p->damping:6,250,l.kind=="rope");
         if(!a.body->is_freeze_enabled())a.body->apply_central_force(-axis*force);
         if(!b.body->is_freeze_enabled())b.body->apply_central_force(axis*force);
     }
@@ -736,7 +785,7 @@ class MSLWorkshop : public Node3D {
     void consume_impacts(double dt){
         auto& state=model_->runtime();std::vector<int> dead;std::map<std::string,double> damage;
         for(auto& p:state.parts){auto* body=visuals_.at(p.id).body;double impulse=body->impact;body->impact=0;if(state.destruction&&impulse>0){p.health=std::max(0.,p.health-std::max(0.,impulse-std::max(8.,p.mass*2.5))*.65);if(p.health<=0)dead.push_back(p.id);if(!body->scenery_id.is_empty())damage[str(body->scenery_id)]=std::max(damage[str(body->scenery_id)],impulse/90.);}body->scenery_id=String();}
-        if(!dead.empty()){clear_joints();for(int id:dead){auto* body=visuals_.at(id).body;spawn_debris(body->get_position(),body->get_linear_velocity(),visuals_.at(id).material->get_albedo());remove_child(body);body->queue_free();visuals_.erase(id);model_->erase(id);if(selected_==id)selected_=0;if(origin_==id)origin_=0;if(camera_part_==id)camera_part_=0;std::erase(group_,id);}build_joints();message("Peça rompida por impacto.");}
+        if(!dead.empty()){for(int id:dead){remove_constraints(id);auto* body=visuals_.at(id).body;spawn_debris(body->get_position(),body->get_linear_velocity(),visuals_.at(id).material->get_albedo());remove_child(body);body->queue_free();visuals_.erase(id);model_->erase(id);if(selected_==id)selected_=0;if(origin_==id)origin_=0;if(camera_part_==id)camera_part_=0;std::erase(group_,id);}message("Peça rompida por impacto.");}
         for(auto& [key,amount]:damage){auto& current=state.terrain.scenery_damage[key];current=std::min(1.,current+amount);}
         if(!damage.empty()){for(auto& [key,bodies]:scenery_)for(auto it=bodies.begin();it!=bodies.end();){auto* body=*it;auto id=str(String(body->get_meta("scenery_id")));auto damage=state.terrain.scenery_damage.find(id);if(damage==state.terrain.scenery_damage.end()||damage->second<1){++it;continue;}spawn_debris(body->get_position(),Vector3(),Color(.5,.48,.42));terrain_root_->remove_child(body);body->queue_free();it=bodies.erase(it);}}
         for(auto it=debris_.begin();it!=debris_.end();){it->second-=dt;if(it->second>0){++it;continue;}remove_child(it->first);it->first->queue_free();it=debris_.erase(it);}
@@ -803,6 +852,7 @@ class MSLWorkshop : public Node3D {
         check("CATALOG",visuals_.size()==85);State complete;err=decode(package(),complete);check("CATALOG SAVE",err.is_empty()&&complete.parts.size()==85);
         model_->clear();auto& wide=model_->runtime().terrain;wide.mode=4;wide.wide=true;rebuild();State larger;err=decode(package(),larger);check("WIDE",err.is_empty()&&larger.terrain.wide&&terrain_tiles_.size()>0&&terrain_tiles_.size()<256);
         check("ASSEMBLY",model_->insert_assembly(complete,{0,0,1},group_).empty()&&group_.size()==85);
+        model_->clear();int winch=model_->add("winch",{0,3,0}),hook=model_->add("hook",{2,3,0});model_->connect(winch,hook,"winch_cable",3);auto& line=model_->runtime().links[0];line.segmented=true;line.cable_nodes=5;rebuild();build_joints();check("VARIABLE CABLE",cables_.size()==1&&rope_bodies_.size()==5);force_link(line,.016);clear_joints();check("CABLE CLEANUP",cables_.empty()&&rope_bodies_.empty());
         UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
     }
 protected:
@@ -865,7 +915,7 @@ public:
         if(!running_&&pending_tap_){pending_tap_=false;terrain_tap(pending_point_);}
         if(!running_)return;
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);p.position=plain(x.body->get_position());p.rotation=plain(x.body->get_rotation());
-            auto vel=x.body->get_linear_velocity();
+            auto vel=x.body->get_linear_velocity();p.measured_load=0;auto axis=x.body->get_basis().get_column(p.kind=="wheel"?2:1).normalized();p.actual_rpm=x.body->get_angular_velocity().dot(axis)*60/6.28318530718;
             if(p.kind=="speed_sensor")p.sensor_value=vel.length();
             else if(p.kind=="tilt_sensor")p.sensor_value=x.body->get_basis().get_column(1).normalized().dot(Vector3(0,1,0));
             else if(p.kind=="accel_sensor")p.sensor_value=(vel-x.previous_velocity).length()/std::max(dt,.0001);
@@ -877,7 +927,8 @@ public:
         }
         if(!model_->step(dt,channels_)){toggle();message("Solver rejeitou o estado. Simulação pausada.");return;}
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
-            if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);}
+            if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);p.measured_load=p.torque>.001?std::clamp(std::abs(torque)/p.torque,0.,1.):0;}
+            if(p.kind=="generator"&&p.torque>.001&&std::abs(p.rpm)>.1){p.measured_load=std::clamp(p.amps*p.voltage/(p.torque*std::abs(p.rpm)*.104719755),0.,1.);}
             if(!p.anchored&&p.kind=="propeller")x.body->apply_central_force(x.body->get_basis().get_column(1).normalized()*std::clamp(p.rpm/120.,-5.,5.)*p.thrust);
             if(!p.anchored&&model_->state().terrain.mode==4){auto water=msl::app::sample_water(model_->state().terrain,p.position.x,p.position.y,p.position.z);if(water.present){double h=p.dimensions.y*p.scale;double submerged=std::clamp((water.height-p.position.y+h*.5)/std::max(.01,h),0.,1.);if(submerged>0){auto vel=x.body->get_linear_velocity();x.body->apply_central_force(Vector3((water.vx-vel.x)*p.mass*.8,p.dimensions.x*p.dimensions.y*p.dimensions.z*p.scale*p.scale*p.scale*model_->state().gravity*submerged*(p.kind=="float"?45.:8.)-vel.y*p.mass*submerged,(water.vz-vel.z)*p.mass*.8));}}}
             if(!p.anchored){auto wind=v(model_->state().wind);x.body->apply_central_force((wind-x.body->get_linear_velocity())*std::min(.1,p.mass*.02));}
@@ -887,7 +938,7 @@ public:
             if(x.display)x.display->set_text(String::num(p.kind=="gauge"?p.pressure:p.sensor_value,2));
             if(p.kind=="lamp"||p.kind=="led"){x.material->set_feature(BaseMaterial3D::FEATURE_EMISSION,p.power>.01);x.material->set_emission(Color(1,.83,.35));}
         }
-        for(auto& l:model_->state().links)force_link(l);
+        for(auto& l:model_->runtime().links)force_link(l,dt);model_->report_loads();
         check_joint_strain();
         consume_impacts(dt);
         specialized_tick(dt);geology_tick(dt);

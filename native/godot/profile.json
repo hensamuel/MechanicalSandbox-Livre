@@ -60,6 +60,7 @@
     "CPUParticles3D",
     "CharacterBody3D",
     "OmniLight3D",
-    "Input"
+    "Input",
+    "SphereShape3D"
   ]
 }
