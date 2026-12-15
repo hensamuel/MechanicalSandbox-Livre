@@ -29,3 +29,5 @@
 
 ## Incremento 7: energia renovável e recarga
 - Painel solar (hora, nuvens, área e orientação), gerador eólico (vento, área e eficiência), carregador e saída CC-CC com reserva finita. O carregador recebe energia por circuito e transfere apenas a energia útil após perdas; a saída consome sua reserva, sem gastar energia recebida no mesmo tick. Fontes renováveis possuem orçamento por tick, sem armazenamento implícito. Baterias novas em sobrevivência tecnológica começam vazias. Quatro peças; 132 no catálogo. Conversor em dois módulos por limitação atual dos terminais, ainda não é inversor CA nem modelo de chaveamento de alta frequência.
+
+- Correção da serialização do mundo: payload JSON utiliza precisão completa dos números; teste de relevo verifica tolerância de 1e-12 e registra o diagnóstico de leitura em caso de falha.
