@@ -42,7 +42,7 @@ struct Part {
     double motor_inertia=.12,motor_drag=.04,measured_load=0,actual_rpm=0;
     double pulley_friction=0;
     bool guide_fallback=false;
-    bool enabled=true,anchored=true,air=false;
+    bool enabled=true,anchored=true,air=false,edit_locked=false;
 };
 struct JointSettings {
     bool custom=false,limited=false,exclude_collision=true,breakable=false;
@@ -117,6 +117,9 @@ public:
     std::string insert_assembly(const State&,Vec3 offset,std::vector<int>& inserted);
     bool translate(const std::vector<int>& ids,Vec3 offset);
     bool rotate_group(const std::vector<int>& ids,int axis,double radians);
+    std::string transform_group(const std::vector<int>& ids,Vec3 offset,Vec3 rotation,double scale,int align_axis=-1);
+    std::string pattern(const std::vector<int>& ids,Vec3 spacing,int copies,int mirror_axis,std::vector<int>& inserted);
+    std::string lock_group(const std::vector<int>& ids,bool locked);
     bool step(double dt,const std::array<double,8>& channels);
     std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
     bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}

@@ -201,17 +201,6 @@ std::string Workshop::insert_assembly(const State& assembly,Vec3 offset,std::vec
     for(auto l:assembly.links){l.a=ids.at(l.a);l.b=ids.at(l.b);l.runtime_length=0;next.links.push_back(std::move(l));}
     auto err=replace(std::move(next));if(err.empty())inserted=std::move(added);return err;
 }
-bool Workshop::translate(const std::vector<int>& ids,Vec3 offset){
-    if(ids.empty()||!vec_ok(offset))return false;State next=state_;std::unordered_set<int> keep(ids.begin(),ids.end());for(auto& p:next.parts)if(keep.contains(p.id)){p.position.x+=offset.x;p.position.y+=offset.y;p.position.z+=offset.z;}return replace(std::move(next)).empty();
-}
-bool Workshop::rotate_group(const std::vector<int>& ids,int axis,double rad){
-    if(ids.empty()||axis<0||axis>2||!std::isfinite(rad))return false;State next=state_;std::unordered_set<int> keep(ids.begin(),ids.end());Vec3 center{};int count=0;
-    for(auto& p:next.parts)if(keep.contains(p.id)){center.x+=p.position.x;center.y+=p.position.y;center.z+=p.position.z;++count;}if(!count)return false;
-    center={center.x/count,center.y/count,center.z/count};double s=std::sin(rad),c=std::cos(rad);
-    for(auto& p:next.parts)if(keep.contains(p.id)){double a[3]={p.position.x-center.x,p.position.y-center.y,p.position.z-center.z};int i=(axis+1)%3,j=(axis+2)%3;double x=a[i];a[i]=c*x-s*a[j];a[j]=s*x+c*a[j];p.position={a[0]+center.x,a[1]+center.y,a[2]+center.z};
-        if(axis==0)p.rotation.x+=rad;else if(axis==1)p.rotation.y+=rad;else p.rotation.z+=rad;}
-    return replace(std::move(next)).empty();
-}
 std::vector<TerrainMesh> generate_terrain(msl_context* ctx,const TerrainState& state,const std::vector<SectorKey>& keys){
     if(!ctx||keys.empty()||keys.size()>MSL_MAX_SECTORS)return {};
     std::vector<msl_sector> sectors;std::vector<msl_edit> edits;
