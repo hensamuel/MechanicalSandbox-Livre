@@ -64,7 +64,7 @@ std::string SurvivalSession::execute(uint32_t id,Workshop& w,const SurvivalComma
         case SurvivalCommand::trade_item:return trade(l,command.entity,item,command.amount,command.positive);
         case SurvivalCommand::chest_item:return chest_transfer(l,command.entity,item,command.amount,command.positive);
         case SurvivalCommand::plant_crop:return plant(l,t,command.x,command.z);
-        case SurvivalCommand::feed:return feed_animal(l,command.entity);
+        case SurvivalCommand::feed:return feed_animal(l,t,command.entity);
         case SurvivalCommand::tame:return tame_wolf(l,command.entity);
         case SurvivalCommand::research_era:return research(l);
     }

@@ -59,7 +59,7 @@ int trade_price(const Life&,const WorldEntity&,Item,bool buy);
 void use_tool(Life&,Item);
 std::string retrieve_death_cache(Life&,int id);
 std::string plant(Life&,const TerrainState&,double x,double z);
-std::string feed_animal(Life&,int id);
+std::string feed_animal(Life&,const TerrainState&,int id);
 std::string build_structure(Life&,const TerrainState&,EntityKind,double x,double z);
 std::string chest_transfer(Life&,int id,Item,int amount,bool deposit);
 std::string tame_wolf(Life&,int id);

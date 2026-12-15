@@ -98,3 +98,6 @@ Mira de interação calculada a partir do jogador nas três perspectivas, checag
 
 ## Incremento 27 — Catálogo de construção e HUD contextual
 Catálogo em grade aberto por B/Construir, com busca e categorias, acesso direto à colocação, requisitos tecnológicos e custos exibidos na sobrevivência. Hotbar de consumíveis fica no modo sobrevivência; botão de voo só na criação. Informação sob a mira identifica recurso/animal/peça e vida de criaturas. Teste automatizado de construção do menu e catálogo. 
+
+## Incremento 28 — Comportamento e reprodução da fauna
+Animais feridos se afastam do jogador; criaturas móveis próximas recebem separação suave, e o movimento evita entradas de cavernas também nas rotas de desvio. Reprodução distingue alimentação ativa de recuperação, busca parceiro mais próximo e só cria um filhote em posição livre, em solo seco e sem declive abrupto. Filhotes começam com vida cheia e não podem reproduzir imediatamente. Reutiliza o campo growth apenas para o estado de alimentação de animais; o formato de save não muda. Testes de regressão cobrem sobreposição, consumo, cooldown e gamerule. A separação é comportamental, não colisão física rígida entre animais; validação visual ainda necessária.
