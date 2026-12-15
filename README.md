@@ -1,3 +1,7 @@
+## 2.22.0-phase2-dev — experiência de construção
+
+Modelagem procedural do catálogo, cache, colisões compostas, animações, prévia de colocação, editor de grupos, bloqueios, padrões e interface categorizada inspirada em One UI. Versão experimental; veja os testes em Actions e as limitações em [migração C++](docs/MIGRACAO_CPP.md).
+
 # MechanicalSandbox Livre
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.

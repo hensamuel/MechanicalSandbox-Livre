@@ -62,6 +62,10 @@
     "OmniLight3D",
     "Input",
     "SphereShape3D",
-    "ConvexPolygonShape3D"
+    "ConvexPolygonShape3D",
+    "PanelContainer",
+    "Theme",
+    "StyleBoxFlat",
+    "TextServer"
   ]
 }
