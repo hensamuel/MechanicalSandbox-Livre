@@ -244,5 +244,17 @@ func run() -> void:
 				quit(20)
 				return
 	print("BRIDGE PNEUMATIC: PASS")
+	var prefetch = preload("res://src/native_prefetch.gd").new()
+	var prefetch_keys := [Vector2i(-24,0),Vector2i(0,0),Vector2i(24,0)]
+	var prefetch_edits := {"0:0":-1.0}
+	prefetch.launch(prefetch_keys,prefetch_edits,2)
+	prefetch_edits["0:0"] = -3.0
+	var prefetched: Array = prefetch.collect()
+	var expected_prefetch: Array = native.calculate(prefetch_keys,{"0:0":-1.0},1)
+	if not prefetch.used_native or prefetched!=expected_prefetch:
+		printerr("BRIDGE FAIL: pré-cálculo nativo ou snapshot")
+		quit(21)
+		return
+	print("BRIDGE PREFETCH: PASS")
 	print("BRIDGE RESULT: PASS")
 	quit()

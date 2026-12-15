@@ -8,6 +8,7 @@ const MAX_VOLUME = 14.0
 var water := {}
 var visual: MeshInstance3D
 var material: StandardMaterial3D
+var mesh_cache := preload("res://src/water_mesh_cache.gd").new()
 var dirty := true
 var last_backend := "GDScript"
 var native_neighbors := PackedInt32Array()
@@ -176,21 +177,11 @@ func rebuild() -> void:
 	if not dirty:
 		return
 	dirty = false
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_material(material)
-	var count := 0
+	var faces := {}
 	for c in water:
 		if amount(c)<0.015:
 			continue
 		var p := center(c)
-		var y := maxf(0.005,level(c))
-		var a := Vector3(p.x-1,y,p.z-1)
-		var b := Vector3(p.x+1,y,p.z-1)
-		var d := Vector3(p.x-1,y,p.z+1)
-		var e := Vector3(p.x+1,y,p.z+1)
-		for v in [a,b,d,b,e,d]:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(v)
-		count += 1
-	visual.mesh = st.commit() if count>0 else null
+		p.y = maxf(0.005,level(c))
+		faces[c] = p
+	mesh_cache.update(visual,material,faces)

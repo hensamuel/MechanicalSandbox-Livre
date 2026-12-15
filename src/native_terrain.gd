@@ -7,15 +7,20 @@ var failed := false
 static func available() -> bool:
 	return ClassDB.class_exists("MSLTerrain")
 
-func calculate(keys: Array,edits: Dictionary,workers: int) -> Array:
-	participants = 0
-	if failed or keys.is_empty() or not available():
-		return []
+func prepare_backend() -> bool:
+	if failed or not available():
+		return false
 	if backend==null:
 		backend = ClassDB.instantiate("MSLTerrain")
 		if backend==null or backend.abi_version()!=1:
 			failed = true
-			return []
+			return false
+	return true
+
+func calculate(keys: Array,edits: Dictionary,workers: int) -> Array:
+	participants = 0
+	if keys.is_empty() or not prepare_backend():
+		return []
 	var packed_keys := PackedInt32Array()
 	var coords := PackedInt32Array()
 	var values := PackedFloat32Array()

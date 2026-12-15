@@ -7,6 +7,7 @@ var water := {}
 var quarry
 var visual: MeshInstance3D
 var material: StandardMaterial3D
+var mesh_cache := preload("res://src/water_mesh_cache.gd").new()
 var last_backend := "GDScript"
 var native_neighbors := PackedInt32Array()
 var native_revision := -1
@@ -158,27 +159,16 @@ func native_step(delta: float,native,workers: int) -> bool:
 	return true
 
 func rebuild() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_material(material)
-	var faces := 0
+	var faces := {}
 	for c in water:
 		if amount(c)<0.015:
 			continue
-		# Fully submerged faces between vertically adjacent wet cells are omitted.
 		if amount(c)>=CAPACITY-0.001 and amount(c+Vector3i.UP)>0.015:
 			continue
 		var p := Quarry.cell_center(c)
-		var y := minf(level(c),p.y+0.995)
-		var a := Vector3(p.x-1,y,p.z-1)
-		var b := Vector3(p.x+1,y,p.z-1)
-		var d := Vector3(p.x-1,y,p.z+1)
-		var e := Vector3(p.x+1,y,p.z+1)
-		for v in [a,b,d,b,e,d]:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(v)
-		faces += 1
-	visual.mesh = st.commit() if faces>0 else null
+		p.y = minf(level(c),p.y+0.995)
+		faces[c] = p
+	mesh_cache.update(visual,material,faces)
 
 func rain(depth: float) -> float:
 	var total := 0.0

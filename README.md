@@ -2,7 +2,11 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 1.1.0-dev — desenvolvimento interno, não é versão final
+## 2.16.0-native-dev — desenvolvimento experimental
+
+A branch `native-core` integra o núcleo C++20 independente à Godot: terreno, transmissão, circuitos nodais, hidráulica/pneumática e água. A versão 2.15.0 passou na CI Linux/Windows/Android e gerou APK. A 2.16.0 introduz pré-cálculo nativo, malhas de água indexadas com cache e qualidade visual adaptativa opcional. Testes e APK da nova revisão exigem CI; desempenho em aparelho físico ainda não medido. `dev` permanece preservada. Veja [núcleo nativo](native/README.md) e [teste Android](docs/TESTE_ANDROID.md).
+
+## Histórico: 1.1.0-dev — desenvolvimento interno, não é versão final
 
 - Oficina 3D, 70 tipos de peças, modelos procedurais, editor de posição/rotação/escala/massa, histórico de 30 estados, grade, câmera, perfil 30/60 FPS.
 - Controles ao vivo: oito canais analógicos de −100% a +100%, modo automático, alavancas, retorno ao centro, aceleradores, botões momentâneos e interruptores configuráveis (nome, faixa, repouso e inversão), controles locais e propriedades editáveis durante simulação.

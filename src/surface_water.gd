@@ -12,6 +12,7 @@ var sources := {}
 var dirty := true
 var visual: MeshInstance3D
 var material: StandardMaterial3D
+var mesh_cache := preload("res://src/water_mesh_cache.gd").new()
 var native_graph_dirty := true
 var native_keys: Array = []
 var native_edges := PackedInt32Array()
@@ -155,10 +156,7 @@ func volume() -> float:
 	return total
 
 func rebuild_visual(valley) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_material(material)
-	var count := 0
+	var faces := {}
 	for c in depths:
 		if not beds.has(c) or float(depths[c])<0.015:
 			continue
@@ -166,16 +164,9 @@ func rebuild_visual(valley) -> void:
 		var sector := Vector2i(floori(p.x/24)*24,floori(p.z/24)*24)
 		if not valley.sectors.has(sector):
 			continue
-		var y := float(beds[c])+float(depths[c])
-		var a := Vector3(p.x-1,y,p.z-1)
-		var b := Vector3(p.x+1,y,p.z-1)
-		var d := Vector3(p.x-1,y,p.z+1)
-		var e := Vector3(p.x+1,y,p.z+1)
-		for vertex in [a,b,d,b,e,d]:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(vertex)
-		count += 1
-	visual.mesh = st.commit() if count>0 else null
+		p.y = float(beds[c])+float(depths[c])
+		faces[c] = p
+	mesh_cache.update(visual,material,faces)
 
 func register_pump_area(valley,point: Vector3) -> Vector2i:
 	var cell := cell_at(point)

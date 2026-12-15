@@ -6,6 +6,7 @@ const MineWater = preload("res://src/mine_water.gd")
 const CaveWater = preload("res://src/cave_water.gd")
 const TerrainBatch = preload("res://src/terrain_batch.gd")
 const NativeTerrain = preload("res://src/native_terrain.gd")
+const NativePrefetch = preload("res://src/native_prefetch.gd")
 const SIZE = 192
 const HALF = 96
 const WIDE_HALF = 192
@@ -28,6 +29,8 @@ var prefetch_batch
 var prefetch_cache := {}
 var prefetch_hits := 0
 var prefetch_misses := 0
+var prefetch_native_batches := 0
+var prefetch_is_native := false
 var stream_changed := false
 var damage := {}
 var terrain_material: StandardMaterial3D
@@ -608,15 +611,18 @@ func start_prefetch(candidates: Array) -> void:
 	if keys.is_empty():
 		return
 	prefetch_revision = terrain_revision
-	prefetch_batch = TerrainBatch.new()
-	# Leave some worker capacity available for required geometry.
+	prefetch_is_native = native_terrain_enabled and NativeTerrain.available()
+	prefetch_batch = NativePrefetch.new() if prefetch_is_native else TerrainBatch.new()
+	# Native prefetch owns a serial context on one engine worker; fallback uses the old group.
 	prefetch_batch.launch(keys,edits,maxi(1,workers-1))
 
 func collect_prefetch(force: bool = false) -> void:
 	if prefetch_batch==null or (not force and not prefetch_batch.completed()):
 		return
 	var results: Array = prefetch_batch.collect()
-	if prefetch_revision==terrain_revision:
+	if prefetch_is_native and prefetch_batch.used_native:
+		prefetch_native_batches += 1
+	if prefetch_revision==terrain_revision and results.size()==prefetch_batch.keys.size():
 		for i in results.size():
 			var key: Vector2i = prefetch_batch.keys[i]
 			if sectors.has(key):

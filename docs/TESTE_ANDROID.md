@@ -1,9 +1,9 @@
 # Roteiro de teste Android — MechanicalSandbox Livre
 
-by HS_Artist • 2.12.0-dev • distribuição de teste, não versão estável
+by HS_Artist • 2.16.0-native-dev • distribuição de teste, não versão estável
 
 ## Instalação
-- Usar APK arm64 da execução aprovada da branch dev. Conferir compilacao.txt, SHA256SUMS.txt e assinatura.txt. Sem os secrets descritos em ASSINATURA_TESTE.md, o APK debug pode ter assinatura diferente entre runners; antes de desinstalar, exportar mundos/montagens em .msl e copiar para fora do diretório privado do app. Não apagar dados para resolver atualização sem backup.
+- Usar APK arm64 de uma execução aprovada da branch native-core para a versão experimental ou dev para a versão anterior. Conferir compilacao.txt, SHA256SUMS.txt e assinatura.txt. Sem os secrets descritos em ASSINATURA_TESTE.md, o APK debug pode ter assinatura diferente entre runners; antes de desinstalar, exportar mundos/montagens em .msl e copiar para fora do diretório privado do app. Não apagar dados para resolver atualização sem backup.
 - Anotar modelo, SoC, RAM, versão do Android, espaço livre e perfil gráfico/CPU. Não coletar identificadores pessoais.
 - Testar primeira abertura, modo paisagem, navegação por gestos, recorte/câmera, teclado virtual, retorno do segundo plano e bloqueio de tela. Sem internet deve funcionar.
 
@@ -26,3 +26,8 @@ by HS_Artist • 2.12.0-dev • distribuição de teste, não versão estável
 Versão/commit, aparelho, Android, perfil, cena, passos para reproduzir, esperado, ocorrido, relatório de benchmark e captura opcional. Não publicar dados pessoais.
 
 - Veículo suspenso: simular, observar curso e compressão, dirigir sobre os obstáculos, pausar e resetar. Bancada de sensores: verificar leituras em displays e encaminhar sinais a um controlador; testar sensor de água em região inundada.
+
+## Qualidade adaptativa e núcleo
+- Teste com a qualidade adaptativa ligada e teto equilibrado, depois detalhado; observe diagnóstico em simulação pesada e após retirar carga. A mudança só afeta os visuais. Desligue para fixar qualidade manual.
+- Para A/B controlado, desligue qualidade adaptativa, use mesma cena e câmera, repita três vezes com núcleo ligado/desligado. Compare passos C++, médias por solver, FPS e P95. Não misture o perfil efetivo com o teto manual.
+- No vale ampliado, percorra a fronteira de setores, esculpa terreno durante o pré-cálculo e verifique ausência de geometria antiga. Teste água parada, enchimento, drenagem e transição de setores, mantendo os volumes.

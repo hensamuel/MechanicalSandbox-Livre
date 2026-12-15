@@ -147,6 +147,10 @@ var selective_terrain := false
 var wide_valley := false
 var cpu_profile := 0
 var graphics_profile := 1
+var graphics_effective := 1
+var adaptive_graphics := false
+var adaptive_quality := preload("res://src/adaptive_quality.gd").new()
+var app_focused := true
 var terrain_lod := true
 var terrain_native := true
 var paused_network_timer := 0.0
@@ -945,7 +949,7 @@ func _process(delta: float) -> void:
 		update_safe_layout()
 	var view_camera := get_viewport().get_camera_3d()
 	if view_camera!=null:
-		weather.tick(delta,world_env,sun_light,view_camera.global_position,terrain_mode==4,running or camera_mode==4,graphics_profile==0,explorer_flashlight and camera_mode in [1,4])
+		weather.tick(delta,world_env,sun_light,view_camera.global_position,terrain_mode==4,running or camera_mode==4,graphics_effective==0,explorer_flashlight and camera_mode in [1,4])
 	live_info_timer += delta
 	if live_info_timer>=0.25:
 		live_info_timer = 0
@@ -973,6 +977,12 @@ func _process(delta: float) -> void:
 		end_gizmo()
 	touch_panel.blocked = modal_open
 	modal_blocked = modal_open
+	if adaptive_graphics and not benchmark_active and app_focused and not modal_open and (running or camera_mode in [1,4]):
+		if adaptive_quality.sample(delta,Engine.max_fps,graphics_profile):
+			graphics_effective = adaptive_quality.level
+			apply_graphics()
+	else:
+		adaptive_quality.reset_samples()
 	if camera_mode == 1:
 		var movement := camera_move
 		if not modal_open:
@@ -987,7 +997,7 @@ func _process(delta: float) -> void:
 			set_camera_mode(0)
 	if running:
 		animation_timer += delta
-		if animation_timer>=1.0/(30.0 if performance_mode==0 else 60.0):
+		if animation_timer>=1.0/(30.0 if performance_mode==0 or graphics_effective==0 else 60.0):
 			for part in parts.values():
 				part.animate(animation_timer)
 			animation_timer = 0.0
@@ -996,7 +1006,7 @@ func _process(delta: float) -> void:
 		fps_timer = 0.0
 		fps_label.text = "%d FPS • %.1f ms" % [Engine.get_frames_per_second(),1000.0/maxf(1.0,Engine.get_frames_per_second())]
 	link_timer += delta
-	if show_links and link_timer >= 1.0/(15.0 if performance_mode==0 else 30.0):
+	if show_links and link_timer >= 1.0/(15.0 if performance_mode==0 or graphics_effective==0 else 30.0):
 		link_timer = 0.0
 		var signature := link_state_signature()
 		if not running and last_link_render_valid and signature==link_signature:
@@ -2144,6 +2154,12 @@ func reset_touch_layout() -> void:
 	touch_panel.configure(panel_config,touch_layout)
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		app_focused = true
+		adaptive_quality.reset_samples()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		app_focused = false
+		adaptive_quality.reset_samples()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(touch_panel):
 		touch_panel.release_all()
 		camera_move = Vector3.ZERO
@@ -2475,6 +2491,7 @@ func handle_gizmo_input(event: InputEvent) -> bool:
 func set_performance(mode: int) -> void:
 	performance_mode = clampi(mode,0,1)
 	Engine.max_fps = 30 if performance_mode==0 else 60
+	adaptive_quality.reset_samples()
 	grid_visual.visible = show_grid and terrain_mode!=4
 	links_visual.visible = show_links
 	if not show_links:
@@ -2495,11 +2512,12 @@ func open_performance() -> void:
 	graphics_picker.select(graphics_profile)
 	graphics_picker.item_selected.connect(set_graphics_profile)
 	property_box.add_child(graphics_picker)
+	property_toggle("Qualidade gráfica adaptativa",adaptive_graphics,set_adaptive_graphics)
 	property_toggle("Simplificar terreno distante (LOD visual)",terrain_lod,set_terrain_lod)
 	if ClassDB.class_exists("MSLTerrain"):
 		property_toggle("Núcleo C++: simulação e terreno (experimental)",terrain_native,set_native_terrain)
 	var detail := Label.new()
-	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras, MSAA 2× e maior distância de folhagem."
+	detail.text = "Leve: sem chuva visual ou sombras. Equilibrado: chuva reduzida. Detalhado: sombras e MSAA 2×. Qualidade adaptativa usa o perfil escolhido como teto, ajusta apenas visuais e não altera a física."
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	property_box.add_child(detail)
 	var cpu_label := Label.new()
@@ -2765,7 +2783,8 @@ func refresh_diagnostics() -> void:
 		lines.append("Integração do último lote: %.2f ms" % (valley.last_install_usec/1000.0))
 		var triangles: Vector2i = valley.triangle_counts()
 		lines.append("LOD: %d setores simplificados | %d/%d triângulos visuais | %.2f ms" % [valley.lod_low.size(),triangles.x,triangles.y,valley.lod_last_usec/1000.0])
-		lines.append("Pré-cálculo: %d acertos / %d cálculos imediatos | cache %d/32" % [valley.prefetch_hits,valley.prefetch_misses,valley.prefetch_cache.size()])
+		lines.append("Pré-cálculo: %d acertos / %d cálculos imediatos | cache %d/32 | lotes C++ %d" % [valley.prefetch_hits,valley.prefetch_misses,valley.prefetch_cache.size(),valley.prefetch_native_batches])
+		lines.append("Malhas de água: %d recriadas / %d reaproveitadas" % [valley.flood.mesh_cache.rebuilds+valley.mine_water.mesh_cache.rebuilds+valley.cave_water.mesh_cache.rebuilds,valley.flood.mesh_cache.skipped+valley.mine_water.mesh_cache.skipped+valley.cave_water.mesh_cache.skipped])
 		lines.append("Setores carregados: %d/%d | cenário: %d/%d objetos" % [valley.sector_count,valley.total_sectors,valley.scenery.size(),valley.scenery_specs.size()])
 		lines.append("Setores com colisão habilitada: %d/%d" % [valley.active_sectors,valley.sector_count])
 		if dynamic_water:
@@ -2783,7 +2802,7 @@ func refresh_diagnostics() -> void:
 	lines.append("Circuitos: %s | %d workers | %.3f ms" % [network.circuit_backend,network.circuit_participants,network.circuit_usec/1000.0])
 	lines.append("Fluidos: %s | %d workers | %.3f ms" % [network.fluid_backend,network.fluid_participants,network.fluid_usec/1000.0])
 	lines.append("Reconstruções de topologia: GDScript %d | C++ %d" % [network.topology_rebuilds,network.native_solver.topology_rebuilds()])
-	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
+	lines.append("Gráficos: %s / teto %s | Adaptativo: %s | MSAA: %s" % [["Leve","Equilibrado","Detalhado"][graphics_effective],["Leve","Equilibrado","Detalhado"][graphics_profile],"Sim" if adaptive_graphics else "Não","2×" if graphics_effective==2 else "Desligado"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
 	lines.append("Guincho segmentado: %d/2 cabos | %d/24 nós" % [variable_cables.cables.size(),variable_cables.body_count()])
 	lines.append("Memória estática Godot: %.1f MiB" % (Performance.get_monitor(Performance.MEMORY_STATIC)/1048576.0))
@@ -3628,6 +3647,9 @@ func load_device_preferences() -> void:
 	config.load("user://dispositivo.cfg")
 	cpu_profile = clampi(int(config.get_value("desempenho","cpu",0)),0,3)
 	graphics_profile = clampi(int(config.get_value("desempenho","grafico",1)),0,2)
+	adaptive_graphics = bool(config.get_value("desempenho","grafico_adaptativo",OS.has_feature("mobile")))
+	graphics_effective = graphics_profile
+	adaptive_quality.reset(graphics_effective)
 	terrain_lod = bool(config.get_value("desempenho","lod_terreno",true))
 	terrain_native = bool(config.get_value("desempenho","terreno_nativo",true))
 	control_scale = clampf(float(config.get_value("interface","tamanho_controle",1.0)),0.75,1.35)
@@ -3956,11 +3978,12 @@ func start_benchmark() -> void:
 	benchmark_solver_native.fill(0)
 	benchmark_context = {"versao":str(ProjectSettings.get_setting("application/config/version")),
 		"plataforma":OS.get_name(),"processadores_logicos":OS.get_processor_count(),
-		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"lod_terreno":terrain_lod,"terreno_nativo":terrain_native,"extensao_nativa":ClassDB.class_exists("MSLTerrain"),"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
+		"perfil_cpu":cpu_profile,"perfil_grafico":graphics_profile,"grafico_efetivo":graphics_effective,"grafico_adaptativo":adaptive_graphics,"lod_terreno":terrain_lod,"terreno_nativo":terrain_native,"extensao_nativa":ClassDB.class_exists("MSLTerrain"),"limite_fps":Engine.max_fps,"pecas":parts.size(),"conexoes":network.links.size(),
 		"terreno":terrain_mode,"vale_ampliado":wide_valley,"agua_dinamica":dynamic_water,"destruicao":destruction_enabled,
 		"viewport":[get_viewport().get_visible_rect().size.x,get_viewport().get_visible_rect().size.y]}
 	benchmark_active = true
-	message("Benchmark iniciado: 20 s. Mantenha a câmera e as configurações constantes.")
+	adaptive_quality.reset_samples()
+	message("Benchmark iniciado: 20 s. Qualidade adaptativa congelada; mantenha a câmera e os ajustes constantes.")
 
 func finish_benchmark() -> void:
 	benchmark_active = false
@@ -4004,24 +4027,37 @@ func set_underground_water(value: bool) -> void:
 	recovery_dirty = true
 
 func graphics_foliage_range() -> float:
-	return [40.0,80.0,160.0][graphics_profile]
+	return [40.0,80.0,160.0][graphics_effective]
 
 func apply_graphics() -> void:
-	sun_light.shadow_enabled = graphics_profile==2
-	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_profile==2 else Viewport.MSAA_DISABLED
-	weather.set_rain_detail([0,80,160][graphics_profile])
+	sun_light.shadow_enabled = graphics_effective==2
+	get_viewport().msaa_3d = Viewport.MSAA_2X if graphics_effective==2 else Viewport.MSAA_DISABLED
+	weather.set_rain_detail([0,80,160][graphics_effective])
 	if is_instance_valid(valley):
 		valley.set_foliage_range(graphics_foliage_range())
 		valley.configure_lod(terrain_lod,graphics_lod_distance())
 
 func set_graphics_profile(value: int) -> void:
 	graphics_profile = clampi(value,0,2)
+	graphics_effective = graphics_profile
+	adaptive_quality.reset(graphics_effective)
 	var config := ConfigFile.new()
 	config.load("user://dispositivo.cfg")
 	config.set_value("desempenho","grafico",graphics_profile)
 	config.save("user://dispositivo.cfg")
 	apply_graphics()
 	message("Perfil gráfico aplicado. Física e CPU não foram alteradas.")
+
+func set_adaptive_graphics(value: bool) -> void:
+	adaptive_graphics = value
+	graphics_effective = graphics_profile
+	adaptive_quality.reset(graphics_effective)
+	var config := ConfigFile.new()
+	config.load("user://dispositivo.cfg")
+	config.set_value("desempenho","grafico_adaptativo",value)
+	config.save("user://dispositivo.cfg")
+	apply_graphics()
+	message("Qualidade adaptativa "+("ativada." if value else "desativada."))
 
 func apply_device_style() -> void:
 	apply_graphics()
@@ -4099,7 +4135,7 @@ func edit_cable(index: int) -> void:
 	property_dialog.popup_centered()
 
 func graphics_lod_distance() -> float:
-	return [48.0,72.0,120.0][graphics_profile]
+	return [48.0,72.0,120.0][graphics_effective]
 
 func set_terrain_lod(value: bool) -> void:
 	terrain_lod = value

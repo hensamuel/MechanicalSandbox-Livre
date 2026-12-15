@@ -1074,5 +1074,31 @@ func run() -> void:
 				batch34.apply_surface()
 				ok = check(mesh34.material_override.albedo_color.is_equal_approx(Color("#ff00ff")),"pintura do lote "+kind34) and ok
 		ok = check(found34,"MultiMesh "+kind34) and ok
+	var quality = preload("res://src/adaptive_quality.gd").new()
+	quality.reset(2)
+	for i in 180:
+		quality.sample(1.0/30.0,60,2)
+	ok = check(quality.level==1,"qualidade adaptativa reduz após carga sustentada") and ok
+	for i in 720:
+		quality.sample(1.0/60.0,60,2)
+	ok = check(quality.level==2,"qualidade adaptativa recupera com histerese") and ok
+	quality.reset(1)
+	for i in 900:
+		quality.sample(1.0/60.0,60,1)
+	ok = check(quality.level==1,"qualidade respeita teto manual") and ok
+	var tile = MeshInstance3D.new()
+	world.add_child(tile)
+	var water_cache = preload("res://src/water_mesh_cache.gd").new()
+	var mat = StandardMaterial3D.new()
+	water_cache.update(tile,mat,{Vector2i.ZERO:Vector3.ZERO})
+	var first_mesh = tile.mesh
+	ok = check(first_mesh.surface_get_array_len(0)==4 and first_mesh.surface_get_array_index_len(0)==6,"malha de água indexada") and ok
+	water_cache.update(tile,mat,{Vector2i.ZERO:Vector3(0,0.003,0)})
+	ok = check(tile.mesh==first_mesh and water_cache.skipped==1,"reutilização de água estável") and ok
+	water_cache.update(tile,mat,{Vector2i.ZERO:Vector3(0,0.006,0)})
+	ok = check(tile.mesh!=first_mesh and water_cache.rebuilds==2,"mudança acumulada da altura visual") and ok
+	water_cache.update(tile,mat,{})
+	ok = check(tile.mesh==null,"remove malha seca") and ok
+	tile.queue_free()
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
