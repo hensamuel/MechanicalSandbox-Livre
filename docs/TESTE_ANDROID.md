@@ -54,3 +54,6 @@ No mundo, com as ferramentas recolhidas, use o analógico esquerdo para andar e 
 - Corrente: duas rodas dentadas coplanares e mesmo passo. Mude o passo ou afaste uma roda: a transmissão deve parar. Eixo explícito: engrenagem na direção axial de um eixo; deslocamento lateral interrompe a saída.
 - Alterne entre primeira pessoa, terceira por trás e terceira frontal. A frontal não exibe mira nem modifica o mundo por Coletar/Usar. Volte a uma perspectiva de interação; tente selecionar peças distantes e confirmar prévia após se afastar.
 - Posicione duas engrenagens perto do ponto correto usando grade ativa; a prévia deve ajustar o centro de encaixe (sem mudar significativamente a altura). Confirme e conecte manualmente. Fora da tolerância, não deve atrair peças distantes.
+
+## Incremento 31 — Prévia dinâmica
+Escolha Construir, uma peça e mova a mira sobre o solo, outra peça e o céu. A prévia deve seguir a superfície sem criar peças sozinha, ficar vermelha quando sobreposta e desaparecer quando não houver superfície. Teste Usar, Cancelar, abrir/fechar catálogo e mudar perspectiva; em sobrevivência tente confirmar sem material. Verifique performance em montagem com centenas de peças e que recursos são debitados somente ao confirmar.
