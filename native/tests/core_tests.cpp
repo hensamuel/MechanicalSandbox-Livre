@@ -149,6 +149,20 @@ int main(){
     CHECK(msl_underground_step(a,mv,4,mine,mw,1,mw,1,1,.25,ua,8)==MSL_OK);
     CHECK(std::abs(ua[0]+ua[1]+ua[2]+ua[3]-4)<1e-12&&ua[0]>0&&ua[2]<4);
     CHECK(msl_underground_step(a,mv,4,mine,mw,1,nullptr,0,1,.25,ua,8)==MSL_INVALID);
+    {constexpr size_t n=1024;std::vector<double> initial(n,0),models;std::vector<int32_t> ends;
+     auto edge=[&](int32_t p,int32_t q,double g,double e){ends.insert(ends.end(),{p,q});models.insert(models.end(),{g,e,g,e,0});};
+     // Connected grounded ladder, each node has known solution near 6 V.
+     for(size_t i=0;i<n;++i){edge(int32_t(i),-1,1,12);edge(int32_t(i),-1,1,0);if(i>0)edge(int32_t(i-1),int32_t(i),.5,0);}
+     size_t m=ends.size()/2;std::vector<double> oa(n+2*m),ob(oa.size());
+     CHECK(msl_circuit_step(a,initial.data(),n,ends.data(),models.data(),m,oa.data(),oa.size())==MSL_OK);
+     CHECK(msl_circuit_step(b,initial.data(),n,ends.data(),models.data(),m,ob.data(),ob.size())==MSL_OK);
+     for(size_t i=0;i<n;++i){CHECK(std::abs(oa[i]-6.)<1e-6);CHECK(oa[i]==ob[i]);}
+     // Nonuniform source forces genuine iterative propagation.
+     models[1]=models[3]=24;
+     CHECK(msl_circuit_step(a,initial.data(),n,ends.data(),models.data(),m,oa.data(),oa.size())==MSL_OK);
+     CHECK(oa[0]>oa[1]&&oa[1]>oa[2]&&std::abs(oa.back())<1e-9);
+     for(size_t i=0;i<n;++i){double residual=2*oa[i]-(i==0?24.:12.)+1e-8*oa[i];if(i)residual+=.5*(oa[i]-oa[i-1]);if(i+1<n)residual+=.5*(oa[i]-oa[i+1]);CHECK(std::abs(residual)<1e-5);}
+    }
     msl_destroy(a);msl_destroy(b);
     std::cout<<"TEST RESULT: PASS\n";
 }

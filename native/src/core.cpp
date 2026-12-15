@@ -262,7 +262,6 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
             ctx->circuit.store(n,m,key,graph.groups());++ctx->rebuilds;
         }
         const auto& groups=ctx->circuit.groups;
-        for(auto& group:groups)if(group.size()>128)return MSL_INVALID;
         std::vector<std::vector<size_t>> edges(groups.size());
         std::vector<int> group(n,-1),local(n,-1);
         for(size_t k=0;k<groups.size();++k)
@@ -274,13 +273,71 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
             else {const double* model=models+5*e;int off=0.>model[4]?2:0;result[n+2*e]=model[off];result[n+2*e+1]=model[off+1];}
         }
         size_t work=6*m;
-        for(const auto& island:groups){size_t size=island.size();work+=6*size*size*size;}
+        for(const auto& island:groups){size_t size=island.size();work+=size>128?size*64:6*size*size*size;}
+        std::vector<uint8_t> solved(groups.size(),1);
         ctx->pool.run(groups.size(),[&](size_t k){
             size_t count=groups[k].size();
-            std::vector<double> x(count),rhs(count),matrix(count*count);
+            const bool sparse=count>128;
+            std::vector<double> x(count),rhs(count),matrix(sparse?0:count*count);
+            struct Edge{int a,b;size_t id;};
+            std::vector<Edge> sparse_edges;
+            std::vector<double> diagonal,r,z,direction,ap;
+            if(sparse){
+                sparse_edges.reserve(edges[k].size());
+                for(auto e:edges[k]){int a=ep[2*e],b=ep[2*e+1];sparse_edges.push_back({a<0?-1:local[a],b<0?-1:local[b],e});}
+                diagonal.resize(count);r.resize(count);z.resize(count);direction.resize(count);ap.resize(count);
+            }
             for(size_t i=0;i<count;++i)x[i]=initial[groups[k][i]];
             for(int iteration=0;iteration<6;++iteration){
-                std::fill(rhs.begin(),rhs.end(),0.);std::fill(matrix.begin(),matrix.end(),0.);
+                std::fill(rhs.begin(),rhs.end(),0.);
+                if(sparse){
+                    // Conductance matrix is a grounded graph Laplacian with
+                    // positive diagonal regularization. No dense N*N allocation.
+                    constexpr double ridge=1e-8;
+                    std::fill(diagonal.begin(),diagonal.end(),ridge);
+                    bool nonlinear=false;
+                    for(auto e:sparse_edges){
+                        int a=e.a,b=e.b;const double* model=models+5*e.id;
+                        double guess=(a<0?0:x[a])-(b<0?0:x[b]);int off=guess>model[4]?2:0;
+                        double g=model[off],emf=model[off+1];
+                        result[n+2*e.id]=g;result[n+2*e.id+1]=emf;
+                        nonlinear=nonlinear||model[0]!=model[2]||model[1]!=model[3];
+                        if(a==b)continue;
+                        if(a>=0){diagonal[a]+=g;rhs[a]+=g*emf;}
+                        if(b>=0){diagonal[b]+=g;rhs[b]-=g*emf;}
+                    }
+                    auto multiply=[&](const std::vector<double>& input,std::vector<double>& output){
+                        for(size_t i=0;i<count;++i)output[i]=ridge*input[i];
+                        for(auto e:sparse_edges){if(e.a==e.b)continue;double current=result[n+2*e.id]*((e.a<0?0:input[e.a])-(e.b<0?0:input[e.b]));if(e.a>=0)output[e.a]+=current;if(e.b>=0)output[e.b]-=current;}
+                    };
+                    auto dot=[](const std::vector<double>& a,const std::vector<double>& b){return std::inner_product(a.begin(),a.end(),b.begin(),0.);};
+                    multiply(x,ap);for(size_t i=0;i<count;++i){r[i]=rhs[i]-ap[i];z[i]=r[i]/diagonal[i];direction[i]=z[i];}
+                    const double target=1e-18*std::max(1.,dot(rhs,rhs));
+                    double rz=dot(r,z);
+                    bool converged=dot(r,r)<=target;
+                    const size_t budget=std::min<size_t>(4096,4*count+32);
+                    for(size_t iter=0;!converged&&iter<budget;++iter){
+                        multiply(direction,ap);double denom=dot(direction,ap);
+                        if(!std::isfinite(denom)||!std::isfinite(rz)||denom<=0||rz<=0)break;
+                        double alpha=rz/denom;
+                        for(size_t i=0;i<count;++i){x[i]+=alpha*direction[i];r[i]-=alpha*ap[i];}
+                        if(dot(r,r)<=target||(iter+1)%64==0){
+                            // Recheck the true residual; restart only if drift
+                            // would otherwise report a false convergence.
+                            multiply(x,ap);for(size_t i=0;i<count;++i)r[i]=rhs[i]-ap[i];
+                            if(dot(r,r)<=target){converged=true;break;}
+                            for(size_t i=0;i<count;++i){z[i]=r[i]/diagonal[i];direction[i]=z[i];}
+                            rz=dot(r,z);continue;
+                        }
+                        for(size_t i=0;i<count;++i)z[i]=r[i]/diagonal[i];
+                        double next=dot(r,z),beta=next/rz;
+                        for(size_t i=0;i<count;++i)direction[i]=z[i]+beta*direction[i];rz=next;
+                    }
+                    if(!converged||!finite_values(x.data(),x.size())){solved[k]=0;return;}
+                    if(!nonlinear)break;
+                    continue;
+                }
+                std::fill(matrix.begin(),matrix.end(),0.);
                 for(size_t i=0;i<count;++i)matrix[i*count+i]=1e-8;
                 for(auto e:edges[k]){
                     int p=ep[e*2],q=ep[e*2+1];
@@ -312,6 +369,7 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
             }
             for(size_t i=0;i<count;++i)result[groups[k][i]]=x[i];
         },work<8000?std::max(size_t(1),groups.size()):size_t(1),2);
+        if(std::any_of(solved.begin(),solved.end(),[](uint8_t ok){return !ok;}))return MSL_ERROR;
         if(!finite_values(result.data(),result.size()))return MSL_INVALID;
         if(!result.empty())std::copy(result.begin(),result.end(),out);
         return MSL_OK;
