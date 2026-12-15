@@ -5,8 +5,9 @@
 namespace msl::app::detail {
 inline bool one(std::string_view s,std::initializer_list<std::string_view> list){return std::find(list.begin(),list.end(),s)!=list.end();}
 inline bool drive(std::string_view s){return one(s,{"shaft","gear","belt","cross_belt","chain","planet_ring","diff_left","diff_right","bevel_drive","worm_drive"});}
-inline bool source(std::string_view s){return one(s,{"battery","regulated_supply","generator","switch","resistor","fuse","diode","relay"});}
-inline bool load(std::string_view s){return one(s,{"motor","stepper_motor","brushless_motor","lamp","led","pump","compressor","thruster","servo","piston","gripper"});}
+inline bool stored_supply(std::string_view s){return one(s,{"battery","regulated_supply","solar_panel","wind_turbine","dc_converter"});}
+inline bool source(std::string_view s){return one(s,{"battery","regulated_supply","solar_panel","wind_turbine","dc_converter","generator","switch","resistor","fuse","diode","relay"});}
+inline bool load(std::string_view s){return one(s,{"battery_charger","motor","stepper_motor","brushless_motor","lamp","led","pump","compressor","thruster","servo","piston","gripper"});}
 inline bool component(std::string_view s){return source(s)||load(s)||s=="capacitor"||s=="transistor"||s=="inductor";}
 inline int fluid_kind(std::string_view s){
     const std::array<std::string_view,8> k={"reservoir","pump","compressor","air_tank","valve","hydraulic","pneumatic","gauge"};

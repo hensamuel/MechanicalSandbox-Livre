@@ -12,7 +12,7 @@ bool Workshop::refresh_topology(){
     if(same)return true;
     t.valid=false;if(!validate(state_).empty())return false;
     size_t n=p.size();t.parts.clear();t.links.clear();t.ix.clear();t.ix.reserve(n);t.wires.assign(n,{});t.inputs.assign(n,{});t.drives.assign(n,{});
-    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);t.return_port.assign(n,-1);t.fuel_port.assign(n,-1);t.storage_parts.clear();t.item_routes.clear();
+    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);t.return_port.assign(n,-1);t.fuel_port.assign(n,-1);t.charge_target.assign(n,-1);t.storage_parts.clear();t.item_routes.clear();
     for(size_t i=0;i<n;++i){t.parts.emplace_back(p[i].id,p[i].kind);t.ix.emplace(p[i].id,i);if(storage_capacity(p[i].kind))t.storage_parts.push_back(i);}
     for(auto& l:links){t.links.emplace_back(l.a,l.b,l.kind);auto a=t.ix.at(l.a),b=t.ix.at(l.b);
         if(l.kind=="wire")t.wires[b].push_back(a);
@@ -23,6 +23,7 @@ bool Workshop::refresh_topology(){
         if(l.kind=="fluid_actuator")t.actuator[a]=int(b);
         if(l.kind=="fluid_return")t.return_port[a]=int(b);
         if(l.kind=="fuel_line")t.fuel_port[b]=int(a);
+        if(l.kind=="charge_target")t.charge_target[a]=int(b);
         if(l.kind=="item_route")t.item_routes.emplace_back(a,b);
         if(drive(l.kind))t.drives[a].push_back(b);
     }
@@ -97,6 +98,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         double first=in.empty()?0:in[0];
         if(one(k,{"battery","regulated_supply"}))value=q.charge/q.capacity;
         else if(k=="fuel_tank")value=q.fuel_energy/q.fuel_capacity;
+        else if(one(k,{"dc_converter","battery_charger","solar_panel","wind_turbine"}))value=k=="dc_converter"?q.charge/q.capacity:q.measured_voltage/48.;
         else if(k=="switch")value=q.enabled?1:0;
         else if(one(k,{"lever","button","pot"}))value=q.enabled?q.control*(q.control_invert?-1:1):0;
         else if(k=="comparator")value=!in.empty()&&first>=q.threshold?1:0;
@@ -141,6 +143,12 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     }
     for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","combustion_engine","variable_propeller","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
+    // Renewable sources have a fresh energy budget each tick, not hidden storage.
+    double sunlight=state_.terrain.mode==4?std::clamp(std::sin((state_.hour-6)*.2617993878),0.,1.):1.;
+    sunlight*=state_.weather==0?1.:state_.weather==1?.55:.20;
+    double wind_speed=std::hypot(state_.wind.x,state_.wind.z);
+    for(auto& q:p){if(q.kind=="solar_panel"){double area=q.dimensions.x*q.dimensions.z*q.scale*q.scale;double orientation=std::max(0.,std::cos(q.rotation.x)*std::cos(q.rotation.z));q.charge=q.enabled?std::min(q.capacity,1000*area*orientation*sunlight*q.efficiency*dt):0;}
+        else if(q.kind=="wind_turbine"){double area=3.141592653589793*std::pow(q.dimensions.x*q.scale*.5,2);q.charge=q.enabled?std::min(q.capacity,.6125*area*std::pow(std::min(wind_speed,25.),3)*q.efficiency*dt):0;}}
     // Choose the first reachable supply in input order, once per tick.
     // The selected edges form a forest. Aggregate currents in reverse order
     // instead of allocating one copy of each path per consumer.
@@ -156,13 +164,14 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     auto& loads=scratch.loads;size_t used=0;
     for(size_t i:topology_.wire_order){
         auto& q=p[i];if(!q.enabled||(q.kind=="relay"&&q.signal_in<.5))continue;
-        if((one(q.kind,{"battery","regulated_supply"})&&q.charge>0)||(q.kind=="generator"&&std::abs(q.rpm)>10)){
+        if((stored_supply(q.kind)&&q.charge>0)||(q.kind=="generator"&&std::abs(q.rpm)>10)){
             root[i]=int(i);volts[i]=supply_volts[i]=q.kind=="generator"?std::clamp(std::abs(q.rpm)*q.voltage/120.,0.,48.):q.voltage;
         }else for(size_t j:wires[i])if(root[j]>=0){parent[i]=int(j);root[i]=root[j];resistance[i]=resistance[j];volts[i]=volts[j];break;}
         if(root[i]<0)continue;
         if(q.kind=="resistor")resistance[i]+=q.resistance;
         if(q.kind=="diode")volts[i]=std::max(0.,volts[i]-.7);
         if(load(q.kind)&&!wires[i].empty()){
+            if(q.kind=="battery_charger"){int target=topology_.charge_target[i];if(target<0||!p[target].enabled||p[target].charge>=p[target].capacity)continue;}
             double amps=volts[i]/(q.resistance+resistance[i])*(q.kind=="lamp"?1.:std::abs(command(q)));
             currents[i]+=amps;
             if(used==loads.size())loads.emplace_back();
@@ -173,13 +182,13 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     for(size_t i=0;i<n;++i)if(p[i].kind=="fuse"&&currents[i]>p[i].current_limit)p[i].enabled=false;
     for(size_t i:topology_.wire_order)live[i]=root[i]>=0&&p[i].enabled&&(parent[i]<0||live[parent[i]]);
     for(size_t k=0;k<used;++k){auto& l=loads[k];if(live[l.dest])energy[l.source]+=l.volts*l.amps*dt;}
-    for(size_t i=0;i<n;++i)if(one(p[i].kind,{"battery","regulated_supply"})&&energy[i]>p[i].charge&&energy[i]>0)scales[i]=std::sqrt(p[i].charge/energy[i]);
+    for(size_t i=0;i<n;++i)if(stored_supply(p[i].kind)&&energy[i]>p[i].charge&&energy[i]>0)scales[i]=std::sqrt(p[i].charge/energy[i]);
     for(size_t k=0;k<used;++k){
         auto& l=loads[k];if(!live[l.dest])continue;auto& q=p[l.dest];auto& src=p[l.source];double scale=scales[l.source];
         q.amps+=l.amps*scale;q.measured_voltage=l.load_voltage*scale;q.power=std::clamp(q.measured_voltage/12.,0.,4.);
         if(q.kind=="led")q.power*=std::clamp(command(q),0.,1.);
         src.measured_voltage=l.volts*scale;
-        if(one(src.kind,{"battery","regulated_supply"}))src.charge=std::max(0.,src.charge-l.volts*l.amps*dt*scale*scale);
+        if(stored_supply(src.kind))src.charge=std::max(0.,src.charge-l.volts*l.amps*dt*scale*scale);
     }
     for(auto it=topology_.wire_order.rbegin();it!=topology_.wire_order.rend();++it)if(live[*it]&&parent[*it]>=0)p[parent[*it]].amps+=p[*it].amps;
     auto& nodes=scratch.nodes;nodes.assign(n,-2);auto& ends=scratch.ends;ends.clear();auto& elements=scratch.elements;elements.clear();auto& non_ground=scratch.non_ground;non_ground.clear();auto& initial=scratch.initial;initial.clear();auto& models=scratch.models;models.clear();auto& out=scratch.out;
@@ -190,7 +199,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         }
         auto& q=p[i];double g=1e-8,e=0,gon=1e-8,eon=0,threshold=0;
         if(q.enabled){
-            if(one(q.kind,{"battery","regulated_supply"})&&q.charge>0){g=1/std::max(q.internal_resistance,.02);e=q.voltage;}
+            if(stored_supply(q.kind)&&q.charge>0){g=1/std::max(q.internal_resistance,.02);e=q.voltage;}
             else if(q.kind=="generator"&&std::abs(q.rpm)>10){g=1/std::max(q.internal_resistance,.02);e=std::clamp(std::abs(q.rpm)*q.voltage/120.,0.,48.);}
             else if(q.kind=="capacitor"){g=q.capacitance/std::max(dt,.001);e=q.cap_voltage;}
             else if(q.kind=="inductor"){g=1/(q.resistance+q.inductance/std::max(dt,1e-6));e=-q.inductor_current*q.inductance/std::max(dt,1e-6);}
@@ -200,6 +209,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             else if(one(q.kind,{"resistor","lamp"}))g=1/q.resistance;
             else if(q.kind=="diode"){gon=20;eon=.7;threshold=.7;}
             else if(q.kind=="led"&&command(q)>0){gon=std::clamp(command(q),0.,1.)/q.resistance;eon=2;threshold=2;}
+            else if(q.kind=="battery_charger"){int target=topology_.charge_target[i];if(target>=0&&p[target].enabled&&p[target].charge<p[target].capacity)g=1/q.resistance;}
             else if(load(q.kind))g=std::max(std::abs(command(q)),.000001)/q.resistance;
         }
         if(!one(q.kind,{"diode","led"})){gon=g;eon=e;}
@@ -216,7 +226,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             // Restrict source EMF when the remaining stored joules cannot supply
             // the proposed step. Re-solve the whole circuit after any restriction.
             bool limited=false;
-            for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(!one(q.kind,{"battery","regulated_supply"})||!q.enabled||models[i*5+1]<=0)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]),emf=out[initial.size()+2*i+1];
+            for(size_t i=0;i<elements.size();++i){auto& q=p[elements[i]];if(!stored_supply(q.kind)||!q.enabled||models[i*5+1]<=0)continue;int a=ends[2*i],b=ends[2*i+1];double voltage=(a<0?0:out[a])-(b<0?0:out[b]),emf=out[initial.size()+2*i+1];
                 double current=out[initial.size()+2*i]*(voltage-emf),needed=-current*emf*dt;
                 if(needed>q.charge+1e-9){double e=pass<12?models[i*5+1]*std::min(.99,std::sqrt(q.charge/needed)):0;
                     models[i*5+1]=models[i*5+3]=e;if(e<=1e-9)models[i*5]=models[i*5+2]=1e-8;limited=true;}
@@ -229,11 +239,14 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             double current=out[initial.size()+2*i]*(v-out[initial.size()+2*i+1]);q.measured_voltage=v;q.amps=std::abs(current);
             if(q.kind=="capacitor"&&q.enabled)q.cap_voltage=std::clamp(v,-48.,48.);
             else if(q.kind=="inductor"&&q.enabled)q.inductor_current=std::clamp(current,-10000.,10000.);
-            else if(one(q.kind,{"battery","regulated_supply"})&&q.enabled)q.charge=std::clamp(q.charge+current*out[initial.size()+2*i+1]*dt,0.,q.capacity);
+            else if(stored_supply(q.kind)&&q.enabled)q.charge=std::clamp(q.charge+current*out[initial.size()+2*i+1]*dt,0.,q.capacity);
             else if(q.kind=="fuse"&&q.amps>q.current_limit)q.enabled=false;
             else if(load(q.kind)&&q.enabled)q.power=q.kind=="led"?std::clamp(std::max(0.,current)*q.resistance/10.,0.,1.):(q.amps>1e-5?std::clamp(std::abs(v)/12.,0.,4.):0.);
         }
     }
+    // Charging credits are committed after all electrical networks, so a converter cannot spend newly received energy in the same tick.
+    for(size_t i=0;i<n;++i)if(p[i].kind=="battery_charger"&&p[i].enabled&&topology_.charge_target[i]>=0){auto& q=p[i];auto& target=p[size_t(topology_.charge_target[i])];if(!target.enabled)continue;double delivered=std::abs(q.measured_voltage)*q.amps*dt*q.efficiency;target.charge=std::min(target.capacity,target.charge+delivered);}
+    for(auto& q:p)if(q.kind=="solar_panel"||q.kind=="wind_turbine")q.charge=0;
     auto& fids=scratch.fids;fids.assign(n,-1);auto& fi=scratch.fi;fi.clear();auto& fp=scratch.fp;fp.clear();auto& fv=scratch.fv;fv.clear();auto& fo=scratch.fo;
     for(size_t i=0;i<n;++i)if(fluid_kind(p[i].kind)>=0){fids[i]=int(fp.size());fp.push_back(i);}
     for(auto i:fp){

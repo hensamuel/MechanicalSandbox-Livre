@@ -129,7 +129,11 @@ const std::vector<PartSpec>& catalog(){
         {"stairs","Escada de degraus",{1.2,1.5,2.4},5,0xb08d64,false},
         {"fence_panel","Cerca modular",{2,1.2,.18},2,0x9e8058,false},
         {"crafting_bench","Bancada de fabricação",{1.4,.9,.8},3,0x9a714a,false},
-        {"furnace","Fornalha de pedra",{1,1.1,1},5,0x73716d,false}
+        {"furnace","Fornalha de pedra",{1,1.1,1},5,0x73716d,false},
+        {"solar_panel","Painel solar",{1.6,.14,1.1},2,0x405b91,false},
+        {"wind_turbine","Gerador eólico",{2.4,2.4,.5},6,0xc4c9cd,false},
+        {"battery_charger","Carregador de bateria",{.6,.4,.65},1,0x7699a8,false},
+        {"dc_converter","Conversor CC-CC (saída)",{.55,.32,.5},.8,0x9a91b8,false}
     };return list;
 }
 const PartSpec* spec(std::string_view kind){static const auto index=[](){std::unordered_map<std::string_view,const PartSpec*> out;out.reserve(catalog().size());for(const auto& s:catalog())out.emplace(s.kind,&s);return out;}();auto it=index.find(kind);return it==index.end()?nullptr:it->second;}
