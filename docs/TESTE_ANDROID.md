@@ -31,3 +31,10 @@ Versão/commit, aparelho, Android, perfil, cena, passos para reproduzir, esperad
 - Teste com a qualidade adaptativa ligada e teto equilibrado, depois detalhado; observe diagnóstico em simulação pesada e após retirar carga. A mudança só afeta os visuais. Desligue para fixar qualidade manual.
 - Para A/B controlado, desligue qualidade adaptativa, use mesma cena e câmera, repita três vezes com núcleo ligado/desligado. Compare passos C++, médias por solver, FPS e P95. Não misture o perfil efetivo com o teto manual.
 - No vale ampliado, percorra a fronteira de setores, esculpa terreno durante o pré-cálculo e verifique ausência de geometria antiga. Teste água parada, enchimento, drenagem e transição de setores, mantendo os volumes.
+
+## Fase I — 2.19.0-phase1-dev
+- Instalar o APK C++ de uma CI aprovada; confira compilacao-cpp.txt, assinatura-cpp.txt e SHA256SUMS-cpp.txt. Sem chave persistente, a atualização pode exigir reinstalação. Exportar backups antes.
+- Importar um .msl pelo seletor nativo Android 10+, testar URI de armazenamento interno e um provedor de documentos, cancelar e repetir; exportar cópia e importar novamente. Confirmar original intacto e arquivo local de recuperação.
+- Testar retorno ao repouso e inversão de canal; perder foco durante simulação e verificar snapshot de edição.
+- Testar cabo segmentado com carga livre, freio, enrolar/desenrolar, pausar/retomar e destruir a ponta. Verificar ausência de nós órfãos. Validar válvula fechada, reservatório pequeno e dois tanques com compressor compartilhado.
+- O autoteste headless agora percorre 120 ticks físicos; isso não substitui teste interativo, temperatura, FPS, consumo e compatibilidade de atualização no aparelho.

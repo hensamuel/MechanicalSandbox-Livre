@@ -31,6 +31,7 @@
 #include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/classes/cylinder_mesh.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
@@ -111,6 +112,9 @@ class MSLWorkshop : public Node3D {
     bool recovery_dirty_=false;
     int recovery_slot_=0;
     bool has_before_=false;
+    bool physics_test_=false,test_ok_=true;
+    int test_ticks_=0,test_winch_=0,test_hook_=0,test_servo_=0,test_cylinder_=0,test_wheel_=0,test_motor_=0;
+    RigidBody3D* test_cable_node_=nullptr;Joint3D* test_other_joint_=nullptr;
     struct JointRuntime { Joint3D* node=nullptr;int a=0,b=0;std::string kind;Vector3 anchor_a,anchor_b,axis_a;int ticks=0; };
     std::vector<JointRuntime> joints_;
     std::vector<RigidBody3D*> rope_bodies_;
@@ -496,7 +500,7 @@ class MSLWorkshop : public Node3D {
 
     bool write_atomic(const String& path,const String& raw){
         if(raw.to_utf8_buffer().size()>4194304)return false;
-        String temp=path+String(".tmp"),backup=path+String(".bak");Ref<FileAccess> file=FileAccess::open(temp,FileAccess::WRITE);if(file.is_null())return false;file->store_string(raw);file->flush();bool ok=file->get_error()==OK;file->close();if(!ok)return false;
+        String temp=path+String(".tmp"),backup=path+String(".bak");Ref<FileAccess> file=FileAccess::open(temp,FileAccess::WRITE);if(file.is_null())return false;file->store_string(raw);file->flush();bool ok=file->get_error()==OK;file->close();if(!ok)return false;auto verification=FileAccess::open(temp,FileAccess::READ);if(verification.is_null()||verification->get_length()>4194304||verification->get_as_text().sha256_text()!=raw.sha256_text())return false;verification->close();
         if(FileAccess::file_exists(path)){auto current=FileAccess::open(path,FileAccess::READ);bool valid=false;if(current.is_valid()&&current->get_length()<=4194304){State prev;String prior=current->get_as_text();valid=decode(prior,prev).is_empty();if(!valid){Variant parsed=JSON::parse_string(prior);if(parsed.get_type()==Variant::DICTIONARY){Dictionary envelope=parsed;Variant payload=envelope.get("payload",Variant());if(String(envelope.get("kind",""))=="assembly"&&payload.get_type()==Variant::STRING&&String(envelope.get("sha256",""))==String(payload).sha256_text()){envelope["kind"]="world";valid=decode(JSON::stringify(envelope),prev).is_empty();}}}current->close();}if(valid){if(FileAccess::file_exists(backup)&&DirAccess::remove_absolute(backup)!=OK)return false;if(DirAccess::rename_absolute(path,backup)!=OK)return false;}else{String damaged=path+String(".invalid");if(FileAccess::file_exists(damaged))DirAccess::remove_absolute(damaged);if(DirAccess::rename_absolute(path,damaged)!=OK)return false;}}
         if(DirAccess::rename_absolute(temp,path)!=OK){if(FileAccess::file_exists(backup)){auto saved=FileAccess::open(backup,FileAccess::READ);if(saved.is_valid()){String raw=saved->get_as_text();saved->close();auto restore=FileAccess::open(path,FileAccess::WRITE);if(restore.is_valid()){restore->store_string(raw);restore->close();}}}return false;}return true;
     }
@@ -518,7 +522,7 @@ class MSLWorkshop : public Node3D {
         message(error);
     }
     void open_library(bool writing,int mode=0){
-        library_mode_=mode;library_external_=mode==2;library_->set_use_native_dialog(library_external_);library_->clear_filters();library_->add_filter("*.msl","Oficinas MechanicalSandbox","application/octet-stream");if(library_external_)library_->add_filter("*","Todos os arquivos","*/*");library_->set_access(library_external_?FileDialog::ACCESS_FILESYSTEM:FileDialog::ACCESS_USERDATA);
+        library_mode_=mode;library_external_=mode==2;library_->set_use_native_dialog(library_external_);PackedStringArray filters;filters.append("*.msl;Oficinas MechanicalSandbox;application/octet-stream");if(library_external_)filters.append("*.*;Todos os arquivos;*/*");library_->set_filters(filters);library_->set_access(library_external_?FileDialog::ACCESS_FILESYSTEM:FileDialog::ACCESS_USERDATA);
         if(DirAccess::make_dir_recursive_absolute("user://oficinas")!=OK&&!DirAccess::dir_exists_absolute("user://oficinas")){message("Não foi possível abrir a biblioteca.");return;}
         library_save_=writing;library_->set_file_mode(writing?FileDialog::FILE_MODE_SAVE_FILE:FileDialog::FILE_MODE_OPEN_FILE);
         library_->set_title(mode==2?(writing?"Exportar cópia .msl":"Importar cópia .msl — original preservado"):mode==1?(writing?"Salvar montagem":"Inserir montagem"):(writing?"Salvar oficina como":"Biblioteca de oficinas"));library_->set_current_dir(library_external_?OS::get_singleton()->get_system_dir(OS::SYSTEM_DIR_DOCUMENTS):String("user://oficinas"));library_->set_current_file(writing?"Minha oficina.msl":"");library_->popup_centered_ratio(.85);
@@ -747,6 +751,25 @@ class MSLWorkshop : public Node3D {
             else{invalidate_terrain();auto keys=msl::app::sculpt(state.terrain,pos.x,pos.z,p.drill_radius,-amount);if(!keys.empty())install_tiles(keys);}
         }
     }
+    void test_check(const char* title,bool pass){UtilityFunctions::print(String("NATIVE APP ")+title+": "+(pass?"PASS":"FAIL"));test_ok_=test_ok_&&pass;}
+    void start_physics_test(){
+        model_->clear();auto create=[&](const char* kind,Vec position,bool fixed=true){int id=model_->add(kind,position);model_->find(id)->anchored=fixed;return id;};
+        int battery=create("battery",{-9,5,0});test_motor_=create("motor",{-7,5,0});test_winch_=create("winch",{-5,5,0});test_hook_=create("hook",{-3,5,0},false);
+        auto join=[&](int a,int b,const char* kind,double length=1){return model_->connect(a,b,kind,length).empty();};
+        bool ok=join(battery,test_motor_,"wire")&&join(test_motor_,test_winch_,"shaft")&&join(test_winch_,test_hook_,"winch_cable",3);model_->find(test_motor_)->target_rpm=30;auto& cable=model_->runtime().links.back();cable.segmented=true;cable.cable_nodes=5;
+        int frame=create("block",{0,5,0});test_wheel_=create("wheel",{0,5,1},false);int wheel_motor=create("motor",{0,5,-2});ok=join(battery,wheel_motor,"wire")&&join(wheel_motor,test_wheel_,"shaft")&&join(frame,test_wheel_,"hinge")&&ok;
+        test_servo_=create("servo",{5,5,0});int arm=create("beam",{5,5.4,1},false);ok=join(battery,test_servo_,"wire")&&join(test_servo_,arm,"servo_joint")&&ok;
+        int res=create("reservoir",{9,5,-2}),pump=create("pump",{11,5,-2}),valve=create("valve",{13,5,-2});test_cylinder_=create("hydraulic",{11,5,0});int cargo=create("block",{11,5,1.5},false);
+        ok=join(battery,pump,"wire")&&join(res,pump,"hose")&&join(pump,valve,"hose")&&join(valve,test_cylinder_,"hose")&&join(test_cylinder_,cargo,"fluid_actuator",1.5)&&ok;
+        test_check("PHYSICS SETUP",ok);if(!ok){finish_test(false);return;}rebuild();toggle();physics_test_=true;test_ticks_=0;
+        test_cable_node_=cables_.empty()||cables_[0].nodes.empty()?nullptr:cables_[0].nodes[0];test_other_joint_=nullptr;for(auto& j:joints_)if(j.kind=="hinge")test_other_joint_=j.node;
+    }
+    void finish_test(bool ok){physics_test_=false;UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);}
+    void physics_test_tick(){
+        if(!physics_test_)return;++test_ticks_;
+        if(test_ticks_==60){auto& state=model_->runtime();auto it=std::find_if(state.links.begin(),state.links.end(),[&](auto& l){return l.kind=="winch_cable"&&l.a==test_winch_;});test_check("REEL TICKS",it!=state.links.end()&&it->runtime_length<2.99&&it->runtime_length>=model_->find(test_winch_)->cable_min);test_check("CABLE FORCE LIMIT",model_->find(test_winch_)->measured_force<=model_->find(test_winch_)->cable_strength+1e-6);toggle();bool paused=!running_&&test_cable_node_&&test_cable_node_->is_freeze_enabled();toggle();test_check("PAUSE RESUME",paused&&running_&&cables_.size()==1&&cables_[0].nodes[0]==test_cable_node_&&!test_cable_node_->is_freeze_enabled());}
+        if(test_ticks_==120){auto* wheel=model_->find(test_wheel_);auto* servo=model_->find(test_servo_);auto* cylinder=model_->find(test_cylinder_);test_check("WHEEL PHYSICS",wheel&&std::isfinite(wheel->actual_rpm)&&std::abs(wheel->actual_rpm)>1);test_check("SERVO PHYSICS",servo&&std::isfinite(servo->sensor_value)&&std::abs(servo->sensor_value)>.01);test_check("HYDRAULIC PHYSICS",cylinder&&cylinder->pressure>0&&cylinder->extension>0);toggle();remove_constraints(test_hook_);auto* body=visuals_.at(test_hook_).body;remove_child(body);body->queue_free();visuals_.erase(test_hook_);model_->erase(test_hook_);test_check("SELECTIVE CLEANUP",cables_.empty()&&rope_bodies_.empty()&&test_other_joint_&&std::any_of(joints_.begin(),joints_.end(),[&](auto& j){return j.node==test_other_joint_;}));finish_test(test_ok_);}
+    }
     void self_test(){
         bool ok=true;
         auto check=[&](const char* title,bool pass){UtilityFunctions::print(String("NATIVE APP ")+title+": "+(pass?"PASS":"FAIL"));ok=ok&&pass;};
@@ -771,11 +794,12 @@ class MSLWorkshop : public Node3D {
         model_->clear();auto& wide=model_->runtime().terrain;wide.mode=4;wide.wide=true;rebuild();State larger;err=decode(package(),larger);check("WIDE",err.is_empty()&&larger.terrain.wide&&terrain_tiles_.size()>0&&terrain_tiles_.size()<256);
         check("ASSEMBLY",model_->insert_assembly(complete,{0,0,1},group_).empty()&&group_.size()==85);
         model_->clear();int winch=model_->add("winch",{0,3,0}),hook=model_->add("hook",{2,3,0});model_->connect(winch,hook,"winch_cable",3);auto& line=model_->runtime().links[0];line.segmented=true;line.cable_nodes=5;rebuild();build_joints();check("VARIABLE CABLE",cables_.size()==1&&rope_bodies_.size()==5);force_link(line,.016);clear_joints();check("CABLE CLEANUP",cables_.empty()&&rope_bodies_.empty());
+        {String path="user://msl_phase1_test.msl";for(auto suffix:{String(),String(".tmp"),String(".bak"),String(".invalid")})DirAccess::remove_absolute(path+suffix);String first=package();bool saved=write_atomic(path,first);model_->runtime().gravity=5;String second=package();saved=write_atomic(path,second)&&saved;auto backup=FileAccess::open(path+String(".bak"),FileAccess::READ);bool good=backup.is_valid()&&backup->get_as_text()==first;if(backup.is_valid())backup->close();auto corrupt=FileAccess::open(path,FileAccess::WRITE);if(corrupt.is_valid()){corrupt->store_string("corrompido");corrupt->close();}saved=write_atomic(path,second)&&saved;backup=FileAccess::open(path+String(".bak"),FileAccess::READ);good=good&&backup.is_valid()&&backup->get_as_text()==first;if(backup.is_valid())backup->close();check("BACKUP PRESERVATION",saved&&good);for(auto suffix:{String(),String(".tmp"),String(".bak"),String(".invalid")})DirAccess::remove_absolute(path+suffix);}
         auto args=OS::get_singleton()->get_cmdline_user_args();for(int i=0;i<args.size();++i)if(String(args[i]).begins_with("--legacy-fixture=")){String path=String(args[i]).substr(17);auto file=FileAccess::open(path,FileAccess::READ);State migrated;String err=file.is_valid()?decode(file->get_as_text(),migrated):String("Fixture ausente.");UtilityFunctions::print("NATIVE APP LEGACY DETAIL: ",err);check("LEGACY IMPORT",err.is_empty()&&migrated.parts.size()==85&&migrated.terrain.seed==20261214&&migrated.snap_step==0&&migrated.panel[0].name=="Tração"&&migrated.panel[0].value==migrated.panel[0].rest);if(err.is_empty()){State roundtrip;auto data=MSLSaveCodec::encode(migrated);check("LEGACY PRESERVE",data.has("fixture_extra")&&Dictionary(Array(data["parts"])[0]).has("fixture_part_extra")&&decode(envelope(data),roundtrip).is_empty());}}
-        UtilityFunctions::print(ok?"NATIVE APP RESULT: PASS":"NATIVE APP RESULT: FAIL");get_tree()->quit(ok?0:1);
+        test_ok_=ok;if(!ok){finish_test(false);return;}call_deferred("start_physics_test");
     }
 protected:
-    static void _bind_methods(){ClassDB::bind_method(D_METHOD("filter_catalog","query"),&MSLWorkshop::filter_catalog);ClassDB::bind_method(D_METHOD("apply_properties"),&MSLWorkshop::apply_properties);ClassDB::bind_method(D_METHOD("library_selected","path"),&MSLWorkshop::library_selected);ClassDB::bind_method(D_METHOD("self_test"),&MSLWorkshop::self_test);ClassDB::bind_method(D_METHOD("action","id"),&MSLWorkshop::action);ClassDB::bind_method(D_METHOD("channel","value"),&MSLWorkshop::channel);ClassDB::bind_method(D_METHOD("channel_release","changed"),&MSLWorkshop::channel_release);ClassDB::bind_method(D_METHOD("select_channel","index"),&MSLWorkshop::select_channel);ClassDB::bind_method(D_METHOD("set_program","program"),&MSLWorkshop::set_program);ClassDB::bind_method(D_METHOD("select_terrain","mode"),&MSLWorkshop::select_terrain);}
+    static void _bind_methods(){ClassDB::bind_method(D_METHOD("filter_catalog","query"),&MSLWorkshop::filter_catalog);ClassDB::bind_method(D_METHOD("apply_properties"),&MSLWorkshop::apply_properties);ClassDB::bind_method(D_METHOD("library_selected","path"),&MSLWorkshop::library_selected);ClassDB::bind_method(D_METHOD("self_test"),&MSLWorkshop::self_test);ClassDB::bind_method(D_METHOD("start_physics_test"),&MSLWorkshop::start_physics_test);ClassDB::bind_method(D_METHOD("action","id"),&MSLWorkshop::action);ClassDB::bind_method(D_METHOD("channel","value"),&MSLWorkshop::channel);ClassDB::bind_method(D_METHOD("channel_release","changed"),&MSLWorkshop::channel_release);ClassDB::bind_method(D_METHOD("select_channel","index"),&MSLWorkshop::select_channel);ClassDB::bind_method(D_METHOD("set_program","program"),&MSLWorkshop::set_program);ClassDB::bind_method(D_METHOD("select_terrain","mode"),&MSLWorkshop::select_terrain);}
 public:
     void _ready() override{
         if(Engine::get_singleton()->is_editor_hint())return;
@@ -847,7 +871,7 @@ public:
             else if(p.kind=="sensor"){auto axis=x.body->get_basis().get_column(2).normalized();auto query=PhysicsRayQueryParameters3D::create(x.body->get_position()+axis*p.dimensions.z*.6,x.body->get_position()+axis*std::max(.1,p.gain),3);Array exclude;exclude.append(x.body->get_rid());query->set_exclude(exclude);Dictionary hit=get_world_3d()->get_direct_space_state()->intersect_ray(query);p.sensor_value=hit.is_empty()?p.gain:x.body->get_position().distance_to(Vector3(hit["position"]));}
             x.previous_velocity=vel;
         }
-        if(!model_->step(dt,channels_)){toggle();message("Solver rejeitou o estado. Simulação pausada.");return;}
+        if(!model_->step(dt,channels_)){toggle();message("Solver rejeitou o estado. Simulação pausada.");if(physics_test_)finish_test(false);return;}
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);if(p.kind=="wheel")x.rotor->set_rotation(Vector3(0,0,p.phase));else x.rotor->set_rotation(Vector3(0,p.phase,0));
             if(!p.anchored&&p.kind=="wheel"){auto axis=x.body->get_basis().get_column(2).normalized();double target=p.rpm*6.28318530718/60.;double torque=std::clamp((target-x.body->get_angular_velocity().dot(axis))*6.,-p.torque,p.torque);x.body->apply_torque(axis*torque);p.measured_load=p.torque>.001?std::clamp(std::abs(torque)/p.torque,0.,1.):0;}
             if(p.kind=="generator"&&p.torque>.001&&std::abs(p.rpm)>.1){p.measured_load=std::clamp(p.amps*p.voltage/(p.torque*std::abs(p.rpm)*.104719755),0.,1.);}
@@ -866,6 +890,7 @@ public:
         consume_impacts(dt);
         specialized_tick(dt);model_->report_loads();geology_tick(dt);
         if(model_->state().terrain.mode==4&&model_->state().terrain.water.enabled){water_clock_+=dt;if(water_clock_>=.1){double elapsed=std::min(water_clock_,1.);water_clock_=0;if(!model_->water_step(elapsed)){toggle();message("Falha no passo de água; simulação pausada.");return;}refresh_water_mesh();}}
+        physics_test_tick();
     }
     void toggle_explorer(){
         if(explorer_){remove_child(explorer_);explorer_->queue_free();explorer_=nullptr;explore_move_=Vector3();camera_update();return;}
@@ -887,7 +912,7 @@ public:
         if(running_&&state.day_cycle)state.hour=std::fmod(state.hour+dt*24/(state.day_minutes*60),24.);weather_clock_+=dt;if(weather_clock_>=.15&&environment_.is_valid()&&sun_){weather_clock_=0;double daylight=state.terrain.mode==4?std::clamp(std::sin((state.hour-6)*.261799388)*1.25,0.,1.):1;double cloud=state.weather==0?1:state.weather==1?.68:.48;environment_->set_bg_color(Color(.08,.12,.20).lerp(Color(.53,.70,.81),daylight).lerp(Color(.38,.43,.50),(1-cloud)*daylight));environment_->set_ambient_light_energy(.25+daylight*.6*cloud);sun_->set_param(Light3D::PARAM_ENERGY,daylight*cloud*1.1);sun_->set_rotation_degrees(Vector3(-std::max(6.,daylight*65),state.hour*15,0));}
         if(running_&&dt>0&&dt<.25){frame_times_.push_back(dt*1000);if(frame_times_.size()>240)frame_times_.erase(frame_times_.begin());profile_clock_+=dt;if(profile_clock_>=2){profile_clock_=0;if(adaptive_&&frame_times_.size()>30){auto sorted=frame_times_;std::sort(sorted.begin(),sorted.end());double p95=sorted[size_t((sorted.size()-1)*.95)];double target=graphics_mode_==2?33.33:16.67;if(p95>target*1.4){++slow_windows_;fast_windows_=0;}else if(p95<target*1.08){++fast_windows_;slow_windows_=0;}else{slow_windows_=fast_windows_=0;}if(slow_windows_>=2&&graphics_mode_<2){++graphics_mode_;slow_windows_=0;Engine::get_singleton()->set_max_fps(graphics_mode_==2?30:60);}if(fast_windows_>=5&&graphics_mode_>0){--graphics_mode_;fast_windows_=0;Engine::get_singleton()->set_max_fps(graphics_mode_==2?30:60);}}}}
     }
-    void _process(double dt) override{environment_tick(dt);if(camera_part_&&visuals_.contains(camera_part_)){auto* p=model_->find(camera_part_);auto* b=visuals_.at(camera_part_).body;auto axis=-b->get_global_basis().get_column(2).normalized();camera_->set_fov(p->camera_fov);auto point=b->get_global_position()+axis*p->dimensions.z*.6;camera_->set_global_position(point);camera_->look_at(point+axis.rotated(b->get_global_basis().get_column(0).normalized(),p->camera_tilt*.01745329252),b->get_global_basis().get_column(1).normalized());}if(!running_){recovery_clock_+=dt;if(recovery_clock_>=25){recovery_clock_=0;recovery_write();}}if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
+    void _process(double dt) override{environment_tick(dt);if(camera_part_&&visuals_.contains(camera_part_)){auto* p=model_->find(camera_part_);auto* b=visuals_.at(camera_part_).body;auto axis=-b->get_global_basis().get_column(2).normalized();camera_->set_projection(Camera3D::PROJECTION_PERSPECTIVE);camera_->set_fov(p->camera_fov);auto point=b->get_global_position()+axis*p->dimensions.z*.6;camera_->set_global_position(point);camera_->look_at(point+axis.rotated(b->get_global_basis().get_column(0).normalized(),p->camera_tilt*.01745329252),b->get_global_basis().get_column(1).normalized());}if(!running_){recovery_clock_+=dt;if(recovery_clock_>=25){recovery_clock_=0;recovery_write();}}if(running_){refresh_+=dt;if(refresh_>=.1){refresh_=0;draw_links();inspect();}}}
     void _notification(int what){if(what==NOTIFICATION_APPLICATION_FOCUS_OUT||what==NOTIFICATION_APPLICATION_PAUSED){touch_=second_touch_=-1;drag_=false;pending_tap_=false;neutral_channels();recovery_write();}}
     void _unhandled_input(const Ref<InputEvent>& event) override{
         if(!model_||(library_&&library_->is_visible())||(property_dialog_&&property_dialog_->is_visible())){touch_=second_touch_=-1;drag_=false;return;}

@@ -145,6 +145,7 @@ jobs:
             unzip -Z1 build/MechanicalSandbox-CPP.apk | grep -E '^lib/arm64-v8a/.*msl_godot.*\.so$'
             "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/MechanicalSandbox-CPP.apk > build/assinatura-cpp.txt
             (cd build && sha256sum MechanicalSandbox-CPP.apk > SHA256SUMS-cpp.txt)
+            { printf "versao="; sed -n 's/^config\/version="\(.*\)"$/\1/p' native_app/project.godot; printf "commit=%s\nrun=%s\nassinatura=%s\n" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$signing"; } > build/compilacao-cpp.txt
           fi
           signer="$ANDROID_HOME/build-tools/36.1.0/apksigner"
           "$signer" verify --verbose --print-certs build/MechanicalSandbox-Livre.apk > build/assinatura.txt
@@ -169,11 +170,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.ref_name == 'native-core'
         with:
-          name: MechanicalSandbox-CPP-2.17.0-preview-arm64
+          name: MechanicalSandbox-CPP-arm64
           path: |
             build/MechanicalSandbox-CPP.apk
             build/assinatura-cpp.txt
             build/SHA256SUMS-cpp.txt
+            build/compilacao-cpp.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()

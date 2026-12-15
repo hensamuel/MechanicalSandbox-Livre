@@ -2,7 +2,11 @@
 
 Sandbox mecânico 3D offline para Android, em pt-BR — by HS_Artist. The Unlicense.
 
-## 2.16.0-native-dev — desenvolvimento experimental
+## 2.19.0-phase1-dev — desenvolvimento C++
+
+A aplicação isolada `native_app` é implementada em C++20, com Godot para cena, física e exportação. Catálogo de 85 peças, 32 conexões e formato .msl; pacote Android experimental separado. Fase I: arquitetura modular, cache de topologia, testes ASan/UBSan, guincho segmentado, energia, contabilidade de fluidos, codec e migração, painel persistente e seletor nativo. Não é paridade integral nem simulador de engenharia. Veja [migração](docs/MIGRACAO_CPP.md), [teste Android](docs/TESTE_ANDROID.md) e [Actions](../../actions). A versão original permanece preservada.
+
+## Histórico: 2.16.0-native-dev — desenvolvimento experimental
 
 A branch `native-core` integra o núcleo C++20 independente à Godot: terreno, transmissão, circuitos nodais, hidráulica/pneumática e água. A versão 2.15.0 passou na CI Linux/Windows/Android e gerou APK. A 2.16.0 introduz pré-cálculo nativo, malhas de água indexadas com cache e qualidade visual adaptativa opcional. Testes e APK da nova revisão exigem CI; desempenho em aparelho físico ainda não medido. `dev` permanece preservada. Veja [núcleo nativo](native/README.md) e [teste Android](docs/TESTE_ANDROID.md).
 
