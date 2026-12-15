@@ -40,3 +40,7 @@ Não marcar a Fase V como concluída; esta revisão é o primeiro incremento int
 ## Revisão 7 — redes escaláveis e realimentação
 - Alimentação direcional em ordem topológica, com árvore de caminhos escolhidos e correntes acumuladas de trás para frente. Complexidade linear em peças e conexões por tick, sem DFS recursiva nem cópia de rota por carga; mesma prioridade de entrada e corte de fusível no tick de disparo. Regressão de 12 mil peças com duas cargas. Solver nodal permanece separado.
 - Atraso explícito de um tick, com estado persistido pelo campo memory_value já existente. Realimentação permitida somente se todo ciclo atravessa um atraso; ciclos combinacionais continuam rejeitados. Permite PID em malha fechada. Catálogo 111.
+
+## Revisão 8 — propulsão e combustível
+- Motor térmico abstrato com reserva de energia finita, reservatório inicialmente vazio, linha de combustível exclusiva por motor e divisão proporcional da reserva entre consumidores. Consumo conservador pela potência nominal solicitada e eficiência térmica (não simulação de combustão química ou cilindros individuais); um carvão equivale a 50 kJ de energia de jogo. Abastecimento por ação do painel, debita carvão e exige proximidade em sobrevivência.
+- Hélice de passo variável com comando de sinal/canal, inversão e empuxo limitado pela potência mecânica. Catálogo 114. Campos opcionais persistidos no modelo v6, sem quebra de leitura anterior.

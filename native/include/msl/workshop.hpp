@@ -43,6 +43,7 @@ struct Part {
     double inductance=.2,inductor_current=0,pid_ki=.1,pid_kd=.02,pid_integral=0,pid_previous=0;
     bool pid_initialized=false;
     double ratio_min=.25,ratio_max=3,bore=0;
+    double fuel_energy=0,fuel_capacity=300000,thermal_efficiency=.3,rotor_pitch=1;
     double wheelbase=2.5,track_width=1.5,steer_angle=35,tire_grip=1;
     bool steer_left=true;
     std::vector<float> scope_samples;size_t scope_cursor=0;
@@ -113,7 +114,7 @@ class Workshop {
         std::vector<std::tuple<int,int,std::string>> links;
         std::unordered_map<int,size_t> ix;
         std::vector<std::vector<size_t>> wires,inputs,drives;
-        std::vector<int> pos,neg,hose,actuator,return_port;
+        std::vector<int> pos,neg,hose,actuator,return_port,fuel_port;
         std::vector<size_t> signal_order,drive_order,wire_order;
     } topology_;
     uint64_t topology_rebuilds_=0;
@@ -122,7 +123,7 @@ class Workshop {
         std::vector<double> load_memo,memo,branch_current,demand_joules,source_scale,initial,models,out,fv,fo;
         std::vector<uint8_t> mark,seen,wire_live;
         std::vector<int> wire_parent,wire_source;
-        std::vector<double> wire_resistance,wire_voltage,wire_source_voltage;
+        std::vector<double> wire_resistance,wire_voltage,wire_source_voltage,fuel_demand,fuel_request;
         std::vector<std::vector<double>> signal_values;
         std::vector<size_t> route,elements,non_ground,fp;
         std::vector<WireLoad> loads;
@@ -154,6 +155,7 @@ public:
     std::string pattern(const std::vector<int>& ids,Vec3 spacing,int copies,int mirror_axis,std::vector<int>& inserted);
     std::string lock_group(const std::vector<int>& ids,bool locked);
     bool step(double dt,const std::array<double,8>& channels);
+    std::string refuel(int tank);
     std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
     bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}
     void set_workers(unsigned n){if(n!=msl_workers(ctx_.get())){auto* next=msl_create(n);if(next)ctx_.reset(next);}}

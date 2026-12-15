@@ -12,7 +12,7 @@ bool Workshop::refresh_topology(){
     if(same)return true;
     t.valid=false;if(!validate(state_).empty())return false;
     size_t n=p.size();t.parts.clear();t.links.clear();t.ix.clear();t.ix.reserve(n);t.wires.assign(n,{});t.inputs.assign(n,{});t.drives.assign(n,{});
-    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);t.return_port.assign(n,-1);
+    t.pos.assign(n,-2);t.neg.assign(n,-2);t.hose.assign(n,-1);t.actuator.assign(n,-1);t.return_port.assign(n,-1);t.fuel_port.assign(n,-1);
     for(size_t i=0;i<n;++i){t.parts.emplace_back(p[i].id,p[i].kind);t.ix.emplace(p[i].id,i);}
     for(auto& l:links){t.links.emplace_back(l.a,l.b,l.kind);auto a=t.ix.at(l.a),b=t.ix.at(l.b);
         if(l.kind=="wire")t.wires[b].push_back(a);
@@ -22,6 +22,7 @@ bool Workshop::refresh_topology(){
         if(l.kind=="hose")t.hose[b]=int(a);
         if(l.kind=="fluid_actuator")t.actuator[a]=int(b);
         if(l.kind=="fluid_return")t.return_port[a]=int(b);
+        if(l.kind=="fuel_line")t.fuel_port[b]=int(a);
         if(drive(l.kind))t.drives[a].push_back(b);
     }
     // Cache deterministic topological orders. Input order remains link insertion order.
@@ -70,6 +71,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         auto& in=scratch.signal_values[i];in.clear();in.reserve(inputs[i].size());if(k!="signal_delay")for(auto j:inputs[i])in.push_back(logic(j));
         double first=in.empty()?0:in[0];
         if(one(k,{"battery","regulated_supply"}))value=q.charge/q.capacity;
+        else if(k=="fuel_tank")value=q.fuel_energy/q.fuel_capacity;
         else if(k=="switch")value=q.enabled?1:0;
         else if(one(k,{"lever","button","pot"}))value=q.enabled?q.control*(q.control_invert?-1:1):0;
         else if(k=="comparator")value=!in.empty()&&first>=q.threshold?1:0;
@@ -112,7 +114,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         else if(q.kind=="logic_memory"){auto& in=inputs[i];bool high=in.size()==2&&logic(in[1])>.5;if(q.enabled&&high&&!q.memory_clock)q.memory_value=logic(in[0]);q.memory_clock=high;}
         else if(q.kind=="filter")q.filter+=(q.signal_in-q.filter)*(1-std::exp(-dt/std::max(q.period,.01)));
     }
-    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
+    for(size_t i=0;i<n;++i){auto& q=p[i];double v=q.channel?effective[size_t(q.channel-1)]:1.;q.live_input=!inputs[i].empty()&&one(q.kind,{"motor","stepper_motor","brushless_motor","combustion_engine","variable_propeller","thruster","brake","clutch","progressive_clutch","variable_gearbox","led","pump","compressor","valve","directional_valve","hydraulic","double_cylinder","pneumatic","servo","piston","gripper","water_pump"})?v*q.signal_in:v;}
     auto command=[](const Part& q){return q.live_input;};
     // Choose the first reachable supply in input order, once per tick.
     // The selected edges form a forest. Aggregate currents in reverse order
@@ -221,6 +223,8 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
         step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));if(state_.conserve_fluid)account_fluid(p,hose,fp,fids,fo,dt);
         for(size_t i=0;i<fp.size();++i){auto& q=p[fp[i]];q.pressure=fo[i*3];q.fluid_volume=fo[i*3+1];q.extension=fo[i*3+2];}
     }
+    auto& fuel_demand=scratch.fuel_demand;fuel_demand.assign(n,0);auto& fuel_request=scratch.fuel_request;fuel_request.assign(n,0);
+    for(size_t i=0;i<n;++i){auto& q=p[i];int tank=topology_.fuel_port[i];if(q.kind!="combustion_engine"||!q.enabled||tank<0||!p[tank].enabled)continue;double throttle=std::clamp(command(q),0.,1.);double speed=std::abs(q.target_rpm)*throttle*.10471975511965977;double torque=q.torque_limit*throttle;fuel_request[i]=dt*(speed*torque/q.thermal_efficiency+10*throttle);fuel_demand[tank]+=fuel_request[i];}
     mechanical_.assign(n,msl_mech_node{});mechanical_out_.resize(n);
     for(size_t i=0;i<n;++i){
         auto& q=p[i];auto& m=mechanical_[i];m.parent=m.ring=-1;m.branches=0;m.ratio=1;m.previous_rpm=q.rpm;m.efficiency=q.efficiency;
@@ -231,6 +235,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
             if(q.motor_dynamics)m.base_rpm=motor_speed(q.rpm,target,m.motor_torque,q.motor_inertia,q.motor_drag,q.load_fraction,dt);
             else m.base_rpm=target*(q.load_feedback?std::clamp(1.-q.load_fraction*.6,.15,1.):1.);
         }
+        if(q.kind=="combustion_engine"){m.flags|=MSL_MECH_MOTOR;int tank=topology_.fuel_port[i];double throttle=std::clamp(command(q),0.,1.);if(q.enabled&&tank>=0&&p[tank].enabled&&p[tank].fuel_energy>0&&throttle>0){double scale=fuel_demand[tank]>0?std::min(1.,p[tank].fuel_energy/fuel_demand[tank]):1.;m.base_rpm=std::abs(q.target_rpm)*throttle*scale;m.motor_torque=q.torque_limit*throttle*(q.load_feedback?std::clamp(1.-q.load_fraction*.3,.5,1.):1.);}}
         if(q.kind=="ratchet")m.flags|=q.gear_ratio<0?MSL_MECH_RATCHET_REVERSE:MSL_MECH_RATCHET_FORWARD;
         if(q.kind=="planetary")m.flags|=MSL_MECH_PLANETARY;
         if(q.kind=="flywheel")m.flags|=MSL_MECH_FLYWHEEL;
@@ -255,6 +260,7 @@ bool Workshop::step(double dt,const std::array<double,8>& channels){
     }
     for(auto& m:mechanical_)m.branches=std::max(1u,m.branches);
     if(msl_mechanical_step(ctx_.get(),mechanical_.data(),n,mechanical_out_.data(),n)!=MSL_OK)return false;
+    for(size_t i=0;i<n;++i)if(p[i].kind=="fuel_tank")p[i].fuel_energy=std::max(0.,p[i].fuel_energy-fuel_demand[i]);
     step_participants_=std::max(step_participants_,msl_last_participants(ctx_.get()));for(size_t i=0;i<n;++i){p[i].rpm=mechanical_out_[i].rpm;p[i].torque=mechanical_out_[i].torque;p[i].phase=std::fmod(p[i].phase+p[i].rpm*6.283185307179586/60*dt,6.283185307179586);}
     for(auto& q:p){if(q.kind=="rack")q.mechanism_position=std::clamp(q.mechanism_position+q.rpm/60*dt*q.tooth_pitch*q.teeth,-q.linear_travel,q.linear_travel);else if(q.kind=="crank")q.mechanism_position=std::sin(q.phase)*q.crank_radius;else if(q.kind=="piston")q.mechanism_position=std::clamp(q.live_input*q.power,-1.,1.)*q.stroke;}
     for(auto& l:state_.links)if(l.kind=="winch_cable"){auto& q=p[ix.at(l.a)];if(l.runtime_length<=0)l.runtime_length=l.length;/* Reeling occurs against measured span length in the physics adapter. */}
