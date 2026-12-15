@@ -20,16 +20,16 @@ class Pool {
     std::function<void(size_t)> task_;
     std::atomic_size_t next_{0};
     std::atomic_uint32_t participation_{0};
-    size_t count_=0, generation_=0, remaining_=0;
+    size_t count_=0, generation_=0, remaining_=0, grain_=1;
     bool stop_=false;
     std::exception_ptr failure_;
     void consume(unsigned id) noexcept {
         try {
             for (;;) {
-                const auto i=next_.fetch_add(1,std::memory_order_relaxed);
+                const auto i=next_.fetch_add(grain_,std::memory_order_relaxed);
                 if (i>=count_) break;
                 participation_.fetch_or(uint32_t(1)<<id,std::memory_order_relaxed);
-                task_(i);
+                for(size_t j=i;j<std::min(count_,i+grain_);++j)task_(j);
             }
         } catch (...) {
             next_.store(count_,std::memory_order_relaxed);
@@ -69,18 +69,19 @@ public:
     Pool& operator=(const Pool&)=delete;
     size_t size() const noexcept {return threads_.size()+1;}
     uint32_t participation() const noexcept {return participation_.load();}
-    void run(size_t count,std::function<void(size_t)> task) {
+    void run(size_t count,std::function<void(size_t)> task,size_t grain=1) {
         std::lock_guard gate(gate_);
         participation_.store(0);
         if (!count) return;
-        if (threads_.empty() || count<4) {
+        grain=std::max(size_t(1),grain);
+        if (threads_.empty() || count<4 || count<=grain*2) {
             participation_.store(1);
             for(size_t i=0;i<count;++i) task(i);
             return;
         }
         {
             std::lock_guard lock(mutex_);
-            task_=std::move(task); count_=count; next_.store(0);
+            task_=std::move(task); count_=count; grain_=grain; next_.store(0);
             failure_=nullptr; remaining_=threads_.size(); ++generation_;
         }
         wake_.notify_all();

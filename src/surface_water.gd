@@ -16,6 +16,7 @@ var native_graph_dirty := true
 var native_keys: Array = []
 var native_edges := PackedInt32Array()
 var native_sills := PackedFloat64Array()
+var native_packed := PackedFloat64Array()
 var last_backend := "GDScript"
 var native_participants := 0
 
@@ -282,17 +283,16 @@ func native_step(valley,delta: float) -> bool:
 		return false
 	if native_graph_dirty:
 		rebuild_native_graph(valley)
-	var packed := PackedFloat64Array()
-	packed.resize(native_keys.size()*4)
+	native_packed.resize(native_keys.size()*4)
 	for i in native_keys.size():
 		var c: Vector2i = native_keys[i]
-		packed[i*4] = float(beds[c])
-		packed[i*4+1] = float(depths.get(c,0))
-		packed[i*4+2] = float(sources.get(c,0))
-		packed[i*4+3] = 1.0 if sources.has(c) else 0.0
+		native_packed[i*4] = float(beds[c])
+		native_packed[i*4+1] = float(depths.get(c,0))
+		native_packed[i*4+2] = float(sources.get(c,0))
+		native_packed[i*4+3] = 1.0 if sources.has(c) else 0.0
 	var workers: int = preload("res://src/terrain_batch.gd").worker_count(valley.worker_mode,OS.get_processor_count(),OS.has_feature("mobile"))
-	var result: PackedFloat64Array = valley.native_terrain.surface_step(packed,native_edges,native_sills,delta,workers)
-	if result.size()!=packed.size():
+	var result: PackedFloat64Array = valley.native_terrain.surface_step(native_packed,native_edges,native_sills,delta,workers)
+	if result.size()!=native_packed.size():
 		return false
 	var inserted: Array = []
 	for i in native_keys.size():

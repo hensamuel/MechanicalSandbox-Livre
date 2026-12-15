@@ -135,8 +135,8 @@ static func worker_count(mode: int,cores: int,mobile: bool) -> int:
 	if mode==2:
 		return mini(2,available)
 	if mode==3:
-		return mini(6 if mobile else 12,available)
-	return mini(3 if mobile else 8,available)
+		return mini(6 if mobile else (16 if cores>=20 else 12),available)
+	return mini(3 if mobile else (12 if cores>=20 else 8),available)
 
 # Visual LOD only. Keep 2 m vertices on the sector perimeter to match the full mesh.
 # The interior uses a 4 m grid; boundary quads are triangulated around their centre.

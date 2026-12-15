@@ -37,6 +37,8 @@ MSL_API void msl_destroy(msl_context* ctx);
 MSL_API uint32_t msl_workers(const msl_context* ctx);
 /* Number of threads that actually executed at least one task in last batch. */
 MSL_API uint32_t msl_last_participants(const msl_context* ctx);
+/* Rebuilds of native connectivity caches in this context. */
+MSL_API uint64_t msl_topology_rebuilds(const msl_context* ctx);
 /* Output has sector_count * MSL_SECTOR_VERTICES slots, each sector has a
    separate count. Order matches input, including sectors with zero vertices.
    Unused slots are unspecified. Valid sectors: aligned 24 m, [-192,168].

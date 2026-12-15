@@ -2499,7 +2499,7 @@ func open_performance() -> void:
 	cpu_picker.item_selected.connect(set_cpu_profile)
 	property_box.add_child(cpu_picker)
 	var help := Label.new()
-	help.text = "Tarefas de geometria: até %d workers no perfil atual. Física e cena permanecem na thread principal." % TerrainBatch.worker_count(cpu_profile,OS.get_processor_count(),OS.has_feature("mobile"))
+	help.text = "Simulação e geometria: até %d workers no perfil atual. Lotes pequenos são seriais; física e cena permanecem na thread principal." % TerrainBatch.worker_count(cpu_profile,OS.get_processor_count(),OS.has_feature("mobile"))
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	property_box.add_child(help)
 	property_toggle("Grade do chão",show_grid,func(v): show_grid = v; set_performance(performance_mode))
@@ -2769,7 +2769,7 @@ func refresh_diagnostics() -> void:
 	lines.append("Transmissão: %s | participantes: %d" % [network.mechanical_backend,network.mechanical_participants])
 	lines.append("Circuitos: %s | participantes: %d" % [network.circuit_backend,network.circuit_participants])
 	lines.append("Fluidos: %s | participantes: %d" % [network.fluid_backend,network.fluid_participants])
-	lines.append("Reconstruções de topologia da rede: %d" % network.topology_rebuilds)
+	lines.append("Reconstruções de topologia: GDScript %d | C++ %d" % [network.topology_rebuilds,network.native_solver.topology_rebuilds()])
 	lines.append("Perfil gráfico: %s | MSAA: %s | Sombras: %s" % [["Leve","Equilibrado","Detalhado"][graphics_profile],"2×" if graphics_profile==2 else "Desligado","Sim" if sun_light.shadow_enabled else "Não"])
 	lines.append("Corda física: %d segmentos | células de rocha caídas: %d" % [physical_ropes.body_count(),collapsed_cells])
 	lines.append("Guincho segmentado: %d/2 cabos | %d/24 nós" % [variable_cables.cables.size(),variable_cables.body_count()])
@@ -3630,7 +3630,7 @@ func set_cpu_profile(value: int) -> void:
 	config.save("user://dispositivo.cfg")
 	if is_instance_valid(valley):
 		valley.worker_mode = cpu_profile
-	message("Perfil CPU aplicado aos próximos lotes de terreno.")
+	message("Perfil CPU aplicado aos próximos lotes de simulação e terreno.")
 
 func update_safe_layout() -> void:
 	if not is_instance_valid(safe_top) or not is_instance_valid(safe_bottom) or not is_instance_valid(ui_root):

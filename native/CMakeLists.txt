@@ -19,6 +19,8 @@ if(BUILD_TESTING)
   add_test(NAME msl_core_tests COMMAND msl_tests)
   add_executable(msl_bench tests/benchmark.cpp)
   target_link_libraries(msl_bench PRIVATE msl_core)
+  add_executable(msl_sim_bench tests/sim_benchmark.cpp)
+  target_link_libraries(msl_sim_bench PRIVATE msl_core)
 endif()
 
 option(MSL_GODOT_BRIDGE "Build optional Godot adapter" OFF)

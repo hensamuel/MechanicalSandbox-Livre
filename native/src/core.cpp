@@ -12,9 +12,30 @@
 #include <limits>
 #include <list>
 
+namespace {
+struct TopologyCache {
+    size_t nodes=std::numeric_limits<size_t>::max();
+    std::vector<std::array<int32_t,2>> key;
+    std::vector<std::vector<uint32_t>> groups;
+    template<class At> bool matches(size_t n,size_t links,At at) const {
+        if(nodes!=n||key.size()!=links)return false;
+        for(size_t i=0;i<links;++i)if(key[i]!=at(i))return false;
+        return true;
+    }
+    template<class At> void store(size_t n,size_t links,At at,std::vector<std::vector<uint32_t>> next){
+        std::vector<std::array<int32_t,2>> signature;
+        signature.reserve(links);
+        for(size_t i=0;i<links;++i)signature.push_back(at(i));
+        key.swap(signature);groups.swap(next);nodes=n;
+    }
+};
+}
 struct msl_context {
     msl::Pool pool;
     std::mutex api;
+    TopologyCache mechanical,surface,circuit,fluid;
+    std::vector<msl_mech_result> mechanical_result;
+    std::atomic_uint64_t rebuilds{0};
     explicit msl_context(uint32_t n):pool(n){}
 };
 uint32_t msl_abi_version(){return 1;}
@@ -22,8 +43,8 @@ uint32_t msl_recommended_workers(uint32_t cores,int mobile,int mode){
     uint32_t available=cores>2?cores-2:1;
     if(mode==1) return 1;
     if(mode==2) return std::min(2u,available);
-    if(mode==3) return std::min(mobile?6u:12u,available);
-    return std::min(mobile?3u:8u,available);
+    if(mode==3) return std::min(mobile?6u:(cores>=20?16u:12u),available);
+    return std::min(mobile?3u:(cores>=20?12u:8u),available);
 }
 msl_context* msl_create(uint32_t workers){
     if(!workers||workers>32) return nullptr;
@@ -32,6 +53,7 @@ msl_context* msl_create(uint32_t workers){
 void msl_destroy(msl_context* ctx){delete ctx;}
 uint32_t msl_workers(const msl_context* ctx){return ctx?uint32_t(ctx->pool.size()):0;}
 uint32_t msl_last_participants(const msl_context* ctx){return ctx?uint32_t(std::popcount(ctx->pool.participation())):0;}
+uint64_t msl_topology_rebuilds(const msl_context* ctx){return ctx?ctx->rebuilds.load():0;}
 double msl_height_at(double x,double z){return msl::height(x,z);}
 int msl_terrain_batch(msl_context* ctx,const msl_sector* keys,size_t n,
     const msl_edit* edits,size_t ne,msl_vertex* out,size_t cap,uint32_t* counts,size_t nc){
@@ -71,27 +93,28 @@ int msl_surface_step(msl_context* ctx,const msl_water_cell* cells,size_t n,
             if(!std::isfinite(c.bed)||!std::isfinite(c.depth)||!std::isfinite(c.fixed_head) ||
                 c.depth<0||c.depth>24||c.fixed>1)return MSL_INVALID;
         }
-        // Partition by connectivity, retaining the original edge order in each island.
-        // A fixed source is included in its island because flow vectors are accumulated.
-        std::vector<uint32_t> parent(n);
-        std::iota(parent.begin(),parent.end(),0u);
-        auto root=[&](uint32_t x){
-            while(parent[x]!=x){parent[x]=parent[parent[x]];x=parent[x];}
-            return x;
-        };
         for(size_t i=0;i<ne;++i){
             const auto e=edges[i];
             if(e.a>=n||e.b>=n||e.a==e.b||e.axis>1||!std::isfinite(e.sill))return MSL_INVALID;
-            auto ra=root(e.a),rb=root(e.b);
-            if(ra!=rb)parent[rb]=ra;
         }
-        std::vector<std::vector<uint32_t>> islands;
-        std::vector<int> island_index(n,-1);
-        for(uint32_t i=0;i<ne;++i){
-            auto r=root(edges[i].a);
-            if(island_index[r]<0){island_index[r]=int(islands.size());islands.emplace_back();}
-            islands[size_t(island_index[r])].push_back(i);
+        auto key=[&](size_t i){return std::array<int32_t,2>{int32_t(edges[i].a),int32_t(edges[i].b)};};
+        if(!ctx->surface.matches(n,ne,key)){
+            std::vector<uint32_t> parent(n);
+            std::iota(parent.begin(),parent.end(),0u);
+            auto root=[&](uint32_t x){
+                while(parent[x]!=x){parent[x]=parent[parent[x]];x=parent[x];}return x;
+            };
+            for(size_t i=0;i<ne;++i){auto ra=root(edges[i].a),rb=root(edges[i].b);if(ra!=rb)parent[rb]=ra;}
+            std::vector<std::vector<uint32_t>> islands;
+            std::vector<int> index(n,-1);
+            for(uint32_t i=0;i<ne;++i){
+                auto r=root(edges[i].a);
+                if(index[r]<0){index[r]=int(islands.size());islands.emplace_back();}
+                islands[size_t(index[r])].push_back(i);
+            }
+            ctx->surface.store(n,ne,key,std::move(islands));++ctx->rebuilds;
         }
+        const auto& islands=ctx->surface.groups;
         for(size_t i=0;i<n;++i)out[i]={cells[i].fixed?0.:cells[i].depth,0,0,std::numeric_limits<uint32_t>::max()};
         auto head=[&](uint32_t i){return cells[i].fixed?cells[i].fixed_head:cells[i].bed+out[i].depth;};
         ctx->pool.run(islands.size(),[&](size_t k){
@@ -125,13 +148,6 @@ int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
     if(!ctx||n>MSL_MAX_MECH_NODES||cap<n||(n&&(!nodes||!out)))return MSL_INVALID;
     try{
         std::lock_guard lock(ctx->api);
-        std::vector<uint32_t> parent(n), degree(n,0);
-        std::iota(parent.begin(),parent.end(),0u);
-        auto root=[&](uint32_t i){
-            while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}
-            return i;
-        };
-        std::vector<std::vector<uint32_t>> children(n);
         for(uint32_t i=0;i<n;++i){
             const auto& v=nodes[i];
             if(v.flags>7||v.diff_sign < -1||v.diff_sign>1||!v.branches||
@@ -140,27 +156,37 @@ int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
                 !std::isfinite(v.diff_bias)||!std::isfinite(v.wheel_delta)||
                 !std::isfinite(v.motor_torque)||!std::isfinite(v.efficiency)||
                 ((v.flags&MSL_MECH_PLANETARY)&&(v.sun_teeth<=0||v.ring_teeth<=0)))return MSL_INVALID;
-            for(int32_t p:{v.parent,v.ring}){
+            for(int32_t p:{v.parent,v.ring})
                 if(p < -1 || (p>=0 && (size_t(p)>=n||uint32_t(p)==i)))return MSL_INVALID;
+        }
+        auto key=[&](size_t i){return std::array<int32_t,2>{nodes[i].parent,nodes[i].ring};};
+        if(!ctx->mechanical.matches(n,n,key)){
+            std::vector<uint32_t> parent(n),degree(n,0);
+            std::iota(parent.begin(),parent.end(),0u);
+            auto root=[&](uint32_t i){while(parent[i]!=i){parent[i]=parent[parent[i]];i=parent[i];}return i;};
+            std::vector<std::vector<uint32_t>> children(n);
+            for(uint32_t i=0;i<n;++i)for(int32_t p:{nodes[i].parent,nodes[i].ring}){
                 if(p<0)continue;
                 children[size_t(p)].push_back(i);++degree[i];
                 auto a=root(i),b=root(uint32_t(p));if(a!=b)parent[b]=a;
             }
+            std::vector<uint32_t> order;order.reserve(n);
+            for(uint32_t i=0;i<n;++i)if(!degree[i])order.push_back(i);
+            for(size_t k=0;k<order.size();++k)
+                for(auto c:children[order[k]])if(--degree[c]==0)order.push_back(c);
+            if(order.size()!=n)return MSL_INVALID;
+            std::vector<std::vector<uint32_t>> islands;
+            std::vector<int32_t> index(n,-1);
+            for(auto i:order){
+                auto r=root(i);
+                if(index[r]<0){index[r]=int32_t(islands.size());islands.emplace_back();}
+                islands[size_t(index[r])].push_back(i);
+            }
+            ctx->mechanical.store(n,n,key,std::move(islands));++ctx->rebuilds;
         }
-        // Kahn order eliminates recursive depth and catches malformed cycles.
-        std::vector<uint32_t> order;order.reserve(n);
-        for(uint32_t i=0;i<n;++i)if(!degree[i])order.push_back(i);
-        for(size_t k=0;k<order.size();++k)
-            for(auto c:children[order[k]])if(--degree[c]==0)order.push_back(c);
-        if(order.size()!=n)return MSL_INVALID;
-        std::vector<std::vector<uint32_t>> islands;
-        std::vector<int32_t> index(n,-1);
-        for(auto i:order){
-            auto r=root(i);
-            if(index[r]<0){index[r]=int32_t(islands.size());islands.emplace_back();}
-            islands[size_t(index[r])].push_back(i);
-        }
-        std::vector<msl_mech_result> result(n);
+        const auto& islands=ctx->mechanical.groups;
+        auto& result=ctx->mechanical_result;
+        result.assign(n,msl_mech_result{});
         ctx->pool.run(islands.size(),[&](size_t k){
             for(auto i:islands[k]){
                 const auto& v=nodes[i];auto& r=result[i];
@@ -192,7 +218,7 @@ int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
                 }
                 r.torque=std::clamp(torque,0.,1500.);
             }
-        });
+        },n<64?std::max(size_t(1),islands.size()):size_t(4));
         for(const auto& r:result)
             if(!std::isfinite(r.rpm)||!std::isfinite(r.torque)||!std::isfinite(r.sun_rpm)||!std::isfinite(r.ring_rpm))return MSL_INVALID;
         if(n)std::copy(result.begin(),result.end(),out);
@@ -223,13 +249,17 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
     try{
         std::lock_guard lock(ctx->api);
         if(!finite_values(initial,n)||!finite_values(models,m*5))return MSL_INVALID;
-        Islands graph(n);
         for(size_t e=0;e<m;++e){
             int p=ep[2*e],q=ep[2*e+1];
             if(p < -1 || q < -1 || p>=int(n)||q>=int(n)||models[5*e]<0||models[5*e+2]<0)return MSL_INVALID;
-            if(p>=0&&q>=0)graph.join(uint32_t(p),uint32_t(q));
         }
-        auto groups=graph.groups();
+        auto key=[&](size_t i){return std::array<int32_t,2>{ep[i*2],ep[i*2+1]};};
+        if(!ctx->circuit.matches(n,m,key)){
+            Islands graph(n);
+            for(size_t e=0;e<m;++e){int p=ep[e*2],q=ep[e*2+1];if(p>=0&&q>=0)graph.join(uint32_t(p),uint32_t(q));}
+            ctx->circuit.store(n,m,key,graph.groups());++ctx->rebuilds;
+        }
+        const auto& groups=ctx->circuit.groups;
         std::vector<std::vector<size_t>> edges(groups.size());
         std::vector<int> group(n,-1),local(n,-1);
         for(size_t k=0;k<groups.size();++k)
@@ -288,15 +318,21 @@ int msl_fluid_step(msl_context* ctx,const int32_t* ix,const double* v,size_t n,d
     try{
         std::lock_guard lock(ctx->api);
         if(!finite_values(v,n*10))return MSL_INVALID;
-        Islands graph(n);
         for(size_t i=0;i<n;++i){
             int p=ix[3*i],kind=ix[3*i+1],flags=ix[3*i+2];
             const double* a=v+10*i;
             if(p < -1||p>=int(n)||p==int(i)||kind<0||kind>7||flags<0||flags>7||
                a[0]<0||a[1]<0||a[3]<0||a[4]<0||a[8]<0||a[9]<0)return MSL_INVALID;
-            if(p>=0){if(graph.root(uint32_t(i))==graph.root(uint32_t(p)))return MSL_INVALID;graph.join(uint32_t(i),uint32_t(p));}
         }
-        auto groups=graph.groups();
+        auto key=[&](size_t i){return std::array<int32_t,2>{ix[i*3],-1};};
+        if(!ctx->fluid.matches(n,n,key)){
+            Islands graph(n);
+            for(uint32_t i=0;i<n;++i){int p=ix[3*i];
+                if(p>=0){if(graph.root(i)==graph.root(uint32_t(p)))return MSL_INVALID;graph.join(i,uint32_t(p));}
+            }
+            ctx->fluid.store(n,n,key,graph.groups());++ctx->rebuilds;
+        }
+        const auto& groups=ctx->fluid.groups;
         std::vector<double> result(n*3),consumption(n,0.);
         std::vector<int> demand(n,0),memo_valid(n,0),consumed(n,0);
         // Godot Vector2 stores float values even though the surrounding scalar math is double.
@@ -353,7 +389,7 @@ int msl_fluid_step(msl_context* ctx,const int32_t* ix,const double* v,size_t n,d
                 result[3*i+1]=std::max(0.,result[3*i+1]-consumption[i]);
                 result[3*i]=a[3]*result[3*i+1]/std::max(a[1],.001);
             }
-        });
+        },n<32?std::max(size_t(1),groups.size()):size_t(2));
         if(!finite_values(result.data(),result.size()))return MSL_INVALID;
         if(n)std::copy(result.begin(),result.end(),out);
         return MSL_OK;

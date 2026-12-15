@@ -10,6 +10,8 @@ int main(){
     CHECK(msl_recommended_workers(8,1,0)==3);
     CHECK(msl_recommended_workers(8,1,3)==6);
     CHECK(msl_recommended_workers(16,0,3)==12);
+    CHECK(msl_recommended_workers(20,0,3)==16);
+    CHECK(msl_recommended_workers(20,0,0)==12);
     CHECK(msl_recommended_workers(1,1,0)==1);
     auto a=msl_create(1),b=msl_create(4); CHECK(a&&b&&msl_workers(b)==4);
     std::vector<msl_sector> keys;
@@ -78,9 +80,19 @@ int main(){
     CHECK(ma[1].rpm==-60&&std::abs(ma[1].torque-54)<1e-9);
     CHECK(ma[3].rpm==60&&ma[3].sun_rpm==-60&&ma[3].ring_rpm==120);
     CHECK(ma[4].rpm==1.67);
+    auto rebuilds=msl_topology_rebuilds(b);
+    mn[0].base_rpm=240;
+    CHECK(msl_mechanical_step(b,mn.data(),mn.size(),mb.data(),mb.size())==MSL_OK);
+    CHECK(mb[0].rpm==240&&msl_topology_rebuilds(b)==rebuilds);
+    mn[0].base_rpm=120;
+    CHECK(msl_mechanical_step(b,mn.data(),mn.size(),mb.data(),mb.size())==MSL_OK);
     mn[0].parent=4;
     CHECK(msl_mechanical_step(b,mn.data(),mn.size(),mb.data(),mb.size())==MSL_INVALID);
-    CHECK(mb[0].rpm==120);
+    CHECK(mb[0].rpm==120&&msl_topology_rebuilds(b)==rebuilds);
+    mn[0].parent=-1;
+    mn[1].parent=-1;
+    CHECK(msl_mechanical_step(b,mn.data(),mn.size(),mb.data(),mb.size())==MSL_OK);
+    CHECK(mb[1].rpm==0&&msl_topology_rebuilds(b)==rebuilds+1);
     // Four grounded but electrically independent circuits.
     double initial[4]={0,0,0,0};
     int32_t ce[16];double cm[40];

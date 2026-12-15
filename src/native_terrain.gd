@@ -103,3 +103,8 @@ func underground_step(volumes: PackedFloat64Array,neighbors: PackedInt32Array,we
 	var result: PackedFloat64Array = backend.underground_step(volumes,neighbors,wet,gravity,mode,delta,workers)
 	participants = backend.last_participants()
 	return result
+
+func topology_rebuilds() -> int:
+	if backend==null or not backend.has_method("topology_rebuilds"):
+		return 0
+	return backend.topology_rebuilds()

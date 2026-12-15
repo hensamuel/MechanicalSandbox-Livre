@@ -19,7 +19,10 @@ jobs:
       - run: cmake --build build-native --config Release --parallel
       - run: ctest --test-dir build-native -C Release --output-on-failure
       - if: runner.os == 'Linux'
-        run: ./build-native/msl_bench | tee benchmark.csv
+        run: |
+          set -o pipefail
+          ./build-native/msl_bench | tee benchmark.csv
+          ./build-native/msl_sim_bench | tee simulation-benchmark.csv
       - name: Comparar com GDScript real
         if: runner.os == 'Linux'
         run: |
@@ -34,6 +37,7 @@ jobs:
           name: benchmark-linux
           path: |
             benchmark.csv
+            simulation-benchmark.csv
             native-reference.json
   android:
     runs-on: ubuntu-24.04

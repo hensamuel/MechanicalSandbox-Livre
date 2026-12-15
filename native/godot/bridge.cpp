@@ -14,6 +14,11 @@ class MSLTerrain : public RefCounted {
     GDCLASS(MSLTerrain, RefCounted)
     msl_context* ctx_=nullptr;
     int participants_=0;
+    std::vector<msl_mech_node> mech_nodes_;
+    std::vector<msl_mech_result> mech_output_;
+    std::vector<msl_water_cell> water_cells_;
+    std::vector<msl_water_edge> water_edges_;
+    std::vector<msl_water_result> water_output_;
 protected:
     static void _bind_methods(){
         ClassDB::bind_method(D_METHOD("generate_batch","keys","edit_coords","edit_values","workers"), &MSLTerrain::generate_batch);
@@ -23,12 +28,14 @@ protected:
         ClassDB::bind_method(D_METHOD("fluid_step","indices","values","delta","workers"), &MSLTerrain::fluid_step);
         ClassDB::bind_method(D_METHOD("underground_step","volumes","neighbors","wet","gravity","mode","delta","workers"), &MSLTerrain::underground_step);
         ClassDB::bind_method(D_METHOD("last_participants"), &MSLTerrain::last_participants);
+        ClassDB::bind_method(D_METHOD("topology_rebuilds"), &MSLTerrain::topology_rebuilds);
         ClassDB::bind_method(D_METHOD("abi_version"), &MSLTerrain::abi_version);
     }
 public:
     ~MSLTerrain(){msl_destroy(ctx_);}
     int abi_version() const {return int(msl_abi_version());}
     int last_participants() const {return participants_;}
+    int64_t topology_rebuilds() const {return int64_t(msl_topology_rebuilds(ctx_));}
     PackedFloat64Array surface_step(const PackedFloat64Array& cell_data,const PackedInt32Array& edge_data,
             const PackedFloat64Array& sills,double delta,int workers){
         participants_=0;
@@ -36,15 +43,15 @@ public:
            cell_data.size()/4>MSL_MAX_WATER_CELLS||sills.size()>MSL_MAX_WATER_EDGES||workers<1||workers>32)return {};
         if(!ctx_||int(msl_workers(ctx_))!=workers){msl_destroy(ctx_);ctx_=msl_create(uint32_t(workers));}
         if(!ctx_)return {};
-        std::vector<msl_water_cell> cells;cells.reserve(cell_data.size()/4);
-        std::vector<msl_water_edge> edges;edges.reserve(sills.size());
+        auto& cells=water_cells_;cells.clear();cells.reserve(cell_data.size()/4);
+        auto& edges=water_edges_;edges.clear();edges.reserve(sills.size());
         for(int64_t i=0;i<cell_data.size();i+=4){
             if(cell_data[i+3]!=0&&cell_data[i+3]!=1)return {};
             cells.push_back({cell_data[i],cell_data[i+1],cell_data[i+2],uint32_t(cell_data[i+3])});
         }
         for(int64_t i=0;i<sills.size();++i)
             edges.push_back({uint32_t(edge_data[i*3]),uint32_t(edge_data[i*3+1]),sills[i],uint32_t(edge_data[i*3+2])});
-        std::vector<msl_water_result> output(cells.size());
+        auto& output=water_output_;output.resize(cells.size());
         if(msl_surface_step(ctx_,cells.data(),cells.size(),edges.data(),edges.size(),delta,output.data(),output.size())!=MSL_OK)return {};
         participants_=int(msl_last_participants(ctx_));
         PackedFloat64Array result;result.resize(cells.size()*4);
@@ -60,14 +67,14 @@ public:
            indices.size()/5>MSL_MAX_MECH_NODES||workers<1||workers>32)return {};
         if(!ctx_||int(msl_workers(ctx_))!=workers){msl_destroy(ctx_);ctx_=msl_create(uint32_t(workers));}
         if(!ctx_)return {};
-        std::vector<msl_mech_node> nodes;nodes.reserve(indices.size()/5);
+        auto& nodes=mech_nodes_;nodes.clear();nodes.reserve(indices.size()/5);
         for(int64_t i=0;i<indices.size()/5;++i){
             const auto j=i*5,k=i*9;
             if(indices[j+3]<0||indices[j+4]<1)return {};
             nodes.push_back({indices[j],indices[j+1],indices[j+2],uint32_t(indices[j+3]),uint32_t(indices[j+4]),
                 values[k],values[k+1],values[k+2],values[k+3],values[k+4],values[k+5],values[k+6],values[k+7],values[k+8]});
         }
-        std::vector<msl_mech_result> output(nodes.size());
+        auto& output=mech_output_;output.resize(nodes.size());
         if(msl_mechanical_step(ctx_,nodes.data(),nodes.size(),output.data(),output.size())!=MSL_OK)return {};
         participants_=int(msl_last_participants(ctx_));
         PackedFloat64Array result;result.resize(output.size()*4);

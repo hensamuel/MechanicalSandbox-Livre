@@ -22,6 +22,10 @@ var circuit_backend := "GDScript"
 var fluid_backend := "GDScript"
 var circuit_participants := 0
 var fluid_participants := 0
+var native_ids: Array = []
+var native_index := {}
+var native_indices := PackedInt32Array()
+var native_values := PackedFloat64Array()
 
 func topology() -> Dictionary:
 	# Ignore mutable length/joint/rope values; only endpoints and kind define connectivity.
@@ -564,17 +568,20 @@ func native_mechanical(parts: Dictionary,incoming: Dictionary,ring_inputs: Dicti
 	if parts.is_empty() or not native_solver.available():
 		return false
 	var ids := parts.keys()
-	var index := {}
+	if ids!=native_ids:
+		native_ids = ids
+		native_index.clear()
+		for i in ids.size():
+			native_index[ids[i]] = i
+		native_indices.resize(ids.size()*5)
+		native_values.resize(ids.size()*9)
 	for i in ids.size():
-		index[ids[i]] = i
-	var indices := PackedInt32Array()
-	var values := PackedFloat64Array()
-	for id in ids:
+		var id = ids[i]
 		var part = parts[id]
 		var edge: Dictionary = incoming.get(id,{})
 		var ring: Dictionary = ring_inputs.get(id,{})
-		var parent_index: int = index.get(edge.get("a",-1),-1)
-		var ring_index: int = index.get(ring.get("a",-1),-1)
+		var parent_index: int = native_index.get(edge.get("a",-1),-1)
+		var ring_index: int = native_index.get(ring.get("a",-1),-1)
 		if (not edge.is_empty() and parent_index<0) or (not ring.is_empty() and ring_index<0):
 			return false
 		var flags := 0
@@ -620,9 +627,21 @@ func native_mechanical(parts: Dictionary,incoming: Dictionary,ring_inputs: Dicti
 			var right = parts[ports.diff_right]
 			if left.kind=="wheel" and right.kind=="wheel" and not left.freeze and not right.freeze:
 				wheel_delta = left.angular_velocity.dot(left.global_basis.z)*60.0/TAU-right.angular_velocity.dot(right.global_basis.z)*60.0/TAU
-		indices.append_array(PackedInt32Array([parent_index,ring_index,diff_sign,flags,maxi(1,int(branches.get(id,1)))]))
-		values.append_array(PackedFloat64Array([base,ratio,part.previous_rpm,part.sun_teeth,part.ring_teeth,part.diff_bias,wheel_delta,torque,part.mechanical_efficiency]))
-	var result: PackedFloat64Array = native_solver.mechanical_step(indices,values,native_workers)
+		native_indices[i*5] = parent_index
+		native_indices[i*5+1] = ring_index
+		native_indices[i*5+2] = diff_sign
+		native_indices[i*5+3] = flags
+		native_indices[i*5+4] = maxi(1,int(branches.get(id,1)))
+		native_values[i*9] = base
+		native_values[i*9+1] = ratio
+		native_values[i*9+2] = part.previous_rpm
+		native_values[i*9+3] = part.sun_teeth
+		native_values[i*9+4] = part.ring_teeth
+		native_values[i*9+5] = part.diff_bias
+		native_values[i*9+6] = wheel_delta
+		native_values[i*9+7] = torque
+		native_values[i*9+8] = part.mechanical_efficiency
+	var result: PackedFloat64Array = native_solver.mechanical_step(native_indices,native_values,native_workers)
 	if result.size()!=ids.size()*4:
 		return false
 	for i in ids.size():
