@@ -27,6 +27,10 @@ struct TerrainState {
     WaterState water;
 };
 struct TerrainMesh { SectorKey key{};std::vector<msl_vertex> vertices; };
+struct StreamAnchor {double x=0,z=0,vx=0,vz=0,radius=0;};
+struct StreamPlan {std::set<SectorKey> physical,visual,retain;std::vector<SectorKey> priority;};
+StreamPlan plan_stream(bool wide,double x,double z,int quality,const std::vector<StreamAnchor>& machines);
+std::vector<msl_vertex> terrain_lod(const std::vector<msl_vertex>& full,SectorKey key,int stride);
 struct WaterSample {bool present=false;double height=0,vx=0,vz=0;};
 constexpr int terrain_extent=96;
 constexpr int sector_size=24;

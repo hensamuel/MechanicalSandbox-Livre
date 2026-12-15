@@ -68,3 +68,5 @@ Fase II — revisão 9: busca vazia corrigida; biblioteca pesquisável de oficin
 Fase II — revisão 10: esteiras com 24 instâncias em MultiMesh e trajetória fechada em torno dos roletes (uma chamada de desenho por esteira), velocidade acumulada e sem salto de fase; sem colisões individuais de cada sapata. Sem-fim com hélice visual e múltiplas entradas, componentes elétricos com famílias de formatos mais específicas. Teste de instanciamento e cache.
 
 Fase II — revisão 11: miniatura usa primitivas CanvasItem disponíveis no perfil godot-cpp, teste de leitura de oficina pela biblioteca, comparação de categorias diretamente no catálogo C++ e exclusão de malhas vazias da prévia.
+
+Fase III, revisão 1: planejamento determinístico de streaming para ambos os vales, malha física completa em torno da câmera e de todas as máquinas (posição prevista), LOD visual 2/3/4 com bordas completas e preservação de aberturas; prefetch assíncrono limitado, instalação visual de até quatro setores por ciclo. Setores físicos têm prioridade, podendo exceder orçamento para evitar queda de máquinas. Alterações continuam no estado independente da cena.

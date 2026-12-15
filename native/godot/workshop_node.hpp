@@ -158,7 +158,7 @@ class MSLWorkshop : public Node3D {
     Node3D* terrain_root_=nullptr;
     MeshInstance3D* dynamic_water_=nullptr;
     std::vector<msl_vertex> last_water_mesh_;
-    double water_clock_=0,stream_clock_=0,weather_clock_=0,profile_clock_=0;
+    double physics_stream_clock_=0;double water_clock_=0,stream_clock_=0,weather_clock_=0,profile_clock_=0;
     std::future<std::vector<msl::app::TerrainMesh>> prefetch_;
     std::map<msl::app::SectorKey,std::vector<msl_vertex>> prefetched_;
     uint64_t terrain_revision_=0,prefetch_revision_=0;
@@ -169,6 +169,7 @@ class MSLWorkshop : public Node3D {
     Ref<Environment> environment_;
     std::map<msl::app::SectorKey,std::vector<StaticBody3D*>> scenery_;
     std::map<msl::app::SectorKey,StaticBody3D*> terrain_tiles_;
+    std::map<msl::app::SectorKey,MeshInstance3D*> distant_tiles_;std::map<msl::app::SectorKey,int> distant_lod_;size_t stream_pending_=0;double stream_peak_ms_=0;
     std::map<msl::app::VoxelKey,StaticBody3D*> mine_tiles_;
     Ref<StandardMaterial3D> terrain_material_,rock_material_,water_material_;
     OptionButton* terrain_select_=nullptr;
@@ -338,12 +339,14 @@ class MSLWorkshop : public Node3D {
         auto shape=mesh->create_trimesh_shape();if(shape.is_valid()){shape->set_backface_collision_enabled(true);auto* col=memnew(CollisionShape3D);col->set_shape(shape);body->add_child(col);}
         return body;
     }
-    void invalidate_terrain(){++terrain_revision_;prefetched_.clear();}
+    void invalidate_terrain(){++terrain_revision_;prefetched_.clear();for(auto& [k,node]:distant_tiles_)distant_lod_[k]=0;}
+    void drop_distant(msl::app::SectorKey k){auto it=distant_tiles_.find(k);if(it!=distant_tiles_.end()){terrain_root_->remove_child(it->second);it->second->queue_free();distant_tiles_.erase(it);distant_lod_.erase(k);}}
+    void install_distant(msl::app::SectorKey k,const std::vector<msl_vertex>& full,int stride){drop_distant(k);auto* node=memnew(MeshInstance3D);node->set_mesh(make_mesh(msl::app::terrain_lod(full,k,stride),terrain_material_));terrain_root_->add_child(node);distant_tiles_[k]=node;distant_lod_[k]=stride;}
     void install_tiles(const std::vector<msl::app::SectorKey>& keys){
         std::vector<msl::app::TerrainMesh> batches;std::vector<msl::app::SectorKey> missing;for(auto k:keys){auto it=prefetched_.find(k);if(it==prefetched_.end())missing.push_back(k);else{batches.push_back({k,std::move(it->second)});prefetched_.erase(it);}}auto generated=model_->terrain_batch(missing);for(auto& batch:generated)batches.push_back(std::move(batch));
         for(auto& batch:batches){
             if(auto old=terrain_tiles_.find(batch.key);old!=terrain_tiles_.end()){terrain_root_->remove_child(old->second);old->second->queue_free();}
-            terrain_tiles_[batch.key]=tile(batch.vertices,terrain_material_);sync_scenery(batch.key);
+            drop_distant(batch.key);terrain_tiles_[batch.key]=tile(batch.vertices,terrain_material_);sync_scenery(batch.key);
         }
     }
     void sync_scenery(msl::app::SectorKey key){
@@ -357,15 +360,22 @@ class MSLWorkshop : public Node3D {
         }
     }
     void stream_terrain(){
-        auto& state=model_->state().terrain;if(state.mode!=4||!state.wide)return;
-        if(prefetch_.valid()&&prefetch_.wait_for(std::chrono::seconds(0))==std::future_status::ready){auto result=prefetch_.get();if(prefetch_revision_==terrain_revision_)for(auto& batch:result)if(prefetched_.size()<64&&!terrain_tiles_.contains(batch.key))prefetched_[batch.key]=std::move(batch.vertices);}
-        std::set<msl::app::SectorKey> want,retain;int radius=graphics_mode_==2?1:2;
-        auto add=[&](double x,double z,int r){for(auto k:msl::app::region_sectors(x,z,r,true))want.insert(k);for(auto k:msl::app::region_sectors(x,z,r+1,true))retain.insert(k);};
-        add(focus_.x,focus_.z,radius);if(camera_part_)add(camera_->get_position().x,camera_->get_position().z,radius);for(auto& p:model_->state().parts)add(p.position.x,p.position.z,1);
-        std::vector<msl::app::SectorKey> missing;for(auto k:want)if(!terrain_tiles_.contains(k))missing.push_back(k);install_tiles(missing);
-        for(auto it=terrain_tiles_.begin();it!=terrain_tiles_.end();){if(retain.contains(it->first)){++it;continue;}auto k=it->first;terrain_root_->remove_child(it->second);it->second->queue_free();it=terrain_tiles_.erase(it);for(auto* body:scenery_[k]){terrain_root_->remove_child(body);body->queue_free();}scenery_.erase(k);}
-        if(!prefetch_.valid()){std::vector<msl::app::SectorKey> keys;for(auto k:msl::app::region_sectors(focus_.x,focus_.z,radius+1,true))if(!terrain_tiles_.contains(k)&&!prefetched_.contains(k))keys.push_back(k);
-            if(!keys.empty()){if(keys.size()>8)keys.resize(8);auto snapshot=state;prefetch_revision_=terrain_revision_;prefetch_=std::async(std::launch::async,[snapshot=std::move(snapshot),keys=std::move(keys)](){std::unique_ptr<msl_context,decltype(&msl_destroy)> context(msl_create(1),msl_destroy);return msl::app::generate_terrain(context.get(),snapshot,keys);});}}
+        auto& state=model_->state().terrain;if(state.mode!=4)return;auto start=std::chrono::steady_clock::now();
+        if(prefetch_.valid()&&prefetch_.wait_for(std::chrono::seconds(0))==std::future_status::ready){auto result=prefetch_.get();if(prefetch_revision_==terrain_revision_)for(auto& batch:result)if(prefetched_.size()<48&&!terrain_tiles_.contains(batch.key))prefetched_[batch.key]=std::move(batch.vertices);}
+        std::vector<msl::app::StreamAnchor> anchors;anchors.reserve(model_->state().parts.size()+2);
+        for(auto& p:model_->state().parts){Vector3 vel;if(auto it=visuals_.find(p.id);it!=visuals_.end())vel=it->second.body->get_linear_velocity();anchors.push_back({p.position.x,p.position.z,vel.x,vel.z,std::max(p.dimensions.x,p.dimensions.z)*p.scale});}
+        if(camera_part_)anchors.push_back({camera_->get_position().x,camera_->get_position().z,0,0,0});
+        auto plan=msl::app::plan_stream(state.wide,focus_.x,focus_.z,graphics_mode_,anchors);
+        // Physics takes precedence over budget: never defer a support sector below a machine.
+        std::vector<msl::app::SectorKey> missing;for(auto k:plan.priority)if(plan.physical.contains(k)&&!terrain_tiles_.contains(k))missing.push_back(k);
+        for(size_t i=0;i<missing.size();i+=32)install_tiles(std::vector<msl::app::SectorKey>(missing.begin()+i,missing.begin()+std::min(missing.size(),i+32)));
+        for(auto it=terrain_tiles_.begin();it!=terrain_tiles_.end();){if(plan.physical.contains(it->first)){++it;continue;}auto k=it->first;terrain_root_->remove_child(it->second);it->second->queue_free();it=terrain_tiles_.erase(it);for(auto* body:scenery_[k]){terrain_root_->remove_child(body);body->queue_free();}scenery_.erase(k);}
+        for(auto it=distant_tiles_.begin();it!=distant_tiles_.end();){auto k=it->first;++it;if(!plan.retain.contains(k))drop_distant(k);}
+        std::vector<msl::app::SectorKey> request;size_t installed=0;stream_pending_=0;int stride=graphics_mode_==0?2:graphics_mode_==1?3:4;
+        for(auto k:plan.priority){if(plan.physical.contains(k))continue;if(distant_tiles_.contains(k)&&distant_lod_[k]==stride)continue;++stream_pending_;auto it=prefetched_.find(k);if(it!=prefetched_.end()&&installed<4){install_distant(k,it->second,stride);prefetched_.erase(it);++installed;--stream_pending_;}else if(it==prefetched_.end()&&request.size()<12)request.push_back(k);}
+        for(auto it=prefetched_.begin();it!=prefetched_.end();)if(!plan.retain.contains(it->first))it=prefetched_.erase(it);else ++it;
+        if(!prefetch_.valid()&&!request.empty()){auto snapshot=state;snapshot.water={};snapshot.scenery_damage.clear();prefetch_revision_=terrain_revision_;prefetch_=std::async(std::launch::async,[snapshot=std::move(snapshot),keys=std::move(request)](){std::unique_ptr<msl_context,decltype(&msl_destroy)> context(msl_create(1),msl_destroy);return msl::app::generate_terrain(context.get(),snapshot,keys);});}
+        stream_peak_ms_=std::max(stream_peak_ms_,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
     }
     void install_mine(msl::app::VoxelKey key){
         if(auto old=mine_tiles_.find(key);old!=mine_tiles_.end()){terrain_root_->remove_child(old->second);old->second->queue_free();}
@@ -381,7 +391,7 @@ class MSLWorkshop : public Node3D {
     void rebuild_terrain(){
         invalidate_terrain();scenery_.clear();dynamic_water_=nullptr;last_water_mesh_.clear();water_clock_=0;
         if(terrain_root_){remove_child(terrain_root_);terrain_root_->queue_free();}
-        terrain_root_=memnew(Node3D);add_child(terrain_root_);terrain_tiles_.clear();mine_tiles_.clear();
+        terrain_root_=memnew(Node3D);add_child(terrain_root_);terrain_tiles_.clear();distant_tiles_.clear();distant_lod_.clear();mine_tiles_.clear();
         int mode=model_->state().terrain.mode;
         if(terrain_select_)terrain_select_->select(mode);
         if(mode!=4){
@@ -396,7 +406,7 @@ class MSLWorkshop : public Node3D {
             rock_material_.instantiate();rock_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);rock_material_->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
             water_material_.instantiate();water_material_->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR,true);water_material_->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA);water_material_->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
         }
-        if(model_->state().terrain.wide)stream_terrain();else install_tiles(msl::app::all_sectors());for(auto k:msl::app::mine_chunks())install_mine(k);
+        stream_terrain();for(auto k:msl::app::mine_chunks())install_mine(k);
         solid(Vector3(40,-.3,0),Vector3(44,.6,8),Color(.41,.42,.39));
         for(int side:{-1,1})solid(Vector3(40,1.8,4.2*side),Vector3(33,3.6,.8),Color(.46,.46,.43));
         solid(Vector3(40,3.9,0),Vector3(29,.6,8.8),Color(.46,.46,.43));
@@ -791,7 +801,7 @@ class MSLWorkshop : public Node3D {
         check("SCENE",visuals_.size()==4&&camera_&&catalog_&&inspection_);
         model_->runtime().terrain.mode=4;auto edited=msl::app::sculpt(model_->runtime().terrain,0,0,4,-1);bool carved=msl::app::carve(model_->runtime().terrain,{3,3,5});rebuild_terrain();
         State terrain;err=decode(package(),terrain);UtilityFunctions::print("NATIVE APP TERRAIN DETAIL: ",err);
-        check("TERRAIN",terrain_tiles_.size()==64&&mine_tiles_.size()==18&&!edited.empty()&&carved&&err.is_empty()&&terrain.terrain.edits.size()>0&&terrain.terrain.removed.size()==1);
+        check("TERRAIN",!terrain_tiles_.empty()&&terrain_tiles_.size()<=64&&mine_tiles_.size()==18&&!edited.empty()&&carved&&err.is_empty()&&terrain.terrain.edits.size()>0&&terrain.terrain.removed.size()==1);
         int frame=model_->add("block",{0,4,0}),wheel=model_->add("wheel",{1,4,0});build_part(*model_->find(frame));build_part(*model_->find(wheel));auto joint_err=model_->connect(frame,wheel,"hinge");build_joints();
         State joints;err=decode(package(),joints);UtilityFunctions::print("NATIVE APP JOINT DETAIL: ",err);
         check("JOINT",joint_err.empty()&&joints_.size()==1&&err.is_empty()&&joints.links.back().kind=="hinge");clear_joints();
@@ -871,7 +881,7 @@ public:
     }
     void _physics_process(double dt) override{
         if(!model_)return;
-        explore_tick(dt);
+        if(model_->state().terrain.mode==4&&running_){physics_stream_clock_+=dt;if(physics_stream_clock_>=.12){physics_stream_clock_=0;stream_terrain();}}explore_tick(dt);
         if(pending_pick_){pending_pick_=false;process_pick(pick_point_);}if(!running_&&pending_tap_){pending_tap_=false;terrain_tap(pending_point_);}
         if(!running_)return;
         for(auto& p:model_->runtime().parts){auto& x=visuals_.at(p.id);p.position=plain(x.body->get_position());p.rotation=plain(x.body->get_rotation());

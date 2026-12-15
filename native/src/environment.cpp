@@ -34,6 +34,32 @@ double surface_height(const TerrainState& s,double x,double z){
 }
 std::vector<SectorKey> all_sectors(bool wide){int e=wide?192:96;std::vector<SectorKey> keys;for(int x=-e;x<e;x+=24)for(int z=-e;z<e;z+=24)keys.push_back({x,z});return keys;}
 std::vector<SectorKey> region_sectors(double x,double z,int radius,bool wide){int e=wide?192:96;std::vector<SectorKey> keys;if(!std::isfinite(x)||!std::isfinite(z)||radius<0||radius>8)return keys;int a=int(std::floor(std::clamp(x,double(-e),double(e-1))/24))*24,b=int(std::floor(std::clamp(z,double(-e),double(e-1))/24))*24;for(int i=a-radius*24;i<=a+radius*24;i+=24)for(int j=b-radius*24;j<=b+radius*24;j+=24)if(i>=-e&&i<e&&j>=-e&&j<e)keys.push_back({i,j});return keys;}
+StreamPlan plan_stream(bool wide,double x,double z,int quality,const std::vector<StreamAnchor>& machines){
+    StreamPlan p;int r=quality==2?1:2,vr=quality==2?3:quality==1?4:5;
+    auto add=[&](std::set<SectorKey>& target,double a,double b,int n){for(auto k:region_sectors(a,b,std::clamp(n,0,8),wide))target.insert(k);};
+    add(p.physical,x,z,r);add(p.visual,x,z,vr);add(p.retain,x,z,vr+1);
+    for(auto a:machines){int ar=std::clamp(int(std::ceil(std::max(0.,a.radius)/24)),1,8);add(p.physical,a.x,a.z,ar);add(p.physical,a.x+std::clamp(a.vx*1.2,-96.,96.),a.z+std::clamp(a.vz*1.2,-96.,96.),ar);}
+    p.visual.insert(p.physical.begin(),p.physical.end());p.retain.insert(p.visual.begin(),p.visual.end());p.priority.assign(p.visual.begin(),p.visual.end());
+    std::stable_sort(p.priority.begin(),p.priority.end(),[&](auto a,auto b){if(p.physical.contains(a)!=p.physical.contains(b))return p.physical.contains(a);return std::hypot(a[0]+12-x,a[1]+12-z)<std::hypot(b[0]+12-x,b[1]+12-z);});return p;
+}
+std::vector<msl_vertex> terrain_lod(const std::vector<msl_vertex>& full,SectorKey key,int stride){
+    if(stride!=2&&stride!=3&&stride!=4)return full;
+    // Keep openings and edited edge samples exact. Never bridge holes with low LOD.
+    if(full.size()!=864)return full;
+    std::array<msl_vertex,169> grid{};std::array<bool,169> present{};
+    for(auto v:full){int x=int(std::lround(v.x-key[0]))/2,z=int(std::lround(v.z-key[1]))/2;if(x<0||x>12||z<0||z>12)return full;grid[x*13+z]=v;present[x*13+z]=true;}
+    if(std::find(present.begin(),present.end(),false)!=present.end())return full;
+    std::vector<msl_vertex> out;auto tri=[&](msl_vertex a,msl_vertex b,msl_vertex c){F3 u{c.x-a.x,c.y-a.y,c.z-a.z},v{b.x-a.x,b.y-a.y,b.z-a.z};auto n=cross(u,v);float len=std::sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);if(len>1e-8f)for(auto q:{a,b,c}){q.nx=n[0]/len;q.ny=n[1]/len;q.nz=n[2]/len;out.push_back(q);}};
+    auto at=[&](int a,int b){return grid[a*13+b];};
+    for(int x=0;x<12;x+=stride)for(int z=0;z<12;z+=stride){
+        if(x==0||z==0||x+stride==12||z+stride==12){
+            // Perimeter uses all original edge vertices; fan from interior center.
+            std::vector<msl_vertex> edge;for(int i=0;i<stride;i+=z==0?1:stride)edge.push_back(at(x+i,z));for(int i=0;i<stride;i+=x+stride==12?1:stride)edge.push_back(at(x+stride,z+i));for(int i=0;i<stride;i+=z+stride==12?1:stride)edge.push_back(at(x+stride-i,z+stride));for(int i=0;i<stride;i+=x==0?1:stride)edge.push_back(at(x,z+stride-i));
+            auto mid=at(x+stride/2,z+stride/2);for(size_t i=0;i<edge.size();++i)tri(mid,edge[i],edge[(i+1)%edge.size()]);
+        }else{tri(at(x,z),at(x+stride,z),at(x,z+stride));tri(at(x+stride,z),at(x+stride,z+stride),at(x,z+stride));}
+    }
+    return out.size()<full.size()?out:full;
+}
 std::vector<SectorKey> sculpt(TerrainState& s,double x,double z,double r,double amount){
     if(s.mode!=4||!std::isfinite(x)||!std::isfinite(z)||!std::isfinite(r)||!std::isfinite(amount)||r<=0||r>32||std::abs(x)>224||std::abs(z)>224)return {};
     int extent=s.wide?192:96;std::set<SectorKey> changed;
