@@ -4,3 +4,5 @@ A oficina original 2.16.0 permanece íntegra. O núcleo de aplicação independe
 Segunda etapa: sinais, controlador RPN (64 instruções), portas lógicas, PWM, filtro/contador, relé/transistor, controles analógicos de oito canais, displays, sensores cinemáticos e novos tipos de transmissão. A UI inicial oferece edição de programa, modo lógico/fluido e atribuição de canal. Ainda não é paridade: modelos simplificados, nenhuma junta avançada, terreno e água de ambiente ainda ausentes. O catálogo aumenta de 36 para 62 tipos; apenas os tipos com comportamento implementado são expostos.
 
 Ajustes de integração: uso da API C++ set_freeze_enabled, leitura explícita do comando efetivo (inclusive zero), seleção para inspecionar peças em simulação e invalidação de origem ao excluir uma peça.
+
+Terceira etapa: estado de terreno e escavação nativo sem engine, edição de vértices com proteção de portais, consulta de superfície interpolada, geração de setores pelo pool existente, mina voxel com malhas de faces expostas e consulta de água natural. Testes de conservação do estado, proteção e geração. Água dinâmica e geologia avançada ainda requerem integração do modelo ao frontend.

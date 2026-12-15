@@ -131,6 +131,7 @@ bool Workshop::erase(int id){
 }
 void Workshop::clear(){state_=State{};next_id_=1;}
 std::string Workshop::validate(const State& s){
+    if(auto error=validate_terrain(s.terrain);!error.empty())return error;
     if(s.parts.size()>max_parts||s.links.size()>max_links||!bounded(s.gravity,0,30))return "Limite ou gravidade inválida.";
     std::unordered_map<int,const Part*> by;
     for(const auto& p:s.parts){
@@ -207,6 +208,17 @@ std::string Workshop::replace(State next){
 std::string Workshop::connect(int a,int b,std::string_view kind,double length){
     state_.links.push_back({a,b,std::string(kind),length});
     auto e=validate(state_);if(!e.empty())state_.links.pop_back();return e;
+}
+std::vector<TerrainMesh> Workshop::terrain_batch(const std::vector<SectorKey>& keys){
+    if(!ctx_||keys.empty()||keys.size()>MSL_MAX_SECTORS)return {};
+    std::vector<msl_sector> sectors;std::vector<msl_edit> edits;
+    for(auto k:keys)sectors.push_back({k[0],k[1]});
+    for(auto [k,value]:state_.terrain.edits)edits.push_back({k[0],k[1],float(value)});
+    std::vector<msl_vertex> vertices(keys.size()*MSL_SECTOR_VERTICES);std::vector<uint32_t> counts(keys.size());
+    if(msl_terrain_batch(ctx_.get(),sectors.data(),sectors.size(),edits.data(),edits.size(),vertices.data(),vertices.size(),counts.data(),counts.size())!=MSL_OK)return {};
+    std::vector<TerrainMesh> result;result.reserve(keys.size());
+    for(size_t i=0;i<keys.size();++i){auto begin=vertices.begin()+i*MSL_SECTOR_VERTICES;result.push_back({keys[i],{begin,begin+counts[i]}});}
+    return result;
 }
 bool Workshop::step(double dt,const std::array<double,8>& channels){
     if(!ctx_||!bounded(dt,0,1))return false;

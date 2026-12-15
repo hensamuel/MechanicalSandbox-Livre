@@ -1,5 +1,6 @@
 #pragma once
 #include "msl/core.h"
+#include "msl/environment.hpp"
 #include <array>
 #include <cstdint>
 #include <string>
@@ -36,6 +37,7 @@ struct State {
     std::vector<Part> parts;
     std::vector<Link> links;
     double gravity=9.8;
+    TerrainState terrain;
 };
 class Workshop {
     std::unique_ptr<msl_context,decltype(&msl_destroy)> ctx_;
@@ -59,6 +61,7 @@ public:
     std::string replace(State next);
     void clear();
     bool step(double dt,const std::array<double,8>& channels);
+    std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
     unsigned participants() const{return msl_last_participants(ctx_.get());}
 };
 }

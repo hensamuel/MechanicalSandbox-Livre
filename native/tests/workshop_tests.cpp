@@ -26,5 +26,14 @@ int main(){
     CHECK(!w.connect(ctrl,ctrl,"signal").empty());
     controls[0]=.8;CHECK(w.step(.016,controls));CHECK(std::abs(w.find(m)->rpm-48)<1e-8);CHECK(std::abs(w.find(display)->sensor_value-48)<1e-8);
     controls[0]=0;CHECK(w.step(.016,controls));CHECK(w.find(m)->rpm==0&&w.find(m)->live_input==0);
+    w.clear();auto& terrain=w.runtime().terrain;terrain.mode=4;
+    double old=surface_height(terrain,0,0);
+    auto changed=sculpt(terrain,0,0,4,-2);CHECK(changed.size()==4&&std::abs(surface_height(terrain,0,0)-old+2)<1e-8);
+    auto tiles=w.terrain_batch(changed);CHECK(tiles.size()==4&&!tiles.front().vertices.empty());
+    CHECK(sculpt(terrain,24,0,2,-1).empty());CHECK(validate_terrain(terrain).empty());
+    CHECK(occupied(terrain,{3,3,5}));CHECK(carve(terrain,{3,3,5}));CHECK(!occupied(terrain,{3,3,5}));CHECK(!carve(terrain,{3,0,5}));
+    CHECK(!mine_mesh(terrain,{0,0,4}).empty());CHECK(mine_chunks().size()==18);
+    CHECK(base_water(terrain,-27,0).present&&!base_water(terrain,0,0).present);
+    auto world=w.state();world.terrain.removed.insert({0,0,0});CHECK(!w.replace(world).empty());
     std::cout<<"WORKSHOP CORE PASS\n";
 }
