@@ -70,6 +70,7 @@ public:
     void clear();
     bool step(double dt,const std::array<double,8>& channels);
     std::vector<TerrainMesh> terrain_batch(const std::vector<SectorKey>& keys);
+    bool water_step(double dt){return step_water(state_.terrain,ctx_.get(),dt);}
     unsigned participants() const{return msl_last_participants(ctx_.get());}
 };
 }

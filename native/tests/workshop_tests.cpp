@@ -40,5 +40,13 @@ int main(){
     CHECK(!w.connect(frame,hub,"suspension",.5).empty());CHECK(std::abs(spring_force(.3,.5,.1,100,6,250)-19.4)<1e-9);
     CHECK(spring_force(.3,.5,0,100,6,250,true)==0);
     auto invalid_joint=w.state();invalid_joint.links[0].joint.axis=4;CHECK(!w.replace(invalid_joint).empty());
+    w.clear();auto& flood=w.runtime().terrain;flood.mode=4;flood.water.enabled=true;flood.water.underground=true;
+    CHECK(add_water(flood,1,0,1,4)==4);CHECK(add_water(flood,23,1,1,4)==4);
+    CHECK(add_water(flood,35,3,35,4)==4); // air in initial mine corridor
+    auto volume=water_volume(flood);CHECK(std::abs(volume-12)<1e-8);
+    for(int i=0;i<20;++i)CHECK(w.water_step(.1));
+    CHECK(std::abs(water_volume(flood)-volume)<1e-7);CHECK(!dynamic_water_mesh(flood).empty());
+    flood.water.rain=true;CHECK(w.water_step(.1));CHECK(water_volume(flood)>volume);
+    auto invalid_water=w.state();invalid_water.terrain.water.cave[{0,0}]=15;CHECK(!w.replace(invalid_water).empty());
     std::cout<<"WORKSHOP CORE PASS\n";
 }

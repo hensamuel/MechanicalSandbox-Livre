@@ -7,13 +7,22 @@
 #include <string>
 
 namespace msl::app {
+using SectorKey=std::array<int,2>;
+using VoxelKey=std::array<int,3>;
+struct WaterState {
+    bool enabled=false,underground=false,rain=false;
+    double rainfall_mm_min=15;
+    std::map<SectorKey,double> surface,cave;
+    std::map<VoxelKey,double> mine;
+    std::map<SectorKey,std::array<float,2>> flow;
+    std::vector<VoxelKey> mine_order;
+};
 struct TerrainState {
     int mode=0;
     std::map<std::array<int,2>,double> edits;
     std::set<std::array<int,3>> removed;
+    WaterState water;
 };
-using SectorKey=std::array<int,2>;
-using VoxelKey=std::array<int,3>;
 struct TerrainMesh { SectorKey key{};std::vector<msl_vertex> vertices; };
 struct WaterSample {bool present=false;double height=0,vx=0,vz=0;};
 constexpr int terrain_extent=96;
@@ -30,4 +39,10 @@ std::vector<VoxelKey> mine_chunks();
 std::vector<msl_vertex> mine_mesh(const TerrainState&,VoxelKey chunk);
 WaterSample base_water(const TerrainState&,double x,double z);
 std::vector<msl_vertex> base_water_mesh();
+std::string validate_water(const TerrainState&);
+double add_water(TerrainState&,double x,double y,double z,double volume);
+double water_volume(const TerrainState&);
+bool step_water(TerrainState&,msl_context*,double dt);
+WaterSample sample_water(const TerrainState&,double x,double y,double z);
+std::vector<msl_vertex> dynamic_water_mesh(const TerrainState&);
 }
