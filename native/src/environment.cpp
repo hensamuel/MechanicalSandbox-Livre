@@ -95,6 +95,31 @@ bool initial_solid(VoxelKey p){
 }
 bool occupied(const TerrainState& s,VoxelKey p){return initial_solid(p)&&!s.removed.contains(p);}
 bool carve(TerrainState& s,VoxelKey p){return s.mode==4&&p[1]>0&&occupied(s,p)&&s.removed.insert(p).second;}
+namespace {
+uint32_t mine_hash(uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;}
+}
+MineResource mine_resource(const TerrainState& s,VoxelKey p){
+    if(!inside(p)||p[1]==0)return MineResource::stone;
+    uint32_t hash=mine_hash(uint32_t(s.seed)^uint32_t(p[0]/2)*73856093u^uint32_t(p[1]/2)*83492791u^uint32_t(p[2]/2)*19349663u);
+    unsigned v=hash%100;
+    return v<20?MineResource::coal:v<35?MineResource::copper:v<49?MineResource::iron:MineResource::stone;
+}
+std::vector<VoxelKey> generate_mine_galleries(TerrainState& s){
+    std::vector<VoxelKey> added;if(s.mode!=4)return added;
+    uint32_t hash=mine_hash(uint32_t(s.seed));
+    auto corridor=[&](int x,int z){for(int y:{4,5}){VoxelKey k{x,y,z};if(carve(s,k))added.push_back(k);}};
+    // The existing two-block-high central hall is the access trunk.
+    // Only carve under the six-layer hill, keeping the roof and bedrock.
+    const int north=5+int(hash%2),south=5+int((hash>>2)%2);
+    for(int z=3;z<=5;++z)corridor(north,z);
+    for(int z=6;z<=9;++z)corridor(south,z);
+    for(int x=north;x<=int(8+((hash>>4)&1));++x)corridor(x,3);
+    for(int x=south;x<=7;++x)corridor(x,9);
+    if((hash>>6)&1)for(int z=3;z<=5;++z)corridor(9,z);
+    // A side chamber opening off the southern branch.
+    if((hash>>7)&1){corridor(5,8);corridor(6,8);}
+    return added;
+}
 std::vector<VoxelKey> collapse(TerrainState& s,size_t limit){
     if(s.mode!=4||limit==0)return {};std::array<uint8_t,1008> solid{},supported{};std::array<VoxelKey,1008> queue{};size_t head=0,tail=0;std::vector<VoxelKey> fallen;
     auto index=[](VoxelKey q){return (q[0]*7+q[1])*12+q[2];};
@@ -116,7 +141,7 @@ std::vector<msl_vertex> mine_mesh(const TerrainState& s,VoxelKey chunk){
             F3 n{float(dir[0]),float(dir[1]),float(dir[2])},helper=dir[1]?F3{1,0,0}:F3{0,1,0};
             F3 u=cross(helper,n),v=cross(n,u),center=add(F3{25.f+2*x,-7.f+2*y,25.f+2*z},n);
             F3 a=add(add(center,scale(u,-1)),scale(v,-1)),b=add(add(center,scale(u,-1)),v),c=add(add(center,u),v),d=add(add(center,u),scale(v,-1));
-            F3 col=y>=5?F3{.59f,.57f,.53f}:F3{.47f,.46f,.43f};
+            F3 col=y>=5?F3{.59f,.57f,.53f}:F3{.47f,.46f,.43f};switch(mine_resource(s,{x,y,z})){case MineResource::coal:col={.30f,.29f,.27f};break;case MineResource::copper:col={.67f,.42f,.28f};break;case MineResource::iron:col={.65f,.57f,.48f};break;default:break;}
             quad(out,a,b,c,d,n,col);
         }
     }

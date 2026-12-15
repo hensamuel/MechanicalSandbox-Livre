@@ -25,6 +25,7 @@ Inventory part_cost(std::string_view kind);
 bool can_pay(const Life&,const Inventory&);
 bool pay(Life&,const Inventory&);
 void grant(Life&,Item,int);
+void grant_mine_loot(Life&,const TerrainState&,VoxelKey);
 void initialize_life(Life&);
 std::string validate_life(const Life&);
 void generate_life_sector(Life&,const TerrainState&,SectorKey);
