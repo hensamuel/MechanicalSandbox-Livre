@@ -112,7 +112,7 @@ class Workshop {
     unsigned step_participants_=0;
     bool refresh_topology();
 public:
-    static constexpr size_t max_parts=250,max_links=4096;
+    static constexpr size_t max_parts=2147483646u,max_links=2147483646u;
     explicit Workshop(unsigned workers=1);
     Workshop(const Workshop&)=delete;
     Workshop& operator=(const Workshop&)=delete;

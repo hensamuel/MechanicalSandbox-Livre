@@ -62,7 +62,7 @@ Workshop::Workshop(unsigned workers):ctx_(msl_create(workers),msl_destroy){}
 Part* Workshop::find(int id){return const_cast<Part*>(static_cast<const Workshop*>(this)->find(id));}
 const Part* Workshop::find(int id)const{if(topology_.valid){auto it=topology_.ix.find(id);if(it!=topology_.ix.end()&&it->second<state_.parts.size()&&state_.parts[it->second].id==id)return &state_.parts[it->second];}for(auto& p:state_.parts)if(p.id==id)return &p;return nullptr;}
 int Workshop::add(std::string_view kind,Vec3 position){
-    auto s=spec(kind);if(!s||!vec_ok(position)||state_.parts.size()>=max_parts||next_id_>1000000)return 0;
+    auto s=spec(kind);if(!s||!vec_ok(position)||state_.parts.size()>=max_parts||next_id_>=2147483646)return 0;
     Part p;p.id=next_id_++;p.kind=kind;p.position=position;p.dimensions=s->size;p.mass=s->mass;
     p.air=one(kind,{"compressor","air_tank","pneumatic"});
     if(p.air)p.pressure_limit=300;
@@ -88,7 +88,7 @@ std::string Workshop::validate(const State& s){
     if(!vec_ok(s.view_target)||!vec_ok(s.view_free)||!bounded(s.view_fov,20,120)||!bounded(s.view_speed,.1,50)||!bounded(s.view_sensitivity,.1,5)||!bounded(s.view_yaw,-100000,100000)||!bounded(s.view_pitch,-1.57,1.57)||!bounded(s.view_distance,1,300))return "Câmera inválida.";
     std::unordered_map<int,const Part*> by;
     for(const auto& p:s.parts){
-        if(!spec(p.kind)||p.id<=0||p.id>1000000||!by.emplace(p.id,&p).second||
+        if(!spec(p.kind)||p.id<=0||p.id>=2147483646||!by.emplace(p.id,&p).second||
            !vec_ok(p.position)||!vec_ok(p.rotation)||!vec_ok(p.dimensions)||
            !bounded(p.dimensions.x,.01,100)||!bounded(p.dimensions.y,.01,100)||!bounded(p.dimensions.z,.01,100)||
            !bounded(p.mass,.1,1000)||!bounded(p.scale,.1,10)||!bounded(p.target_rpm,-600,600)||
@@ -199,7 +199,7 @@ std::string Workshop::insert_assembly(const State& assembly,Vec3 offset,std::vec
     if(assembly.parts.empty()||!vec_ok(offset)||state_.parts.size()+assembly.parts.size()>max_parts||state_.links.size()+assembly.links.size()>max_links)return "Montagem vazia ou acima dos limites.";
     if(auto err=validate(assembly);!err.empty())return err;
     State next=state_;std::unordered_map<int,int> ids;std::vector<int> added;int id=next_id_;
-    for(auto p:assembly.parts){if(id>1000000)return "Limite de IDs.";ids[p.id]=id;p.id=id++;p.position.x+=offset.x;p.position.y+=offset.y;p.position.z+=offset.z;added.push_back(p.id);next.parts.push_back(std::move(p));}
+    for(auto p:assembly.parts){if(id>=2147483646)return "Limite de IDs.";ids[p.id]=id;p.id=id++;p.position.x+=offset.x;p.position.y+=offset.y;p.position.z+=offset.z;added.push_back(p.id);next.parts.push_back(std::move(p));}
     for(auto l:assembly.links){l.a=ids.at(l.a);l.b=ids.at(l.b);l.runtime_length=0;next.links.push_back(std::move(l));}
     auto err=replace(std::move(next));if(err.empty())inserted=std::move(added);return err;
 }

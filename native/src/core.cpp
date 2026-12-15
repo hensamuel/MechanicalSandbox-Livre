@@ -145,7 +145,7 @@ int msl_surface_step(msl_context* ctx,const msl_water_cell* cells,size_t n,
 
 int msl_mechanical_step(msl_context* ctx,const msl_mech_node* nodes,size_t n,
     msl_mech_result* out,size_t cap){
-    if(!ctx||n>MSL_MAX_MECH_NODES||cap<n||(n&&(!nodes||!out)))return MSL_INVALID;
+    if(!ctx||n>size_t(INT32_MAX)||cap<n||(n&&(!nodes||!out)))return MSL_INVALID;
     try{
         std::lock_guard lock(ctx->api);
         for(uint32_t i=0;i<n;++i){
@@ -316,7 +316,7 @@ int msl_circuit_step(msl_context* ctx,const double* initial,size_t n,
 }
 
 int msl_fluid_step(msl_context* ctx,const int32_t* ix,const double* v,size_t n,double dt,double* out,size_t cap){
-    if(!ctx||n>4096||cap<n*3||(n&&(!ix||!v||!out))||!std::isfinite(dt)||dt<0||dt>1)return MSL_INVALID;
+    if(!ctx||n>size_t(INT32_MAX)||n>SIZE_MAX/10||cap<n*3||(n&&(!ix||!v||!out))||!std::isfinite(dt)||dt<0||dt>1)return MSL_INVALID;
     try{
         std::lock_guard lock(ctx->api);
         if(!finite_values(v,n*10))return MSL_INVALID;

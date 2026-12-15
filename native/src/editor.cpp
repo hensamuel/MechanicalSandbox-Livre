@@ -34,7 +34,7 @@ std::string Workshop::pattern(const std::vector<int>& ids,Vec3 spacing,int copie
  auto original=assembly(ids);if(original.parts.empty()||original.parts.size()!=std::unordered_set<int>(ids.begin(),ids.end()).size())return "Seleção inválida.";
  if(state_.parts.size()+original.parts.size()*copies>max_parts||state_.links.size()+original.links.size()*copies>max_links)return "Padrão excede limites.";
  State next=state_;int id=next_id_;Vec3 center{};std::vector<int> added;for(auto& p:original.parts)center=vadd(center,p.position);center=mul(center,1./original.parts.size());
- for(int i=1;i<=copies;++i){std::unordered_map<int,int> map;for(auto p:original.parts){if(id>1000000)return "Limite de IDs.";map[p.id]=id;p.id=id++;p.edit_locked=false;
+ for(int i=1;i<=copies;++i){std::unordered_map<int,int> map;for(auto p:original.parts){if(id>=2147483646)return "Limite de IDs.";map[p.id]=id;p.id=id++;p.edit_locked=false;
      if(mirror_axis>=0){set(p.position,mirror_axis,2*get(center,mirror_axis)-get(p.position,mirror_axis));auto m=basis(p.rotation);for(int col=0;col<3;++col){if(col==mirror_axis)m[col]=mul(m[col],-1);set(m[col],mirror_axis,-get(m[col],mirror_axis));}p.rotation=euler(m);}
      p.position=vadd(p.position,mul(spacing,i));added.push_back(p.id);next.parts.push_back(std::move(p));}
    for(auto l:original.links){l.a=map.at(l.a);l.b=map.at(l.b);l.runtime_length=0;if(mirror_axis>=0){set(l.joint.pivot,mirror_axis,-get(l.joint.pivot,mirror_axis));if(l.joint.axis!=mirror_axis&&(l.kind=="hinge"||l.kind=="servo_joint")){double lo=l.joint.lower;l.joint.lower=-l.joint.upper;l.joint.upper=-lo;}}next.links.push_back(std::move(l));}
