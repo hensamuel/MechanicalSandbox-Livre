@@ -13,6 +13,18 @@
 
 namespace msl::app {
 using namespace detail;
+bool gear_contact(const Part& a,const Part& b){
+    auto axis=[](const Part& p){double x=p.rotation.x,y=p.rotation.y,z=p.rotation.z;return Vec3{std::cos(y)*(-std::sin(z))+std::sin(y)*std::sin(x)*std::cos(z),std::cos(x)*std::cos(z),std::sin(y)*std::sin(z)+std::cos(y)*std::sin(x)*std::cos(z)};};
+    auto u=axis(a),v=axis(b);auto dot=[](Vec3 p,Vec3 q){return p.x*q.x+p.y*q.y+p.z*q.z;};if(std::abs(dot(u,v))<.995)return false;
+    Vec3 delta{b.position.x-a.position.x,b.position.y-a.position.y,b.position.z-a.position.z};double axial=dot(delta,u),radial=std::sqrt(std::max(0.,dot(delta,delta)-axial*axial));
+    if(std::abs(axial)>=(a.gear_thickness*a.scale+b.gear_thickness*b.scale)*.5-.01)return false;
+    double pa=a.tooth_pitch*a.scale,pb=b.tooth_pitch*b.scale;if(std::abs(pa-pb)>std::max(pa,pb)*.05)return false;
+    double ra=std::clamp(a.teeth*pa,.08,8.),rb=std::clamp(b.teeth*pb,.08,8.);
+    double da=std::min(ra*.45,a.tooth_depth*a.scale),db=std::min(rb*.45,b.tooth_depth*b.scale);
+    double pitch=ra+rb-(da+db)*.5,tolerance=std::max(.005,std::min(da,db)*.28);
+    if(a.kind=="helical_gear"||b.kind=="helical_gear"){if(a.kind!=b.kind||std::abs(a.helix_angle+b.helix_angle)>3)return false;}
+    return std::abs(radial-pitch)<=tolerance;
+}
 RailRoute plan_rail_route(const State& state,int start,int destination,bool enabled_only){
     struct Rail{int id;double length;Vec3 end[2];};std::vector<Rail> rails;std::unordered_map<int,size_t> ids;
     for(auto& p:state.parts)if(p.kind=="rail_segment"&&p.anchored&&(!enabled_only||p.enabled)){

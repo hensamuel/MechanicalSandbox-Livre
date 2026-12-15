@@ -86,3 +86,6 @@ Vegetação com copas arredondadas, troncos cônicos, arbustos e pedras orgânic
 
 ## Incremento 23 — Ambientação e controle de exploração
 Céu procedural com horizonte e iluminação por hora/clima, névoa de distância, maior densidade de gramíneas em campos/florestas/áreas úmidas. Modo de mouse capturado opcional no PC, mira central, clique esquerdo coleta/ataca, direito interage, E interage, rolagem alterna hotbar, F alterna captura, Esc libera. Diálogos liberam cursor e a bandeja inicia recolhida ao entrar em mundo.
+
+## Incremento 24 — Contato de engrenagens e câmera
+Engrenagens paralelas só transmitem torque/RPM quando os dentes têm módulo compatível, distância radial de engrenamento, sobreposição axial e eixos alinhados. Ligações antigas permanecem no save, mas ficam inativas quando separadas. Relação de transmissão por número de dentes; carga desconectada não é repassada. Exemplo inicial corrigido. Modelo analítico de contato, não simulação individual de dentes. F5 alterna primeira pessoa, terceira por trás e terceira frontal; câmera evita atravessar obstáculos. Correção de API de céu e passo de animais baseado no deslocamento de alvo.

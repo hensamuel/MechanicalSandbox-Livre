@@ -11,12 +11,12 @@ using namespace msl::app;
 #define CHECK(x) do{if(!(x)){std::cerr<<"FAIL "<<__LINE__<<" "<<#x<<'\n';return 1;}}while(0)
 int main(){
     Workshop w(3);std::array<double,8> controls{};controls[0]=1;
-    int b=w.add("battery",{0,1,0}),m=w.add("motor",{2,1,0}),g=w.add("gear",{4,1,0}),g2=w.add("gear",{5,1,0});
+    int b=w.add("battery",{0,1,0}),m=w.add("motor",{2,1,0}),g=w.add("gear",{4,1,0}),g2=w.add("gear",{5.325,1,0});
     CHECK(b&&m&&g&&g2);w.find(g2)->teeth=24;
     CHECK(w.connect(b,m,"wire").empty());CHECK(w.connect(m,g,"shaft").empty());CHECK(w.connect(g,g2,"gear").empty());
     CHECK(!w.connect(g2,g,"gear").empty());
     CHECK(w.step(1./60,controls));CHECK(std::abs(w.find(m)->rpm-120)<1e-8);CHECK(std::abs(w.find(g2)->rpm+60)<1e-8);CHECK(w.find(b)->charge<24000);
-    auto save=w.state();auto bad=save;bad.parts[0].id=m;CHECK(!w.replace(bad).empty());CHECK(w.state().parts.size()==4);
+    CHECK(gear_contact(*w.find(g),*w.find(g2)));w.find(g2)->position.x+=.5;CHECK(w.step(1./60,controls)&&std::abs(w.find(g2)->rpm)<1e-8);w.find(g2)->position.x=5.325;w.find(g2)->position.y+=.5;CHECK(w.step(1./60,controls)&&std::abs(w.find(g2)->rpm)<1e-8);w.find(g2)->position.y=1;CHECK(w.step(1./60,controls)&&std::abs(w.find(g2)->rpm+60)<1e-8);auto save=w.state();auto bad=save;bad.parts[0].id=m;CHECK(!w.replace(bad).empty());CHECK(w.state().parts.size()==4);
     w.erase(g);CHECK(w.state().links.size()==1);CHECK(w.replace(save).empty());CHECK(w.state().parts.size()==4);
     w.clear();b=w.add("battery",{});int r=w.add("resistor",{}),l=w.add("lamp",{}),pos=w.add("circuit_node",{}),mid=w.add("circuit_node",{}),neg=w.add("ground",{});
     for(auto c:std::vector<Link>{{b,pos,"terminal_p"},{b,neg,"terminal_n"},{r,pos,"terminal_p"},{r,mid,"terminal_n"},{l,mid,"terminal_p"},{l,neg,"terminal_n"}})CHECK(w.connect(c.a,c.b,c.kind).empty());
