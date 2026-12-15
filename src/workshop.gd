@@ -1163,7 +1163,7 @@ func restore_world(data) -> void:
 		part.control_invert = bool(row.get("control_invert",false))
 		part.set_control(float(row.get("control_value",part.control_rest)))
 		part.threshold = clampf(float(row.get("threshold",0.5)),-1,1)
-		part.gain = clampf(float(row.get("gain",1)),-20,20)
+		part.gain = clampf(float(row.get("gain",part.gain)),0.1,1000) if part.kind in Catalog.EXTRA_SENSORS else clampf(float(row.get("gain",1)),-20,20)
 		part.bias = clampf(float(row.get("bias",0)),-1,1)
 		part.gear_ratio = clampf(float(row.get("gear_ratio",0.5)),-4,4)
 		part.motor_torque = clampf(float(row.get("motor_torque",80)),1,250)

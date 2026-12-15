@@ -1055,5 +1055,20 @@ func run() -> void:
 	world.toggle_run()
 	world.load_example(11)
 	ok = check(world.parts.size()==7 and world.network.links.size()==6,"bancada de sensores") and ok
+	var saved_sensors34: Dictionary = world.world_data()
+	world.restore_world(saved_sensors34)
+	ok = check(world.parts[4].kind=="gyro_sensor" and world.parts[4].gain==180 and world.parts[6].gain==50,"escala física dos sensores preservada") and ok
+	world.clear_world()
+	for kind34 in ["bevel","worm","drill","rack"]:
+		var batch34 = world.spawn(kind34,Vector3(world.parts.size()*2,2,0))
+		var found34 := false
+		for mesh34 in batch34.spin.get_children():
+			if mesh34 is MultiMeshInstance3D:
+				found34 = true
+				ok = check(mesh34.multimesh.instance_count>=12,"detalhes agrupados "+kind34) and ok
+				batch34.finish_color = "ff00ff"
+				batch34.apply_surface()
+				ok = check(mesh34.material_override.albedo_color.is_equal_approx(Color("#ff00ff")),"pintura do lote "+kind34) and ok
+		ok = check(found34,"MultiMesh "+kind34) and ok
 	print("TEST RESULT: ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)

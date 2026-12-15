@@ -264,11 +264,11 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			tip.material_override = Catalog.material(data.color)
 			tip.position.y = -0.52
 			spin.add_child(tip)
+			var transforms: Array[Transform3D] = []
 			for i in 24:
 				var angle := TAU*2.0*float(i)/24.0
-				var tooth := Catalog.box(spin,Vector3(0.23,0.055,0.12),Color("#c5cbd1"))
-				tooth.position = Vector3(cos(angle)*0.24,-0.32+float(i)/24.0*0.85,sin(angle)*0.24)
-				tooth.rotation.y = -angle
+				transforms.append(Transform3D(Basis(Vector3.UP,-angle),Vector3(cos(angle)*0.24,-0.32+float(i)/24.0*0.85,sin(angle)*0.24)))
+			Catalog.repeated_boxes(spin,Vector3(0.23,0.055,0.12),Color("#c5cbd1"),transforms)
 		"gear", "sprocket":
 			Catalog.gear_mesh(spin, teeth)
 		"bevel":
@@ -282,24 +282,26 @@ func setup(id: int, type: String, tooth_count: int) -> void:
 			core.mesh = cone
 			core.material_override = Catalog.material(data.color)
 			spin.add_child(core)
+			var transforms: Array[Transform3D] = []
 			for i in teeth:
 				var angle := TAU*float(i)/float(teeth)
-				var tooth := Catalog.box(spin,Vector3(0.075,0.30,0.13),data.color)
-				tooth.position = Vector3(cos(angle)*radius*0.77,0,sin(angle)*radius*0.77)
-				tooth.rotation.y = -angle
-				tooth.rotate_object_local(Vector3.BACK,-0.38)
+				var basis := Basis(Vector3.UP,-angle)*Basis(Vector3.BACK,-0.38)
+				transforms.append(Transform3D(basis,Vector3(cos(angle)*radius*0.77,0,sin(angle)*radius*0.77)))
+			Catalog.repeated_boxes(spin,Vector3(0.075,0.30,0.13),data.color,transforms)
 		"worm":
 			Catalog.cylinder(spin,0.16,0.95,data.color)
+			var transforms: Array[Transform3D] = []
 			for i in 36:
 				var theta := TAU*3.0*float(i)/36.0
-				var tooth := Catalog.box(spin,Vector3(0.12,0.055,0.1),Color("#c9d3da"))
-				tooth.position = Vector3(cos(theta)*0.20,-0.43+0.86*float(i)/35.0,sin(theta)*0.20)
-				tooth.rotation.y = -theta
+				transforms.append(Transform3D(Basis(Vector3.UP,-theta),Vector3(cos(theta)*0.20,-0.43+0.86*float(i)/35.0,sin(theta)*0.20)))
+			Catalog.repeated_boxes(spin,Vector3(0.12,0.055,0.1),Color("#c9d3da"),transforms)
 		"rack":
 			Catalog.box(self,Vector3(0.42,0.16,1.8),Color("#52616e"))
 			Catalog.box(spin,Vector3(0.26,0.15,1.6),data.color)
+			var transforms: Array[Transform3D] = []
 			for i in 13:
-				Catalog.box(spin,Vector3(0.24,0.09,0.065),data.color,Vector3(0,0.12,-0.72+0.12*i))
+				transforms.append(Transform3D(Basis.IDENTITY,Vector3(0,0.12,-0.72+0.12*i)))
+			Catalog.repeated_boxes(spin,Vector3(0.24,0.09,0.065),data.color,transforms)
 		"crank":
 			Catalog.cylinder(spin,0.40,0.20,data.color)
 			Catalog.cylinder(spin,0.07,0.27,Color("#d6e0e7")).position = Vector3(0.25,0.12,0)
@@ -678,9 +680,9 @@ func apply_surface() -> void:
 			paint_meshes(child,color)
 
 func paint_meshes(node: Node,color: Color) -> void:
-	if node == highlight or node == spin or node == camera_node:
+	if node == highlight or node == camera_node:
 		return
-	if node is MeshInstance3D and node.material_override is StandardMaterial3D:
+	if (node is MeshInstance3D or node is MultiMeshInstance3D) and node.material_override is StandardMaterial3D:
 		var material: StandardMaterial3D = node.material_override.duplicate()
 		if color.a>0:
 			material.albedo_color = color

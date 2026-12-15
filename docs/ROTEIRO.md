@@ -129,3 +129,5 @@ Infraestrutura de distribuição privada: assinatura de teste persistente opcion
 
 ## Avanço 2.12.0-dev
 Suspensão prismática com manga e dobradiça separada, quatro sensores e dois exemplos. Pendentes: direção articulada, contato realista de pneus, refinamento de peças repetidas e validação no aparelho.
+
+Detalhes repetidos agrupados via MultiMesh, pintura das malhas móveis corrigida e escala de sensores preservada na restauração. Ganhos de FPS ainda precisam ser medidos.

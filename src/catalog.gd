@@ -179,3 +179,25 @@ const GROUPS = {
 
 static func manual_control(kind: String) -> bool:
 	return kind in ["lever","button","pot"]
+
+# Immutable geometry, but instance materials remain independently editable.
+static func repeated_boxes(parent: Node3D,size: Vector3,color: Color,transforms: Array[Transform3D]) -> MultiMeshInstance3D:
+	var mesh: BoxMesh
+	if box_cache.has(size):
+		mesh = box_cache[size]
+	else:
+		mesh = BoxMesh.new()
+		mesh.size = size
+		if box_cache.size()<256:
+			box_cache[size] = mesh
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = mesh
+	multi.instance_count = transforms.size()
+	for i in transforms.size():
+		multi.set_instance_transform(i,transforms[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = multi
+	node.material_override = material(color)
+	parent.add_child(node)
+	return node
