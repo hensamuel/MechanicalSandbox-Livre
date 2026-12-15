@@ -86,6 +86,8 @@
     "AudioStreamWAV",
     "AudioStreamPlayer3D",
     "HFlowContainer",
-    "SphereMesh"
+    "SphereMesh",
+    "Sky",
+    "ProceduralSkyMaterial"
   ]
 }

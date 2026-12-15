@@ -19,3 +19,5 @@ Servidor: leia docs/SERVIDOR_LAN.md no repositório. Protocolo 3 requer builds c
 WASD move a câmera na garagem, Q/E sobe/desce, Shift acelera, botão central arrasta, direito orbita, roda aproxima/afasta, F foca seleção, Tab recolhe/abre ferramentas. No mundo, I abre inventário, M abre mapa.
 
 A prévia 2 altera também vegetação, material do solo e fauna. Teste fluidez em movimento e estabilidade de FPS; a fauna usa LOD visual por distância.
+
+No mundo, pressione F para capturar o mouse e olhar livremente; Esc libera. Clique esquerdo coleta/ataca e direito interage, E interage, roda muda hotbar. Tab abre ferramentas e libera cursor.

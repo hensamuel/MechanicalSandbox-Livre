@@ -83,3 +83,6 @@ Câmera de garagem com WASD, Q/E, Shift, arraste central, F para focar e transla
 
 ## Incremento 22 — Mundo visual e fauna
 Vegetação com copas arredondadas, troncos cônicos, arbustos e pedras orgânicas; gramíneas determinísticas por setor em instancing com movimento de vento e densidade por qualidade. Material natural sem padrão quadriculado dos cubos e detalhe sutil do solo. Fauna próxima e NPCs usam modelos procedurais articulados distintos (vaca, ovelha, galinha, lobo, javali, humanoide), interpolação de posição e direção a cada quadro, passada e cabeça animadas. Fauna distante mantém representação simplificada instanciada. Limite visual de 16 rigs móveis/36 desktop, sem limite de entidades do mundo introduzido. São modelos estilizados procedurais, não assets de produção com esqueleto, texturas PBR ou animações capturadas. A geometria física anterior é preservada.
+
+## Incremento 23 — Ambientação e controle de exploração
+Céu procedural com horizonte e iluminação por hora/clima, névoa de distância, maior densidade de gramíneas em campos/florestas/áreas úmidas. Modo de mouse capturado opcional no PC, mira central, clique esquerdo coleta/ataca, direito interage, E interage, rolagem alterna hotbar, F alterna captura, Esc libera. Diálogos liberam cursor e a bandeja inicia recolhida ao entrar em mundo.
