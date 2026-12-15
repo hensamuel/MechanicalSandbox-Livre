@@ -25,3 +25,5 @@ No mundo, pressione F para capturar o mouse e olhar livremente; Esc libera. Cliq
 Prévia 3: menu inicial, mundos nomeados, F5 alterna perspectivas. Seed vazia gera número aleatório; texto/número fixa a geração. Mundos nomeados salvam independentemente em user://mundos. Esc libera mouse; pressione de novo para menu. Engrenagens distantes não transmitem movimento.
 
 B abre catálogo; selecione a peça e Adicionar para voltar à mira, clique direito para posicionar/confirmar, esquerdo para prévia, Enter confirma. Clique direito interage/usa item na hotbar. Criação: duplo Space alterna voo, Space sobe, Shift/Ctrl desce. Engrenagens sem contato válido têm ligação vermelha.
+
+O catálogo B agora abre uma grade com categorias e busca, em vez de uma barra extensa. Na sobrevivência, mostra os custos e impede selecionar peças bloqueadas ou sem recursos.
